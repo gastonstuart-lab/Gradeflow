@@ -170,7 +170,7 @@ packages:
     source: hosted
     version: "8.1.0"
   cloud_firestore_web:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: cloud_firestore_web
       sha256: ea4f5c39144efd6749b57cf1d1aba9cc708e2c42af1533292f70bafaee886e0d
@@ -394,7 +394,7 @@ packages:
     source: hosted
     version: "8.1.1"
   firebase_core_web:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: firebase_core_web
       sha256: "0ec9832bfec1662629d6d09abd65021357634b2c10964970d3e96ab18c9458db"

@@ -43,6 +43,8 @@ dependencies:
   cloud_functions: ^7.0.0
 
 dev_dependencies:
+  firebase_core_web: 4.1.0
+  cloud_firestore_web: 5.8.0
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
