@@ -1,0 +1,155 @@
+name: Classroom Hosting release review
+on:
+  push:
+    branches: [release/classroom-hosting-20261130]
+permissions:
+  contents: read
+jobs:
+  verify-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.0'
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify production-sensitive paths match the deployed source
+        run: |
+          set -euo pipefail
+          git diff --exit-code 11c214ed090aa4fcfbb1bb4131779ce3b1a5c190 -- \
+            .firebaserc firebase.live.json firebase.json firestore.rules firestore.indexes.json \
+            functions lib/main.dart lib/config lib/nav.dart lib/models lib/repositories \
+            lib/providers lib/services lib/screens lib/components web pubspec.yaml pubspec.lock
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - name: Focused live-mode regression tests on fictional records
+        run: >
+          flutter test --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true
+          test/native_presentation_timer_test.dart test/native_screensaver_test.dart
+          test/classroom_surface_test.dart test/os_controller_test.dart
+          test/os_shell_surfaces_test.dart test/approved_teacher_home_bindings_test.dart
+          test/auth_fallback_safety_test.dart test/login_screen_test.dart
+          test/gradeflow_live_v2_release_test.dart test/gradeflow_existing_project_preview_test.dart
+          test/planner_v2_emulator_safety_test.dart test/academic_opening_safety_test.dart
+          test/timetable_reliability_test.dart test/timetable_actual_file_acceptance_test.dart
+          test/home_weekly_timetable_service_test.dart test/planner_v2_seat_service_test.dart
+          test/seating_service_test.dart test/local_repository_write_queue_test.dart
+          test/gradebook_workspace_test.dart test/calculation_completeness_test.dart
+          test/gradebook_export_projection_test.dart test/roster_import_safety_test.dart
+          test/teacher_personalisation_scoping_test.dart
+      - name: Build live-mode Flutter and Teaching Studio
+        run: |
+          flutter build web --release --no-wasm-dry-run --target lib/main.dart --base-href / \
+            --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true
+          npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
+          npm --prefix teacher-tools-preview run build
+      - name: Test the same Studio build in Chromium
+        working-directory: teacher-tools-preview
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test --project=surface-light --project=desktop-light
+      - name: Package Hosting files and generate the SHA-256 manifest
+        run: |
+          mkdir -p build/web/teaching-studio
+          cp -a teacher-tools-preview/dist/. build/web/teaching-studio/
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+
+          root = Path('build/web')
+          config = json.loads(Path('firebase.live.json').read_text())
+          assert set(config) == {'hosting'} and config['hosting']['public'] == 'build/web'
+          for rel in ('index.html', 'main.dart.js', 'flutter_bootstrap.js',
+                      'teaching-studio/index.html',
+                      'teaching-studio/pdfjs/build/pdf.worker.mjs',
+                      'teaching-studio/pdfjs/web/gradeflow-pen.mjs',
+                      'teaching-studio/pdfjs/web/gradeflow-review-controls.mjs'):
+              assert (root / rel).stat().st_size > 0, rel
+
+          manifest = {
+              'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+              'tree': subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], text=True).strip(),
+              'run': os.environ['GITHUB_RUN_ID'],
+              'files': {
+                  path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                  for path in sorted(root.rglob('*'))
+                  if path.is_file() and not any(part.startswith('.') for part in path.relative_to(root).parts)
+              },
+          }
+          (root / 'review-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classroom-hosting-review-${{ github.sha }}
+          path: build/web/
+          retention-days: 30
+          if-no-files-found: error
+  retain-live-fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 11c214ed090aa4fcfbb1bb4131779ce3b1a5c190
+          persist-credentials: false
+      - name: Capture and verify the public Hosting fallback
+        run: |
+          mkdir -p fallback/build/web
+          cp firebase.live.json fallback/
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          import hashlib
+          import json
+          from pathlib import Path, PurePosixPath
+          import subprocess
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+
+          root = Path('fallback/build/web')
+          base = 'https://gradeflow-20260113.web.app/'
+
+          def fetch(relative):
+              request = Request(base + quote(relative), headers={'Cache-Control': 'no-cache'})
+              with urlopen(request, timeout=30) as response:
+                  return response.read()
+
+          def git_id(ref):
+              return subprocess.check_output(['git', 'rev-parse', ref], text=True).strip()
+
+          raw = fetch('review-manifest.json')
+          manifest = json.loads(raw)
+          assert manifest['commit'] == git_id('HEAD')
+          assert manifest['tree'] == git_id('HEAD^{tree}')
+          assert str(manifest['run']) == '45088825844'
+          assert len(manifest['files']) == 820
+
+          def capture(item):
+              name, expected = item
+              relative = PurePosixPath(name)
+              assert not relative.is_absolute() and '..' not in relative.parts, name
+              data = fetch(name)
+              assert hashlib.sha256(data).hexdigest() == expected, name
+              target = root / relative
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+
+          with ThreadPoolExecutor(max_workers=8) as pool:
+              list(pool.map(capture, manifest['files'].items()))
+          assert fetch('review-manifest.json') == raw, 'Live manifest changed during capture'
+          (root / 'review-manifest.json').write_bytes(raw)
+          print('Verified and preserved all', len(manifest['files']), 'public Hosting assets.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gradeflow-11c214e-public-hosting-fallback
+          path: fallback/
+          retention-days: 30
+          if-no-files-found: error
