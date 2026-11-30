@@ -250,14 +250,14 @@ jobs:
         run: |
           set -euo pipefail
           backup="before-classroom-$GITHUB_RUN_ID"
-          firebase hosting:channel:list --project gradeflow-20260113 --json |
+          firebase hosting:channel:list --project gradeflow-20260113 --site gradeflow-20260113 --config firebase.live.json --json |
             jq -e '.result.channels[] | select(.name | endswith("/live")) |
               {name, release: .release.name, version: .release.version.name} |
               select(.release and .version)' > baseline-release.json
           firebase hosting:clone gradeflow-20260113:live "gradeflow-20260113:$backup" \
-            --project gradeflow-20260113 --non-interactive
+            --project gradeflow-20260113 --config firebase.live.json --non-interactive
           printf '%s\n' "$backup" > backup-channel.txt
-          firebase hosting:channel:list --project gradeflow-20260113 --json |
+          firebase hosting:channel:list --project gradeflow-20260113 --site gradeflow-20260113 --config firebase.live.json --json |
             jq -e --arg channel "$backup" '.result.channels[] | select(.name | endswith("/" + $channel)) |
               {name, url, expireTime, release: .release.name, version: .release.version.name} |
               select(.url and .release and .version and .expireTime)' > backup-release.json
