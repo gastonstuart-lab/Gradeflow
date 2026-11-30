@@ -222,8 +222,11 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                       if (_error != null) Text(_error!),
                       if (student != null) ...[
                         if (score != null)
-                          Text(
-                              'Saved gradebook mark: ${score.toStringAsFixed(0)} / 100'),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                                'Saved gradebook mark: ${score.toStringAsFixed(0)} / 100'),
+                          ),
                         DropdownButton<String>(
                           isExpanded: true,
                           value: student.studentId,

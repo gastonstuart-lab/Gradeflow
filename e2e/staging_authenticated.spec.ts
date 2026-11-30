@@ -107,8 +107,8 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     await page.reload();
     await ensureFlutterSemantics(page);
     await openSeatParticipation();
-    await page.getByText('Reopen lesson', { exact: true }).click();
-    await page.getByRole('menuitem', { name: /Lesson 1/ }).click();
+    await page.getByRole('button', { name: 'Reopen lesson', exact: true }).click({ timeout: 15_000 });
+    await page.getByRole('menuitem', { name: /Lesson 1/ }).click({ timeout: 15_000 });
     await expect(page.getByText('Saved gradebook mark: 90 / 100', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Undo last change' }).click();
     await expect(page.getByText('Saved gradebook mark: 100 / 100', { exact: true })).toBeVisible();
