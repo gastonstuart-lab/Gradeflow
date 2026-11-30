@@ -99,9 +99,9 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     await openSeatParticipation();
     await page.getByRole('button', { name: 'Create grading period' }).click();
     await page.getByRole('button', { name: 'Start lesson' }).click();
-    await expect(page.getByText('Saved gradebook mark: 100 / 100', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('100 / 100', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Eating.*10/ }).click();
-    await expect(page.getByText('Saved gradebook mark: 90 / 100', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('90 / 100', { exact: true })).toBeVisible();
     await page.screenshot({ path: 'test-results/private-seat-participation.png' });
     await page.getByRole('button', { name: 'Close participation' }).click();
     await page.reload();
@@ -109,9 +109,9 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     await openSeatParticipation();
     await page.getByRole('button', { name: 'Reopen lesson', exact: true }).click({ timeout: 15_000 });
     await page.getByRole('menuitem', { name: /Lesson 1/ }).click({ timeout: 15_000 });
-    await expect(page.getByText('Saved gradebook mark: 90 / 100', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('90 / 100', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Undo last change' }).click();
-    await expect(page.getByText('Saved gradebook mark: 100 / 100', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('100 / 100', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close participation' }).click();
     console.log('Saved participation passed: start, deduction, reload, undo.');
     await page.goto('/os/home');
