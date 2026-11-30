@@ -6,6 +6,8 @@ This file is the repo-level instruction sheet for Codex, Copilot, Claude Code, a
 
 Before doing agent work, read this file and `docs/ai-agents/README.md`.
 
+For release completion, read the current authoritative checklist at the top of `docs/classroom-experience-v2.md`; historical assignments below it do not supersede the current release candidate or the owner's latest instructions.
+
 ## Build Philosophy
 
 - Keep the product useful for real teachers before making it clever.

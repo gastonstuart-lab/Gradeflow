@@ -50,6 +50,8 @@ void main() {
             endMinutes:590,classId:classId,room:'Lab')])]);
 
   test('two authenticated devices share revisions, reject stale edits, recover exact retries and isolate other accounts',()async{
+    expect(db.settings.host,'127.0.0.1:8180');
+    expect(db.settings.sslEnabled,isFalse);
     expect(await first.load(),isNull);
     final original=schedule('Week A');
     final local=original.toDeviceVersions().map((v)=>{...v,'base64':'other-teacher-workbook','grid':[['private staff tab']]}).toList();
@@ -74,6 +76,15 @@ void main() {
     await expectLater(victim.set({'ownerId':otherAuth.currentUser!.uid}),denied);
     await expectLater(db.doc('teacherTimetableSync/${original.ownerId}').update({'revision':2}),denied);
     await expectLater(db.doc('teacherTimetableSync/${original.ownerId}/receipts/create').delete(),denied);
+    expect((await fresh.load())!.revision,1);
+    // Reopening the adapter on an already-used SDK instance must not attempt
+    // to change Firestore settings or lose its durable timetable.
+    final reopened=FirestoreTimetableSyncRepository.emulator(
+        firestore:db,auth:auth,ownedClassIds:{'owned-class'});
+    expect((await reopened.load())!.revision,1);
+    await auth.signOut();
+    await expectLater(first.load(),throwsStateError);
+    await expectLater(first.save(original,expectedRevision:1,operationId:'signed-out'),throwsStateError);
     expect((await fresh.load())!.revision,1);
   });
 }

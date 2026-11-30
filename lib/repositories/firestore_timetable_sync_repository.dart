@@ -22,8 +22,11 @@ class FirestoreTimetableSyncRepository {
       throw ArgumentError('Signed-in timetable demo emulator required');
     }
     const host='127.0.0.1:8180';
-    if (firestore.settings.host!=host) {
-      firestore.settings=const Settings(persistenceEnabled:false);
+    if (firestore.settings.host!=host || firestore.settings.sslEnabled!=false) {
+      // FlutterFire web's useEmulator connects the JS client but does not
+      // update its Dart Settings getter. Set both explicitly so _check can
+      // verify the endpoint without rejecting a correctly isolated client.
+      firestore.settings=const Settings(host:host,sslEnabled:false,persistenceEnabled:false);
       firestore.useFirestoreEmulator('127.0.0.1',8180);
     }
     return FirestoreTimetableSyncRepository._(firestore,auth,
@@ -31,7 +34,7 @@ class FirestoreTimetableSyncRepository {
   }
   void _check() {
     if (_auth.currentUser?.uid!=ownerId || _db.app.options.projectId!=demoProject ||
-        _db.settings.host!='127.0.0.1:8180') {
+        _db.settings.host!='127.0.0.1:8180' || _db.settings.sslEnabled!=false) {
       throw StateError('Account or emulator changed');
     }
   }

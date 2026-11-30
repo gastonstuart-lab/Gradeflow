@@ -313,10 +313,25 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     // invisible. Check the actual raster of the white Home action, excluding
     // the leading icon, rounded border and outer shadow.
     async function captureReadableHomeAction(suffix: string) {
-      const png = await openClassroom.screenshot({
-        path: `test-results/home-action-${suffix}.png`,
-        animations: 'disabled',
-      });
+      // Flutter can replace its semantics node between Playwright's action
+      // checks and capture. Retry only that transient detachment; the actual
+      // canvas pixel checks below remain mandatory at each viewport.
+      let png: Buffer | undefined;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          png = await openClassroom.screenshot({
+            path: `test-results/home-action-${suffix}.png`,
+            animations: 'disabled',
+          });
+          break;
+        } catch (error) {
+          if (attempt === 2 || !/Element is not attached to the DOM/.test(String(error))) {
+            throw error;
+          }
+          await expect(openClassroom).toBeEnabled();
+        }
+      }
+      if (!png) throw new Error('Home action raster was not captured');
       const pixels = await page.evaluate(async (base64) => {
         const image = new Image();
         image.src = 'data:image/png;base64,' + base64;
