@@ -92,3 +92,64 @@ jobs:
           path: build/web/
           retention-days: 30
           if-no-files-found: error
+  retain-live-fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 11c214ed090aa4fcfbb1bb4131779ce3b1a5c190
+          persist-credentials: false
+      - name: Capture and verify the public Hosting fallback
+        run: |
+          mkdir -p fallback/build/web
+          cp firebase.live.json fallback/
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          import hashlib
+          import json
+          from pathlib import Path, PurePosixPath
+          import subprocess
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+
+          root = Path('fallback/build/web')
+          base = 'https://gradeflow-20260113.web.app/'
+
+          def fetch(relative):
+              request = Request(base + quote(relative), headers={'Cache-Control': 'no-cache'})
+              with urlopen(request, timeout=30) as response:
+                  return response.read()
+
+          def git_id(ref):
+              return subprocess.check_output(['git', 'rev-parse', ref], text=True).strip()
+
+          raw = fetch('review-manifest.json')
+          manifest = json.loads(raw)
+          assert manifest['commit'] == git_id('HEAD')
+          assert manifest['tree'] == git_id('HEAD^{tree}')
+          assert str(manifest['run']) == '45088825844'
+          assert len(manifest['files']) == 820
+
+          def capture(item):
+              name, expected = item
+              relative = PurePosixPath(name)
+              assert not relative.is_absolute() and '..' not in relative.parts, name
+              data = fetch(name)
+              assert hashlib.sha256(data).hexdigest() == expected, name
+              target = root / relative
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+
+          with ThreadPoolExecutor(max_workers=8) as pool:
+              list(pool.map(capture, manifest['files'].items()))
+          assert fetch('review-manifest.json') == raw, 'Live manifest changed during capture'
+          (root / 'review-manifest.json').write_bytes(raw)
+          print('Verified and preserved all', len(manifest['files']), 'public Hosting assets.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gradeflow-11c214e-public-hosting-fallback
+          path: fallback/
+          retention-days: 30
+          if-no-files-found: error
