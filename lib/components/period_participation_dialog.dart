@@ -195,34 +195,40 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                         ),
                       ),
                       if (lessons.isNotEmpty)
-                        DropdownButton<LessonScope>(
-                          key: const ValueKey('saved-participation-lessons'),
-                          isExpanded: true,
-                          value: selected?.scope,
-                          hint: const Text('Reopen lesson'),
-                          items: [
-                            for (final (index, lesson) in lessons.indexed)
-                              DropdownMenuItem(
-                                value: lesson.scope,
-                                child: Text(
-                                  'Lesson ${index + 1} · ${_lessonTime(context, lesson.scope.startsAt)}',
-                                  overflow: TextOverflow.ellipsis,
+                        Semantics(
+                          container: true,
+                          identifier: 'participation-lesson-selector',
+                          label: 'Saved participation lessons',
+                          child: DropdownButton<LessonScope>(
+                            key: const ValueKey('saved-participation-lessons'),
+                            isExpanded: true,
+                            value: selected?.scope,
+                            hint: const Text('Reopen lesson'),
+                            items: [
+                              for (final (index, lesson) in lessons.indexed)
+                                DropdownMenuItem(
+                                  value: lesson.scope,
+                                  child: Text(
+                                    'Lesson ${index + 1} · ${_lessonTime(context, lesson.scope.startsAt)}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                              ),
-                          ],
-                          onChanged: _saving || _unconfirmed
-                              ? null
-                              : (scope) {
-                                  if (scope == null) return;
-                                  setState(() => _select(snapshot.lessons
-                                      .singleWhere(
-                                          (row) => row.scope == scope)));
-                                },
+                            ],
+                            onChanged: _saving || _unconfirmed
+                                ? null
+                                : (scope) {
+                                    if (scope == null) return;
+                                    setState(() => _select(snapshot.lessons
+                                        .singleWhere(
+                                            (row) => row.scope == scope)));
+                                  },
+                          ),
                         ),
                       if (_error != null) Text(_error!),
                       if (student != null) ...[
                         if (score != null)
                           Semantics(
+                            container: true,
                             liveRegion: true,
                             child: Text(
                                 'Saved gradebook mark: ${score.toStringAsFixed(0)} / 100'),

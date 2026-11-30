@@ -107,7 +107,7 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     await page.reload();
     await ensureFlutterSemantics(page);
     await openSeatParticipation();
-    await page.getByRole('button', { name: 'Reopen lesson', exact: true }).click({ timeout: 15_000 });
+    await page.locator('[flt-semantics-identifier="participation-lesson-selector"]').click({ timeout: 15_000 });
     await page.getByRole('menuitem', { name: /Lesson 1/ }).click({ timeout: 15_000 });
     await expect(page.getByRole('dialog').getByText('90 / 100', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Undo last change' }).click();
