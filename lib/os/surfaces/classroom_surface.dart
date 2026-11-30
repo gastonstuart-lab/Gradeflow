@@ -418,13 +418,17 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('All classroom tools')),
             if (_savedParticipationEnabled && !_setupMode && seatedStudent != null)
-              ListTile(
-                leading: const Icon(Icons.fact_check_outlined),
-                title: const Text('Private participation'),
-                subtitle: const Text('Start or reopen a saved lesson'),
-                enabled: !_openingParticipation,
-                onTap: () => _openSavedParticipation(seatedStudent, students),
-                trailing: const Icon(Icons.chevron_right, size: 18),
+              Semantics(
+                container: true,
+                identifier: 'private-seat-participation',
+                child: ListTile(
+                  leading: const Icon(Icons.fact_check_outlined),
+                  title: const Text('Private participation'),
+                  subtitle: const Text('Start or reopen a saved lesson'),
+                  enabled: !_openingParticipation,
+                  onTap: () => _openSavedParticipation(seatedStudent, students),
+                  trailing: const Icon(Icons.chevron_right, size: 18),
+                ),
               ),
             if (_participationDemoEnabled && !_setupMode && seatedStudent != null)
               action(Icons.fact_check_outlined, 'Participation demo',
