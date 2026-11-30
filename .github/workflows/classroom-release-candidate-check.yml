@@ -25,6 +25,10 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: flutter test test/native_presentation_timer_test.dart test/native_screensaver_test.dart test/native_teaching_card_schedule_test.dart test/gradeflow_existing_project_preview_test.dart test/planner_v2_staging_safety_test.dart test/planner_v2_firebase_config_test.dart
+      - name: Verify integrated grading periods, participation and existing data protections
+        run: flutter test --no-pub test/grading_period_test.dart test/period_gradebook_workspace_test.dart test/native_period_grade_policy_test.dart test/lesson_participation_ledger_test.dart test/participation_teacher_panel_test.dart test/participation_ledger_repository_test.dart test/participation_grade_projection_test.dart test/participation_period_transaction_test.dart test/class_setup_workflow_test.dart test/roster_import_safety_test.dart test/import_category_recovery_test.dart
+      - name: Verify native gradebook synthetic review against the preserved interface
+        run: flutter test --no-pub test/native_period_review_test.dart
       - name: Verify compact Home dock geometry
         run: flutter test test/os_shell_surfaces_test.dart --plain-name 'GradeFlowOSShell reserves dock space at compact Home sizes'
       - name: Verify shared control typography and contrast

@@ -18,7 +18,7 @@ class StudentService extends ChangeNotifier {
     notifyListeners();
     
     try {
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       _students = _sortStudentsByStudentId(await repo.loadStudents(classId));
     } catch (e) {
       debugPrint('Failed to load students: $e');
@@ -100,7 +100,7 @@ class StudentService extends ChangeNotifier {
       if (localIndex == -1) return;
       _students[localIndex] = updatedStudent;
       _students = _sortStudentsByStudentId(_students);
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       await repo.saveStudents(updatedStudent.classId, _students);
       notifyListeners();
     } catch (e) {
@@ -111,7 +111,7 @@ class StudentService extends ChangeNotifier {
   Future<void> deleteStudent(String studentId) async {
     try {
       final classId = _students.firstWhere((s) => s.studentId == studentId).classId;
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       await repo.deleteStudent(classId, studentId);
       _students.removeWhere((s) => s.studentId == studentId);
       notifyListeners();
@@ -130,7 +130,7 @@ class StudentService extends ChangeNotifier {
 
   Future<void> seedDemoStudents(String classId) async {
     try {
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       final existing = await repo.loadStudents(classId);
       if (existing.isEmpty) {
         final now = DateTime.now();

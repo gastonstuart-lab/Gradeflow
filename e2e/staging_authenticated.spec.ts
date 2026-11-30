@@ -313,25 +313,26 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     // invisible. Check the actual raster of the white Home action, excluding
     // the leading icon, rounded border and outer shadow.
     async function captureReadableHomeAction(suffix: string) {
-      // Flutter can replace its semantics node between Playwright's action
-      // checks and capture. Retry only that transient detachment; the actual
-      // canvas pixel checks below remain mandatory at each viewport.
-      let png: Buffer | undefined;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          png = await openClassroom.screenshot({
-            path: `test-results/home-action-${suffix}.png`,
-            animations: 'disabled',
-          });
-          break;
-        } catch (error) {
-          if (attempt === 2 || !/Element is not attached to the DOM/.test(String(error))) {
-            throw error;
-          }
-          await expect(openClassroom).toBeEnabled();
-        }
+      // The glyphs live on Flutter's canvas; its accessibility node can be
+      // replaced while Playwright captures it. Capture the rendered viewport
+      // at that control's measured bounds, checking its geometry on both sides
+      // so a reflow cannot substitute unrelated pixels for the action.
+      await expect(openClassroom).toBeInViewport();
+      const bounds = await openClassroom.boundingBox();
+      if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
+        throw new Error('Home action has no rendered bounds');
       }
-      if (!png) throw new Error('Home action raster was not captured');
+      const png = await page.screenshot({
+        path: `test-results/home-action-${suffix}.png`,
+        clip: bounds,
+        animations: 'disabled',
+      });
+      const after = await openClassroom.boundingBox();
+      if (!after) throw new Error('Home action disappeared during capture');
+      for (const dimension of ['x', 'y', 'width', 'height'] as const) {
+        expect(after[dimension], `Stable Home action ${dimension}: ${suffix}`)
+          .toBeCloseTo(bounds[dimension], 0);
+      }
       const pixels = await page.evaluate(async (base64) => {
         const image = new Image();
         image.src = 'data:image/png;base64,' + base64;

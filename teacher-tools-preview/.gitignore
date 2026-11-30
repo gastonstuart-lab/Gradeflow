@@ -1,6 +1,7 @@
 node_modules/
 dist/
 public/pdfjs/
+public/pdfjs-version.txt
 public/excalidraw/
 test-results/
 playwright-report/
