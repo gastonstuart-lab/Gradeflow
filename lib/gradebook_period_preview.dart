@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'components/period_participation_dialog.dart';
 import 'models/class.dart';
 import 'models/student.dart';
 import 'models/student_score.dart';
@@ -14,6 +15,8 @@ import 'models/final_exam.dart';
 import 'models/grading_period.dart';
 import 'repositories/firestore_grading_period_repository.dart';
 import 'services/grading_period_service.dart';
+import 'services/grading_period_participation_store.dart';
+import 'services/participation_period_transaction.dart';
 import 'services/grading_period_template.dart';
 import 'services/grading_period_ui_controller.dart';
 import 'screens/period_gradebook_workspace.dart';
@@ -51,7 +54,8 @@ class _PreviewState extends State<_Preview> {
     final host = web.window.location.hostname;
     if (host != 'localhost' && host != '127.0.0.1') {
       if (mounted) {
-        setState(() => error = 'This synthetic gradebook preview is local-only.');
+        setState(
+            () => error = 'This synthetic gradebook preview is local-only.');
       }
       return;
     }
@@ -76,7 +80,7 @@ class _PreviewState extends State<_Preview> {
       }
       final repo = FirestoreGradingPeriodRepository.emulator(
           firestore: FirebaseFirestore.instanceFor(app: app), auth: auth);
-      const cid = 'synthetic-preview-gradebook';
+      const cid = 'synthetic-native-preview-gradebook';
       final stamp = DateTime.utc(2026, 11, 1);
       record = Class(
           classId: cid,
@@ -102,19 +106,25 @@ class _PreviewState extends State<_Preview> {
           'Riley',
           'Sam'
         ];
-        final context =
-            GradebookDataset.fromLegacy(classRecord: record!, students: [
-          for (var n = 0; n < names.length; n++)
-            Student(
-                studentId: 'S${(n + 1).toString().padLeft(2, "0")}',
-                chineseName: 'Synthetic ${n + 1}',
-                englishFirstName: names[n],
-                englishLastName: 'Example',
-                classId: cid,
-                seatNo: '${n + 1}',
-                createdAt: stamp,
-                updatedAt: stamp),
-        ], categories: [], assessments: [], scores: [], exams: []);
+        final context = GradebookDataset.fromLegacy(
+            classRecord: record!,
+            courseworkWeightPercent: 40,
+            students: [
+              for (var n = 0; n < names.length; n++)
+                Student(
+                    studentId: 'S${(n + 1).toString().padLeft(2, "0")}',
+                    chineseName: 'Synthetic ${n + 1}',
+                    englishFirstName: names[n],
+                    englishLastName: 'Example',
+                    classId: cid,
+                    seatNo: '${n + 1}',
+                    createdAt: stamp,
+                    updatedAt: stamp),
+            ],
+            categories: [],
+            assessments: [],
+            scores: [],
+            exams: []);
         final first = GradingPeriodTemplate.create(
             context: context,
             periodId: 'preview-period-1',
@@ -152,14 +162,47 @@ class _PreviewState extends State<_Preview> {
             label: 'December',
             at: DateTime.utc(2026, 11, 27));
       }
-      session = GradingPeriodUiController(repo, cid);
-      await session!.initialize();
-      if (mounted) setState(() {});
+      final loaded = GradingPeriodUiController(repo, cid);
+      await loaded.initialize();
+      if (mounted) {
+        setState(() => session = loaded);
+      } else {
+        loaded.dispose();
+      }
     } catch (_) {
       if (mounted)
         setState(() => error =
             'Start the demo emulators and trusted coordinator, then reload this preview.');
     }
+  }
+
+  @override
+  void dispose() {
+    session?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openParticipation(GradingPeriodUiController current) async {
+    if (current.locked || current.selected.isSealed) return;
+    final period = current.selected;
+    final adapter = GradingPeriodParticipationStore(
+      current.repository,
+      classId: current.classId,
+      periodId: period.periodId,
+      categoryId: '${period.periodId}:participation',
+      reservedDefaultIds: [
+        for (var n = 1; n <= 6; n++) '${period.periodId}:participation:$n',
+      ],
+    );
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PeriodParticipationDialog(
+        transaction: ParticipationPeriodTransaction(adapter),
+        students: period.dataset.students,
+      ),
+    );
+    if (mounted) await current.initialize();
   }
 
   @override
@@ -171,6 +214,7 @@ class _PreviewState extends State<_Preview> {
     return PeriodGradebookWorkspace(
         session: session!,
         classRecord: record!,
+        onParticipation: () => _openParticipation(session!),
         export: (bytes, name) async {
           final blob = web.Blob(
               [bytes.toJS].toJS,

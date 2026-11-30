@@ -2,7 +2,7 @@ name: Integrated grading period checks
 on:
   pull_request:
     branches: [integration/instructos-classroom-experience-20261128]
-    paths: ['lib/models/grading*', 'lib/repositories/*grad*', 'lib/services/*grad*', 'lib/services/*period*', 'lib/screens/*gradebook*', 'test/*grad*', 'test/*period*', 'test/*coordinator*', 'test/emulator/**', 'tool/grading_period_coordinator.dart', 'pubspec.*', '.github/workflows/check-slice-3-gradebook.yml']
+    paths: ['lib/gradebook_period_preview.dart', 'lib/components/period_participation_dialog.dart', 'lib/models/grading*', 'lib/repositories/*grad*', 'lib/services/*grad*', 'lib/services/*period*', 'lib/screens/*gradebook*', 'test/*grad*', 'test/*period*', 'test/*coordinator*', 'test/emulator/**', 'tool/grading_period_coordinator.dart', 'pubspec.*', '.github/workflows/check-slice-3-gradebook.yml']
 permissions:
   contents: read
 concurrency:
@@ -19,10 +19,11 @@ jobs:
           flutter-version: '3.38.7'
           cache: true
       - run: flutter pub get
-      - run: flutter analyze --no-pub lib/gradebook_period_preview.dart lib/screens/period_gradebook_workspace.dart lib/services/grading_period_ui_controller.dart lib/repositories/period_gradebook_adapter.dart
+      - run: flutter analyze --no-pub lib/components/period_participation_dialog.dart lib/gradebook_period_preview.dart lib/screens/period_gradebook_workspace.dart lib/services/grading_period_ui_controller.dart lib/repositories/period_gradebook_adapter.dart
       - run: flutter test --no-pub test/grading_period_test.dart --reporter expanded
       - run: flutter test --no-pub test/period_gradebook_workspace_test.dart --reporter expanded
       - run: flutter test --no-pub test/native_period_grade_policy_test.dart --reporter expanded
+      - run: flutter test --no-pub test/grading_period_participation_store_test.dart --reporter expanded
   emulator:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

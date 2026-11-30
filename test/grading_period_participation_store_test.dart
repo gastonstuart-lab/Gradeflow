@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:excel/excel.dart';
+import 'package:flutter/material.dart';
+import 'package:gradeflow/components/period_participation_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/repositories/grading_period_repository.dart';
@@ -60,6 +62,58 @@ void main() {
         periodId: 'p',
         label: 'Period',
         at: at);
+  });
+
+  testWidgets('private panel confirms a deduction and reopens the saved lesson',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final students = (await repo.load('class'))!.active.dataset.students;
+    Widget dialog() => MaterialApp(
+          home: PeriodParticipationDialog(
+            transaction: ParticipationPeriodTransaction(adapter()),
+            students: students,
+          ),
+        );
+    await tester.pumpWidget(dialog());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start lesson'));
+    await tester.pumpAndSettle();
+    expect(find.text('100 / 100'), findsOneWidget);
+    final eating = find.byKey(const ValueKey('incident-eating'));
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    expect(find.text('90 / 100'), findsOneWidget);
+    expect(find.text('Change confirmed'), findsOneWidget);
+
+    final stored = await adapter().load();
+    expect(
+        stored.scores
+            .singleWhere((s) => s.studentId == students.first.studentId)
+            .score,
+        90);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(dialog());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('saved-participation-lessons')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Lesson 1').last);
+    await tester.pumpAndSettle();
+    expect(find.text('90 / 100'), findsOneWidget);
+    final undo = find.text('Undo last change');
+    await tester.ensureVisible(undo);
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(find.text('100 / 100'), findsOneWidget);
+    expect(
+        (await adapter().load())
+            .scores
+            .singleWhere((s) => s.studentId == students.first.studentId)
+            .score,
+        100);
   });
 
   test(

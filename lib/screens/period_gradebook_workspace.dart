@@ -18,12 +18,14 @@ import 'gradebook_screen.dart';
 class PeriodGradebookWorkspace extends StatefulWidget {
   final GradingPeriodUiController session;
   final Class classRecord;
+  final VoidCallback? onParticipation;
   final Future<void> Function(Uint8List bytes, String name) export;
   const PeriodGradebookWorkspace(
       {super.key,
       required this.session,
       required this.classRecord,
-      required this.export});
+      required this.export,
+      this.onParticipation});
   @override
   State<PeriodGradebookWorkspace> createState() => _WorkspaceState();
 }
@@ -131,6 +133,12 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
                       onPressed: session.locked ? null : _start,
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('New grading period')),
+                if (!session.selected.isSealed &&
+                    widget.onParticipation != null)
+                  OutlinedButton.icon(
+                      onPressed: session.locked ? null : widget.onParticipation,
+                      icon: const Icon(Icons.fact_check_outlined),
+                      label: const Text('Private participation')),
                 if (session.selected.isSealed)
                   OutlinedButton.icon(
                       onPressed: session.busy
