@@ -201,6 +201,31 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
   await page.screenshot({ path: 'test-results/classroom-timer.png' });
   await page.getByRole('button', { name: 'Close timer' }).click();
 
+  if (process.env.GRADEFLOW_TEST_CLASSROOM_PARTICIPATION === '1') {
+    browserPhase = 'saved-seat-participation';
+    const openSeatParticipation = async () => {
+      await page.locator('[flt-semantics-identifier="classroom-seat-seat-one"]').click();
+      await page.getByText('Private participation', { exact: true }).click();
+    };
+    await openSeatParticipation();
+    await page.getByRole('button', { name: 'Create grading period' }).click();
+    await page.getByRole('button', { name: 'Start lesson' }).click();
+    await expect(page.getByText('Saved gradebook mark: 100 / 100', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /Eating.*10/ }).click();
+    await expect(page.getByText('Saved gradebook mark: 90 / 100', { exact: true })).toBeVisible();
+    await page.screenshot({ path: 'test-results/private-seat-participation.png' });
+    await page.getByRole('button', { name: 'Close participation' }).click();
+    await page.reload();
+    await ensureFlutterSemantics(page);
+    await openSeatParticipation();
+    await page.getByText('Reopen lesson', { exact: true }).click();
+    await page.getByRole('menuitem', { name: /Lesson 1/ }).click();
+    await expect(page.getByText('Saved gradebook mark: 90 / 100', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Undo last change' }).click();
+    await expect(page.getByText('Saved gradebook mark: 100 / 100', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Close participation' }).click();
+  }
+
   // The real Flutter gradebook must read canonical fictional Firestore data,
   // save a changed score, and restore it after a full document reload.
   // This closes the gap left by navigation-only UI tests and SDK-only writes.

@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:gradeflow/components/seating/classroom_picker_animator.dart';
 import 'package:gradeflow/os/surfaces/classroom_presentation_view.dart';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -23,6 +23,17 @@ import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/components/participation_teacher_panel.dart';
 import 'package:gradeflow/services/lesson_participation_ledger.dart';
 import 'package:uuid/uuid.dart';
+import 'package:firebase_auth/firebase_auth.dart' as firebase;
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:gradeflow/components/period_participation_dialog.dart';
+import 'package:gradeflow/config/planner_v2_emulator_safety.dart';
+import 'package:gradeflow/config/planner_v2_staging_safety.dart';
+import 'package:gradeflow/models/grading_period.dart';
+import 'package:gradeflow/repositories/firestore_grading_period_repository.dart';
+import 'package:gradeflow/services/firebase_service.dart';
+import 'package:gradeflow/services/grading_period_participation_store.dart';
+import 'package:gradeflow/services/grading_period_service.dart';
+import 'package:gradeflow/services/participation_period_transaction.dart';
 
 class ClassroomSurface extends StatefulWidget {
   const ClassroomSurface({
@@ -62,6 +73,123 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
   bool get _participationDemoEnabled =>
       GradeFlowExistingProjectPreview.enabled &&
       GradeFlowExistingProjectPreview.syntheticOnly;
+
+  bool _openingParticipation = false;
+
+  bool get _savedParticipationEnabled =>
+      kDebugMode &&
+      kIsWeb &&
+      PlannerV2EmulatorSafety.classroomParticipation &&
+      PlannerV2EmulatorSafety.enabled &&
+      PlannerV2EmulatorSafety.permitted(
+        enabled: true,
+        stagingEnabled: PlannerV2StagingSafety.stagingEnabled,
+        projectId: PlannerV2StagingSafety.requiredStagingProjectId,
+        originHost: Uri.base.host,
+      ) &&
+      FirebaseService.isAvailable;
+
+  Future<void> _openSavedParticipation(
+      Student student, List<Student> students) async {
+    if (!_savedParticipationEnabled || _openingParticipation || _setupMode) {
+      return;
+    }
+    final auth = context.read<AuthService>();
+    final owner = auth.currentUser?.userId;
+    final classId = widget.classId;
+    final classroom = context.read<ClassService>().getClassById(classId);
+    final roster = students.where((row) => row.classId == classId).toList();
+    if (owner == null ||
+        classroom == null ||
+        classroom.teacherId != owner ||
+        !roster.any((row) => row.studentId == student.studentId)) return;
+    bool stillCurrent() =>
+        mounted && widget.classId == classId && auth.currentUser?.userId == owner;
+    setState(() => _openingParticipation = true);
+    try {
+      final emulatorAuth = firebase.FirebaseAuth.instance;
+      final firestore = FirebaseFirestore.instance;
+      if (emulatorAuth.currentUser?.uid != owner ||
+          firestore.app.options.projectId != PlannerV2EmulatorSafety.demoProjectId ||
+          firestore.settings.host != '127.0.0.1:8180' ||
+          firestore.settings.sslEnabled != false) {
+        throw StateError('A signed-in classroom emulator is required.');
+      }
+      final repository = FirestoreGradingPeriodRepository.emulator(
+          firestore: firestore, auth: emulatorAuth, port: 8180);
+      var book = await repository.load(classId);
+      if (!stillCurrent()) return;
+      if (book == null) {
+        final create = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Set up participation'),
+            content: const Text('Create a grading period for this fictional classroom to save lesson participation.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create grading period')),
+            ],
+          ),
+        );
+        if (!stillCurrent() || create != true) return;
+        book = await GradingPeriodService(repository).create(
+          context: GradebookDataset.fromLegacy(
+            classRecord: classroom,
+            courseworkWeightPercent: classroom.courseworkWeightPercent,
+            students: roster,
+            categories: const [],
+            assessments: const [],
+            scores: const [],
+            exams: const [],
+          ),
+          periodId: const Uuid().v4(),
+          label: 'Classroom participation',
+          at: DateTime.now().toUtc(),
+        );
+        if (!stillCurrent()) return;
+      }
+      final periodId = book.activePeriodId;
+      final store = GradingPeriodParticipationStore(
+        repository,
+        classId: classId,
+        periodId: periodId,
+        categoryId: '$periodId:participation',
+        reservedDefaultIds: [
+          for (var n = 1; n <= 6; n++) '$periodId:participation:$n',
+        ],
+      );
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => ListenableBuilder(
+          listenable: auth,
+          builder: (context, _) => stillCurrent()
+              ? PeriodParticipationDialog(
+                  transaction: ParticipationPeriodTransaction(store),
+                  students: roster,
+                  initialStudentId: student.studentId,
+                )
+              : AlertDialog(
+                  content: const Text('Classroom or account changed.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    } catch (_) {
+      if (stillCurrent()) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not open saved participation. Reopen the classroom and try again.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _openingParticipation = false);
+    }
+  }
 
   void _openDemoParticipation(Student student, List<Student> students) {
     if (!_participationDemoEnabled || _setupMode) return;
@@ -289,6 +417,15 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                 onPressed: () => setState(() => _selectedSeat = null),
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('All classroom tools')),
+            if (_savedParticipationEnabled && !_setupMode && seatedStudent != null)
+              ListTile(
+                leading: const Icon(Icons.fact_check_outlined),
+                title: const Text('Private participation'),
+                subtitle: const Text('Start or reopen a saved lesson'),
+                enabled: !_openingParticipation,
+                onTap: () => _openSavedParticipation(seatedStudent, students),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+              ),
             if (_participationDemoEnabled && !_setupMode && seatedStudent != null)
               action(Icons.fact_check_outlined, 'Participation demo',
                   () => _openDemoParticipation(seatedStudent, students)),

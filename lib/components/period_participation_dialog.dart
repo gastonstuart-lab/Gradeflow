@@ -12,10 +12,12 @@ class PeriodParticipationDialog extends StatefulWidget {
     super.key,
     required this.transaction,
     required this.students,
+    this.initialStudentId,
   });
 
   final ParticipationPeriodTransaction transaction;
   final List<Student> students;
+  final String? initialStudentId;
 
   @override
   State<PeriodParticipationDialog> createState() =>
@@ -49,6 +51,13 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
       _ledger = ValueNotifier(ledger);
     } else {
       selected.value = ledger;
+    }
+    final preferred = _studentId ?? widget.initialStudentId;
+    if (preferred != null &&
+        ledger.studentIds.contains(preferred) &&
+        widget.students.any((student) => student.studentId == preferred)) {
+      _studentId = preferred;
+      return;
     }
     _studentId = widget.students
         .where((student) => ledger.studentIds.contains(student.studentId))
@@ -140,6 +149,19 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                       .toList();
               final student =
                   students.where((s) => s.studentId == _studentId).firstOrNull;
+              final binding = selected == null
+                  ? null
+                  : snapshot?.bindings
+                      .where((binding) => binding.scope == selected.scope)
+                      .firstOrNull;
+              final score = binding == null || student == null
+                  ? null
+                  : snapshot?.scores
+                      .where((score) =>
+                          score.gradeItemId == binding.assessmentId &&
+                          score.studentId == student.studentId)
+                      .firstOrNull
+                      ?.score;
               return Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -199,6 +221,9 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                         ),
                       if (_error != null) Text(_error!),
                       if (student != null) ...[
+                        if (score != null)
+                          Text(
+                              'Saved gradebook mark: ${score.toStringAsFixed(0)} / 100'),
                         DropdownButton<String>(
                           isExpanded: true,
                           value: student.studentId,

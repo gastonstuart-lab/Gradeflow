@@ -11,6 +11,10 @@ class PlannerV2EmulatorSafety {
     defaultValue: false,
   );
 
+  static const classroomParticipation = bool.fromEnvironment(
+    'GRADEFLOW_EMULATOR_CLASSROOM_PARTICIPATION',
+  );
+
   static const demoProjectId = 'demo-gradeflow-v2-staging';
 
   static bool permitted({

@@ -34,6 +34,7 @@ jobs:
           flutter build web --debug --no-wasm-dry-run --target lib/main.dart \
             --base-href / \
             --dart-define=GRADEFLOW_PLANNER_V2_STAGING=true \
+            --dart-define=GRADEFLOW_EMULATOR_CLASSROOM_PARTICIPATION=true \
             --dart-define=GRADEFLOW_V2_LOCAL_EMULATORS=true \
             --dart-define=GRADEFLOW_STAGING_FIREBASE_PROJECT_ID=demo-gradeflow-v2-staging \
             --dart-define=GRADEFLOW_STAGING_FIREBASE_API_KEY=emulator-only-not-a-real-api-key \
@@ -52,9 +53,11 @@ jobs:
       - name: Exercise real Home, Classroom, timer, screensaver, Planner, Gradebook and Studio
         env:
           PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK: '1'
+          GRADEFLOW_TEST_CLASSROOM_PARTICIPATION: '1'
         run: |
+          config="$(node staging-tests/classroom-participation-emulator.mjs)"
           ./staging-tests/node_modules/.bin/firebase emulators:exec \
-            --project demo-gradeflow-v2-staging --config firebase.staging.json --only auth,firestore \
+            --project demo-gradeflow-v2-staging --config "$config" --only auth,firestore \
             "node staging-tests/seed-browser-fixtures.mjs && npx playwright test --config=playwright.staging.config.ts"
       - uses: actions/upload-artifact@v4
         if: always()

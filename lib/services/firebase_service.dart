@@ -60,7 +60,17 @@ class FirebaseService {
         // when its instance is created. Creating Firestore before the Auth
         // emulator connection can start token refresh on a live endpoint.
         await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
-        FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8180);
+        final firestore = FirebaseFirestore.instance;
+        if (kIsWeb && PlannerV2EmulatorSafety.classroomParticipation) {
+          // FlutterFire's web emulator connection does not update its Dart
+          // settings getter. The participation adapter verifies both.
+          firestore.settings = const Settings(
+            host: '127.0.0.1:8180',
+            sslEnabled: false,
+            persistenceEnabled: false,
+          );
+        }
+        firestore.useFirestoreEmulator('127.0.0.1', 8180);
         // Firebase Auth restores web persistence asynchronously. Wait until
         // the first emulator-backed auth state has been resolved before the
         // application's AuthService reads currentUser or GoRouter redirects.
