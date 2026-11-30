@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../models/grading_period.dart';
 import '../models/grading_rollover_request.dart';
+import '../services/participation_period_codec.dart';
 
 abstract interface class TrustedGradingRolloverRepository {
   Future<GradingPeriodBook> rolloverTrusted(GradingRolloverRequest request);
@@ -55,6 +56,18 @@ void validateGradingPeriodTransition(String ownerId, GradingPeriodBook? old,
         throw StateError('Archive cannot be replaced or removed');
       }
       final updated = matches.single;
+      final previousHistory = previous.dataset.participationJson;
+      if (previousHistory != null) {
+        final updatedHistory = updated.dataset.participationJson;
+        if (updatedHistory == null) throw StateError('Private participation history cannot be removed');
+        ParticipationPeriodCodec.requireAppendOnly(
+            ParticipationPeriodCodec.decode(previousHistory,
+                categories: previous.dataset.categories,
+                assessments: previous.dataset.assessments, scores: previous.dataset.scores),
+            ParticipationPeriodCodec.decode(updatedHistory,
+                categories: updated.dataset.categories,
+                assessments: updated.dataset.assessments, scores: updated.dataset.scores));
+      }
       if (previous.policyVersion != updated.policyVersion) {
         throw StateError('An existing period calculation policy cannot change');
       }

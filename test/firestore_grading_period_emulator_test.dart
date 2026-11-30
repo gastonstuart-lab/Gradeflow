@@ -16,6 +16,10 @@ import 'package:gradeflow/models/grading_rollover_request.dart';
 import 'package:gradeflow/repositories/firestore_grading_period_repository.dart';
 import 'package:gradeflow/services/grading_period_service.dart';
 import 'package:gradeflow/services/historical_grade_export_adapter.dart';
+import 'package:gradeflow/services/grading_period_participation_store.dart';
+import 'package:gradeflow/services/lesson_participation_ledger.dart';
+import 'package:gradeflow/services/participation_period_transaction.dart';
+import 'package:excel/excel.dart';
 import 'grading_period_test.dart' as fixture;
 
 const options = FirebaseOptions(
@@ -366,5 +370,57 @@ void main() {
         throwsArgumentError);
     expect(await repo.load(cid), isNull);
     expect((await control().collection('operations').get()).docs, isEmpty);
+  });
+
+  test('durable participation survives a fresh account session, eight lessons, undo and trusted rollover', () async {
+    final json = data().toJson()
+      ..['courseworkWeightPercent'] = 40
+      ..['categories'] = [] ..['assessments'] = [] ..['scores'] = [] ..['exams'] = [];
+    await service.create(context: GradebookDataset.fromJson(json),
+        periodId: 'old', label: 'Old', at: fixture.at);
+    GradingPeriodParticipationStore store(FirestoreGradingPeriodRepository repository) =>
+        GradingPeriodParticipationStore(repository, classId: cid, periodId: 'old',
+            categoryId: 'old:participation', reservedDefaultIds: [
+              for (var n = 1; n <= 6; n++) 'old:participation:$n']);
+    LessonScope lesson(int n) => (ownerId: repo.ownerId, classId: cid, periodId: 'old',
+        occurrenceId: 'lesson-$n', startsAt: fixture.at.add(Duration(days: n)));
+    for (var n = 1; n <= 8; n++) {
+      final scope = lesson(n);
+      await ParticipationPeriodTransaction(store(repo)).record(scope: scope,
+          roster: ['one', 'two'], newAssessmentId: 'extra-$n',
+          at: scope.startsAt, expectedRevision: n - 1,
+          event: ParticipationEvent.deduction(scope: scope, operationId: 'event-$n',
+              studentId: 'one', at: scope.startsAt,
+              reason: BehaviourReason.eating, policy: BehaviourPolicy()));
+    }
+    final app = await Firebase.initializeApp(name: 'participation-fresh-$cid', options: options);
+    final freshAuth = FirebaseAuth.instanceFor(app: app);
+    await freshAuth.useAuthEmulator('127.0.0.1', 9095);
+    await freshAuth.signInWithEmailAndPassword(email: email, password: password);
+    final freshRepo = FirestoreGradingPeriodRepository.emulator(
+        firestore: FirebaseFirestore.instanceFor(app: app), auth: freshAuth);
+    final freshStore = store(freshRepo);
+    expect((await freshStore.load()).lessons, hasLength(8));
+    final undo = ParticipationEvent.undo(scope: lesson(8), operationId: 'undo-eight',
+        studentId: 'one', at: lesson(8).startsAt, targetOperationId: 'event-8');
+    await ParticipationPeriodTransaction(freshStore).record(scope: lesson(8), roster: ['one', 'two'],
+        newAssessmentId: 'extra-8', at: lesson(8).startsAt, expectedRevision: 8, event: undo);
+    await freshAuth.signOut();
+    await expectLater(freshStore.load(), throwsStateError);
+    await freshAuth.signInWithEmailAndPassword(email: email, password: password);
+    expect((await freshStore.load()).lessons.last.scoreFor('one'), 100);
+    final otherRepo = FirestoreGradingPeriodRepository.emulator(firestore: otherDb, auth: otherAuth);
+    await expectLater(store(otherRepo).load(), throwsStateError);
+    await expectLater(otherDb.doc('gradingPeriodBooks/${repo.ownerId}/classes/$cid').get(), denied);
+    final rolled = await GradingPeriodService(freshRepo).rollover(classId: cid, periodId: 'old',
+        expectedRevision: 9, nextPeriodId: 'next', label: 'Next',
+        at: fixture.at.add(const Duration(days: 10)));
+    final archive = rolled.periods.first;
+    expect(archive.results!['one']!['old:participation'], 91.25);
+    expect((await freshStore.load()).sealed, isTrue);
+    expect(rolled.active.dataset.participationJson, isNull);
+    final excel = Excel.decodeBytes(HistoricalGradeExportAdapter().generateXlsx(archive,
+        ownerId: repo.ownerId, classId: cid));
+    expect(excel.sheets[excel.getDefaultSheet()]!.rows[1][6]!.value.toString(), '91.25');
   });
 }

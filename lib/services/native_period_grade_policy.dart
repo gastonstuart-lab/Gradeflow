@@ -1,5 +1,6 @@
 import '../models/grading_period.dart';
 import '../models/grading_category.dart';
+import 'participation_period_codec.dart';
 
 /// Frozen native-v2 policy matching GradebookWorkspace at verified revision
 /// 9c79f56. Missing scores remain missing, not full marks. No pseudo totals.
@@ -20,9 +21,15 @@ class NativePeriodGradePolicy {
     final marks = {for (final s in data.scores.where((s) => s.studentId == student))
       s.gradeItemId: s.score};
     final result = <String, double?>{};
+    final participation = data.participationJson == null ? null :
+        ParticipationPeriodCodec.decode(data.participationJson!,
+            categories: data.categories, assessments: data.assessments, scores: data.scores);
+    final openedIds = participation?.bindings.map((b) => b.assessmentId).toSet() ?? <String>{};
     for (final c in categories) {
       final items = data.assessments.where((a) => a.isActive &&
-          a.categoryId == c.categoryId && a.name.toLowerCase() != 'category total').toList();
+          a.categoryId == c.categoryId && a.name.toLowerCase() != 'category total' &&
+          !(participation?.category.categoryId == c.categoryId &&
+            participation!.reservedIds.contains(a.gradeItemId) && !openedIds.contains(a.gradeItemId))).toList();
       result[c.categoryId] = items.isEmpty ||
           items.any((a) => a.maxScore <= 0 || marks[a.gradeItemId] == null)
           ? null : items.fold<double>(0, (sum, a) =>

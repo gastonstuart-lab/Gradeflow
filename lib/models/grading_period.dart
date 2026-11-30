@@ -4,6 +4,7 @@ import 'grade_item.dart';
 import 'grading_category.dart';
 import 'student.dart';
 import 'student_score.dart';
+import '../services/participation_period_codec.dart';
 
 enum AssessmentKind { quiz, classwork, homework, participation }
 
@@ -19,6 +20,9 @@ class GradebookDataset {
   final String term;
   /// Explicit native policy input; absent in legacy-v1 snapshots.
   final double? courseworkWeightPercent;
+  /// Private, immutable encoded lesson events and grade projection receipts.
+  /// Dataset schema 2 makes older clients fail closed instead of dropping it.
+  final String? participationJson;
   final List<Student> students;
   final List<GradingCategory> categories;
   final List<GradeItem> assessments;
@@ -34,6 +38,7 @@ class GradebookDataset {
     required this.schoolYear,
     required this.term,
     this.courseworkWeightPercent,
+    this.participationJson,
     required List<Student> students,
     required List<GradingCategory> categories,
     required List<GradeItem> assessments,
@@ -73,6 +78,13 @@ class GradebookDataset {
       }
     }
     // Scores/exams for former roster members are retained, not discarded.
+    if (participationJson != null) {
+      final history = ParticipationPeriodCodec.decode(participationJson!,
+          categories: this.categories, assessments: this.assessments, scores: this.scores);
+      if (history.ownerId != ownerId || history.classId != classId) {
+        throw ArgumentError('Participation crosses account or class boundaries');
+      }
+    }
   }
 
   factory GradebookDataset.fromLegacy({
@@ -109,6 +121,7 @@ class GradebookDataset {
         schoolYear: schoolYear,
         term: term,
         courseworkWeightPercent: courseworkWeightPercent,
+        participationJson: participationJson,
         students: students,
         categories: categories,
         assessments: values,
@@ -117,7 +130,8 @@ class GradebookDataset {
       );
 
   Map<String, dynamic> toJson() => {
-        'schemaVersion': 1,
+        'schemaVersion': participationJson == null ? 1 : 2,
+        if (participationJson != null) 'participationJson': participationJson,
         'ownerId': ownerId,
         'classId': classId,
         'className': className,
@@ -135,7 +149,10 @@ class GradebookDataset {
       };
 
   factory GradebookDataset.fromJson(Map<String, dynamic> json) {
-    _version(json);
+    if (json['schemaVersion'] != 1 && json['schemaVersion'] != 2 ||
+        (json['schemaVersion'] == 2) != (json['participationJson'] is String)) {
+      throw const FormatException('Unsupported grading dataset schema');
+    }
     return GradebookDataset(
       ownerId: json['ownerId'] as String,
       classId: json['classId'] as String,
@@ -145,6 +162,7 @@ class GradebookDataset {
       schoolYear: json['schoolYear'] as String,
       term: json['term'] as String,
       courseworkWeightPercent: (json['courseworkWeightPercent'] as num?)?.toDouble(),
+      participationJson: json['participationJson'] as String?,
       students: _rows(json, 'students', Student.fromJson),
       categories: _rows(json, 'categories', GradingCategory.fromJson),
       assessments: _rows(json, 'assessments', GradeItem.fromJson),
@@ -194,6 +212,12 @@ class GradingPeriod {
           ids.difference(results.keys.toSet()).isNotEmpty) {
         throw ArgumentError('Archive result roster differs from snapshot');
       }
+    }
+    final history = dataset.participationJson;
+    if (history != null && ParticipationPeriodCodec.decode(history,
+        categories: dataset.categories, assessments: dataset.assessments,
+        scores: dataset.scores).periodId != periodId) {
+      throw ArgumentError('Participation belongs to another grading period');
     }
   }
 
