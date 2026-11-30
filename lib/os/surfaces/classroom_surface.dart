@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:gradeflow/components/seating/classroom_picker_animator.dart';
 import 'package:gradeflow/os/surfaces/classroom_presentation_view.dart';
 
-import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -23,14 +23,9 @@ import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/components/participation_teacher_panel.dart';
 import 'package:gradeflow/services/lesson_participation_ledger.dart';
 import 'package:uuid/uuid.dart';
-import 'package:firebase_auth/firebase_auth.dart' as firebase;
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:gradeflow/components/period_participation_dialog.dart';
-import 'package:gradeflow/config/planner_v2_emulator_safety.dart';
-import 'package:gradeflow/config/planner_v2_staging_safety.dart';
 import 'package:gradeflow/models/grading_period.dart';
-import 'package:gradeflow/repositories/firestore_grading_period_repository.dart';
-import 'package:gradeflow/services/firebase_service.dart';
+import 'package:gradeflow/services/emulator_classroom_participation.dart';
 import 'package:gradeflow/services/grading_period_participation_store.dart';
 import 'package:gradeflow/services/grading_period_service.dart';
 import 'package:gradeflow/services/participation_period_transaction.dart';
@@ -76,22 +71,9 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
 
   bool _openingParticipation = false;
 
-  bool get _savedParticipationEnabled =>
-      kDebugMode &&
-      kIsWeb &&
-      PlannerV2EmulatorSafety.classroomParticipation &&
-      PlannerV2EmulatorSafety.enabled &&
-      PlannerV2EmulatorSafety.permitted(
-        enabled: true,
-        stagingEnabled: PlannerV2StagingSafety.stagingEnabled,
-        projectId: PlannerV2StagingSafety.requiredStagingProjectId,
-        originHost: Uri.base.host,
-      ) &&
-      FirebaseService.isAvailable;
-
   Future<void> _openSavedParticipation(
       Student student, List<Student> students) async {
-    if (!_savedParticipationEnabled || _openingParticipation || _setupMode) {
+    if (!EmulatorClassroomParticipation.enabled || _openingParticipation || _setupMode) {
       return;
     }
     final auth = context.read<AuthService>();
@@ -107,16 +89,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         mounted && widget.classId == classId && auth.currentUser?.userId == owner;
     setState(() => _openingParticipation = true);
     try {
-      final emulatorAuth = firebase.FirebaseAuth.instance;
-      final firestore = FirebaseFirestore.instance;
-      if (emulatorAuth.currentUser?.uid != owner ||
-          firestore.app.options.projectId != PlannerV2EmulatorSafety.demoProjectId ||
-          firestore.settings.host != '127.0.0.1:8180' ||
-          firestore.settings.sslEnabled != false) {
-        throw StateError('A signed-in classroom emulator is required.');
-      }
-      final repository = FirestoreGradingPeriodRepository.emulator(
-          firestore: firestore, auth: emulatorAuth, port: 8180);
+      final repository = EmulatorClassroomParticipation.repositoryFor(owner);
       var book = await repository.load(classId);
       if (!stillCurrent()) return;
       if (book == null) {
@@ -417,7 +390,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                 onPressed: () => setState(() => _selectedSeat = null),
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('All classroom tools')),
-            if (_savedParticipationEnabled && !_setupMode && seatedStudent != null)
+            if (EmulatorClassroomParticipation.enabled && !_setupMode && seatedStudent != null)
               Semantics(
                 container: true,
                 identifier: 'private-seat-participation',

@@ -104,7 +104,23 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     await expect(page.getByRole('dialog').getByText('90 / 100', { exact: true })).toBeVisible();
     await page.screenshot({ path: 'test-results/private-seat-participation.png' });
     await page.getByRole('button', { name: 'Close participation' }).click();
-    await page.reload();
+    const verifyGradebook = async (mark: number, refresh = false) => {
+      if (refresh) await page.reload();
+      else await page.goto('/os/class/class-science-browser/gradebook');
+      await ensureFlutterSemantics(page);
+      await page.getByRole('button', { name: 'Saved participation', exact: true })
+        .click({ timeout: 20_000 });
+      const marks = page.getByRole('alertdialog');
+      await expect(marks.getByText(`Fictional Pupil: ${mark} / 100`, { exact: true }))
+        .toBeVisible();
+      await marks.getByRole('button', { name: 'Close saved marks' }).click();
+      await page.getByRole('checkbox', { name: 'Quizzes', exact: true }).click();
+      await expect(page.getByRole('row', { name: /Fictional Pupil/ })
+        .getByRole('cell', { name: '94', exact: true })).toBeVisible();
+    };
+    await verifyGradebook(90);
+    await verifyGradebook(90, true);
+    await page.goto('/os/class/class-science-browser/classroom');
     await ensureFlutterSemantics(page);
     await openSeatParticipation();
     await page.locator('[flt-semantics-identifier="participation-lesson-selector"]').click({ timeout: 15_000 });
@@ -113,7 +129,8 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     await page.getByRole('button', { name: 'Undo last change' }).click();
     await expect(page.getByRole('dialog').getByText('100 / 100', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close participation' }).click();
-    console.log('Saved participation passed: start, deduction, reload, undo.');
+    await verifyGradebook(100);
+    console.log('Saved participation and gradebook passed: deduction, reload, undo, quiz unchanged.');
     await page.goto('/os/home');
   }
 

@@ -15,6 +15,8 @@ import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/components/native_period_review_dialog.dart';
+import 'package:gradeflow/components/gradebook_participation_dialog.dart';
+import 'package:gradeflow/services/emulator_classroom_participation.dart';
 import 'package:gradeflow/services/native_period_snapshot.dart';
 import 'package:gradeflow/services/gradebook_export_projection.dart';
 import 'package:gradeflow/services/gradebook_import_plan.dart';
@@ -79,6 +81,43 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
     }).catchError((Object e) {
       if (mounted) setState(() => loadError = e.toString());
     });
+  }
+
+  Future<void> _showSavedParticipation() async {
+    final auth = context.read<AuthService>();
+    final owner = auth.currentUser?.userId;
+    final classId = widget.classId;
+    if (owner == null ||
+        context.read<ClassService>().getClassById(classId)?.teacherId != owner) {
+      return;
+    }
+    try {
+      final repository = EmulatorClassroomParticipation.repositoryFor(owner);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => ListenableBuilder(
+          listenable: auth,
+          builder: (_, __) => mounted &&
+                  widget.classId == classId &&
+                  auth.currentUser?.userId == owner
+              ? GradebookParticipationDialog(
+                  repository: repository,
+                  classId: classId,
+                )
+              : AlertDialog(
+                  content: const Text('Classroom or account changed.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    } catch (_) {
+      message('Could not open saved participation marks.');
+    }
   }
 
   void _changed() {
@@ -1246,6 +1285,14 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                                       child: const Text('Open full gradebook'),
                                     ),
                                   if (widget.studentId == null) ...[
+                                    if (EmulatorClassroomParticipation.enabled)
+                                      OutlinedButton.icon(
+                                        onPressed: working || !book.loaded
+                                            ? null
+                                            : _showSavedParticipation,
+                                        icon: const Icon(Icons.fact_check_outlined),
+                                        label: const Text('Saved participation'),
+                                      ),
                                     if (GradeFlowExistingProjectPreview.enabled &&
                                         GradeFlowExistingProjectPreview.syntheticOnly)
                                       OutlinedButton.icon(
