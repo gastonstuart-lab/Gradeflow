@@ -51,6 +51,23 @@ class FirestoreGradingPeriodRepository
         firestore, auth, auth.currentUser!.uid, coordinator);
   }
 
+  /// Cloud-backed repository for staging or production builds when explicitly
+  /// opted in via `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true`.
+  factory FirestoreGradingPeriodRepository.cloud({
+    required FirebaseFirestore firestore,
+    required FirebaseAuth auth,
+  }) {
+    if (firestore.app.name != auth.app.name || auth.currentUser == null) {
+      throw ArgumentError('A signed-in Firebase account is required');
+    }
+    return FirestoreGradingPeriodRepository._(
+      firestore,
+      auth,
+      auth.currentUser!.uid,
+      Uri.parse('https://invalid.local/rollover-disabled'),
+    );
+  }
+
   @override
   Future<GradingPeriodBook> rolloverTrusted(
       GradingRolloverRequest request) async {
