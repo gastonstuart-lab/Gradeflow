@@ -16,6 +16,8 @@ for rel in ('index.html','main.dart.js','flutter_bootstrap.js',
             'teaching-studio/index.html',
             'teaching-studio/pdfjs/web/gradeflow-pen.mjs',
             'teaching-studio/pdfjs/web/gradeflow-pen.css',
+            'teaching-studio/pdfjs/web/gradeflow-review-controls.mjs',
+            'teaching-studio/pdfjs/web/gradeflow-review-controls.css',
             'teaching-studio/pdfjs/build/pdf.worker.mjs'):
     assert (root/rel).is_file() and (root/rel).stat().st_size, rel
 config = json.loads(Path('firebase.preview.json').read_text())
@@ -27,7 +29,7 @@ manifest = {
     'commit': subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
     'tree': subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip(),
     'run': os.environ.get('GITHUB_RUN_ID','local'),
-    'mode': 'GRADEFLOW_EXISTING_PROJECT_PREVIEW',
+    'mode': os.environ.get('GRADEFLOW_PREVIEW_MODE', 'GRADEFLOW_EXISTING_PROJECT_PREVIEW'),
     'files': {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in sorted(root.rglob('*')) if p.is_file()
               and p.name != 'review-manifest.json'

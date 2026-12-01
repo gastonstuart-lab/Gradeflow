@@ -156,10 +156,14 @@ void main() {
     expect(services.seatingService.activeLayout('restored-tools')!.toJson(), after.toJson());
     await tester.tap(find.text('Full-page timer')); await tester.pumpAndSettle();
     expect(find.text('Classroom timer'), findsOneWidget);
-    await tester.tap(find.text('Start 03:00')); await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.byTooltip('Set timer duration')); await tester.pumpAndSettle();
+    await tester.tap(find.text('3 minutes')); await tester.pumpAndSettle();
+    expect(find.text('03:00'), findsOneWidget);
+    await tester.tap(find.text('Start')); await tester.pump(const Duration(seconds: 2));
     expect(find.textContaining('Pause'), findsOneWidget);
     await tester.tap(find.byTooltip('Reset timer')); await tester.pump();
-    expect(find.text('Start 03:00'), findsOneWidget);
+    expect(find.text('03:00'), findsOneWidget);
+    expect(find.text('Start'), findsOneWidget);
     await tester.tap(find.byTooltip('Close timer')); await tester.pumpAndSettle();
     expect(find.text('Full-page timer'), findsOneWidget);
     expect(services.seatingService.activeLayout('restored-tools')!.toJson(), after.toJson());

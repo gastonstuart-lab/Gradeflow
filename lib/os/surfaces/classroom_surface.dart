@@ -20,6 +20,14 @@ import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/services/student_service.dart';
+import 'package:gradeflow/components/participation_teacher_panel.dart';
+import 'package:gradeflow/services/lesson_participation_ledger.dart';
+import 'package:uuid/uuid.dart';
+import 'package:gradeflow/components/period_participation_dialog.dart';
+import 'package:gradeflow/models/grading_period.dart';
+import 'package:gradeflow/services/emulator_classroom_participation.dart';
+import 'package:gradeflow/services/grading_period_participation_store.dart';
+import 'package:gradeflow/services/grading_period_service.dart';
 
 class ClassroomSurface extends StatefulWidget {
   const ClassroomSurface({
@@ -54,6 +62,141 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
   bool _showUnseatedRoster = true;
   int _fitRevision = 0;
   double _zoomFactor = 1;
+  // Only the compile-time fictional review mode can open this demo.
+  ValueNotifier<LessonParticipationLedger>? _demoParticipation;
+  bool get _participationDemoEnabled =>
+      GradeFlowExistingProjectPreview.enabled &&
+      GradeFlowExistingProjectPreview.syntheticOnly;
+
+  bool _openingParticipation = false;
+
+  Future<void> _openSavedParticipation(
+      Student student, List<Student> students) async {
+    if (!EmulatorClassroomParticipation.enabled || _openingParticipation || _setupMode) {
+      return;
+    }
+    final auth = context.read<AuthService>();
+    final owner = auth.currentUser?.userId;
+    final classId = widget.classId;
+    final classroom = context.read<ClassService>().getClassById(classId);
+    final roster = students.where((row) => row.classId == classId).toList();
+    if (owner == null ||
+        classroom == null ||
+        classroom.teacherId != owner ||
+        !roster.any((row) => row.studentId == student.studentId)) return;
+    bool stillCurrent() =>
+        mounted && widget.classId == classId && auth.currentUser?.userId == owner;
+    setState(() => _openingParticipation = true);
+    try {
+      final repository = EmulatorClassroomParticipation.repositoryFor(owner);
+      var book = await repository.load(classId);
+      if (!stillCurrent()) return;
+      if (book == null) {
+        final create = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Set up participation'),
+            content: const Text('Create a grading period for this fictional classroom to save lesson participation.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create grading period')),
+            ],
+          ),
+        );
+        if (!stillCurrent() || create != true) return;
+        book = await GradingPeriodService(repository).create(
+          context: GradebookDataset.fromLegacy(
+            classRecord: classroom,
+            courseworkWeightPercent: classroom.courseworkWeightPercent,
+            students: roster,
+            categories: const [],
+            assessments: const [],
+            scores: const [],
+            exams: const [],
+          ),
+          periodId: const Uuid().v4(),
+          label: 'Classroom participation',
+          at: DateTime.now().toUtc(),
+        );
+        if (!stillCurrent()) return;
+      }
+      final periodId = book.activePeriodId;
+      final store = GradingPeriodParticipationStore(
+        repository,
+        classId: classId,
+        periodId: periodId,
+        categoryId: '$periodId:participation',
+        reservedDefaultIds: [
+          for (var n = 1; n <= 6; n++) '$periodId:participation:$n',
+        ],
+      );
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => ListenableBuilder(
+          listenable: auth,
+          builder: (context, _) => stillCurrent()
+              ? PeriodParticipationDialog(
+                  transaction: EmulatorClassroomParticipation.recorderFor(owner, store),
+                  students: roster,
+                  initialStudentId: student.studentId,
+                )
+              : AlertDialog(
+                  content: const Text('Classroom or account changed.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    } catch (_) {
+      if (stillCurrent()) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not open saved participation. Reopen the classroom and try again.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _openingParticipation = false);
+    }
+  }
+
+  void _openDemoParticipation(Student student, List<Student> students) {
+    if (!_participationDemoEnabled || _setupMode) return;
+    final roster = students.where((s) => s.classId == widget.classId)
+        .map((s) => s.studentId).toSet();
+    if (!roster.contains(student.studentId)) return;
+    final ledger = _demoParticipation ??= ValueNotifier(
+      LessonParticipationLedger(scope: (
+        ownerId: 'synthetic-review', classId: widget.classId,
+        periodId: 'demo-period', occurrenceId: const Uuid().v4(),
+        startsAt: DateTime.now().toUtc(),
+      ), studentIds: roster),
+    );
+    if (!ledger.value.studentIds.contains(student.studentId)) return;
+    showDialog<void>(context: context, builder: (context) => Dialog(
+      child: SizedBox(width: 560, height: MediaQuery.sizeOf(context).height * .8,
+        child: Column(children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 8, 8, 0), child: Row(children: [
+            const Expanded(child: Text('Participation demo · Session only')),
+            IconButton(tooltip: 'Close participation demo', icon: const Icon(Icons.close),
+                onPressed: () => Navigator.pop(context)),
+          ])),
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text(
+            'Fictional scores only. No gradebook updates; resets when this classroom is reopened.')),
+          Expanded(child: ParticipationTeacherPanel(
+            key: ValueKey(student.studentId), teacherPrivate: true,
+            ledger: ledger, studentId: student.studentId,
+            studentLabel: student.englishFullName, policy: BehaviourPolicy(),
+            newOperationId: () => const Uuid().v4(), clock: () => DateTime.now().toUtc(),
+            onSubmit: (event) async { ledger.value = ledger.value.append(event); },
+          )),
+        ]),
+      ),
+    ));
+  }
 
   @override
   void initState() {
@@ -69,6 +212,8 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
   void didUpdateWidget(covariant ClassroomSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.classId != widget.classId) {
+      _demoParticipation?.dispose();
+      _demoParticipation = null;
       setState(() {
         _selectedSeat = null;
         _selectedTableId = null;
@@ -90,6 +235,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
 
   @override
   void dispose() {
+    _demoParticipation?.dispose();
     _picker.cancel();
     super.dispose();
   }
@@ -209,6 +355,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         layout?.seats.where((s) => s.seatId == _selectedSeat).firstOrNull;
     final table =
         layout?.tables.where((t) => t.tableId == seat?.tableId).firstOrNull;
+    final seatedStudent = students.where((s) => s.studentId == seat?.studentId).firstOrNull;
     final selectedTable = layout?.tables
         .where((t) => t.tableId == _selectedTableId).firstOrNull;
     Widget action(IconData icon, String title, VoidCallback onTap) => ListTile(
@@ -242,6 +389,22 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                 onPressed: () => setState(() => _selectedSeat = null),
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('All classroom tools')),
+            if (EmulatorClassroomParticipation.enabled && !_setupMode && seatedStudent != null)
+              Semantics(
+                container: true,
+                identifier: 'private-seat-participation',
+                child: ListTile(
+                  leading: const Icon(Icons.fact_check_outlined),
+                  title: const Text('Private participation'),
+                  subtitle: const Text('Start or reopen a saved lesson'),
+                  enabled: !_openingParticipation,
+                  onTap: () => _openSavedParticipation(seatedStudent, students),
+                  trailing: const Icon(Icons.chevron_right, size: 18),
+                ),
+              ),
+            if (_participationDemoEnabled && !_setupMode && seatedStudent != null)
+              action(Icons.fact_check_outlined, 'Participation demo',
+                  () => _openDemoParticipation(seatedStudent, students)),
             ClassroomSeatPanel(
                 key: ValueKey('${layout!.layoutId}:${seat.seatId}'),
                 classId: widget.classId,

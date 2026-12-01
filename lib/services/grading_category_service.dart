@@ -1,9 +1,14 @@
+import 'package:gradeflow/repositories/data_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:gradeflow/models/grading_category.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
 
 class GradingCategoryService extends ChangeNotifier {
+  final DataRepository? repository;
+  GradingCategoryService({this.repository});
+  DataRepository get _repository => repository ?? RepositoryFactory.instance;
+
   List<GradingCategory> _categories = [];
   bool _isLoading = false;
 
@@ -15,7 +20,7 @@ class GradingCategoryService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final repo = RepositoryFactory.instance;
+      final repo = _repository;
       final all = await repo.loadCategories(classId);
       _categories = all.where((c) => c.isActive).toList();
     } catch (e) {
@@ -29,7 +34,7 @@ class GradingCategoryService extends ChangeNotifier {
   Future<void> addCategory(GradingCategory newCategory) async {
     try {
       _categories.add(newCategory);
-      final repo = RepositoryFactory.instance;
+      final repo = _repository;
       await repo.saveCategories(newCategory.classId, _categories);
       notifyListeners();
     } catch (e) {
@@ -43,7 +48,7 @@ class GradingCategoryService extends ChangeNotifier {
           .indexWhere((c) => c.categoryId == updatedCategory.categoryId);
       if (localIndex == -1) return;
       _categories[localIndex] = updatedCategory;
-      final repo = RepositoryFactory.instance;
+      final repo = _repository;
       await repo.saveCategories(updatedCategory.classId, _categories);
       notifyListeners();
     } catch (e) {
@@ -59,7 +64,7 @@ class GradingCategoryService extends ChangeNotifier {
       final updated =
           _categories[idx].copyWith(isActive: false, updatedAt: DateTime.now());
       _categories[idx] = updated;
-      final repo = RepositoryFactory.instance;
+      final repo = _repository;
       await repo.saveCategories(classId, _categories);
       _categories.removeWhere((c) => c.categoryId == categoryId);
       notifyListeners();
@@ -96,7 +101,7 @@ class GradingCategoryService extends ChangeNotifier {
 
   Future<void> seedDefaultCategories(String classId, {bool throwOnFailure = false}) async {
     try {
-      final repo = RepositoryFactory.instance;
+      final repo = _repository;
       final existing = await repo.loadCategories(classId);
       if (existing.isEmpty) {
         final now = DateTime.now();
