@@ -28,7 +28,6 @@ import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/services/emulator_classroom_participation.dart';
 import 'package:gradeflow/services/grading_period_participation_store.dart';
 import 'package:gradeflow/services/grading_period_service.dart';
-import 'package:gradeflow/services/participation_period_transaction.dart';
 
 class ClassroomSurface extends StatefulWidget {
   const ClassroomSurface({
@@ -138,7 +137,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
           listenable: auth,
           builder: (context, _) => stillCurrent()
               ? PeriodParticipationDialog(
-                  transaction: ParticipationPeriodTransaction(store),
+                  transaction: EmulatorClassroomParticipation.recorderFor(owner, store),
                   students: roster,
                   initialStudentId: student.studentId,
                 )

@@ -204,6 +204,24 @@ void main() {
             .singleWhere((s) => s.studentId == 'two')
             .score,
         100);
+    final correction = <String, Object>{
+      ...start,
+      'kind': 'correct',
+      'operationId': 'correct-1',
+      'expectedRevision': 3,
+      'studentId': 'one',
+      'score': 85,
+      'explanation': 'Fictional manual correction',
+    };
+    expect((await submit({...correction, 'explanation': ''})).statusCode, 422);
+    expect((await submit(correction)).statusCode, 200);
+    final corrected = await store.readBook(path, owner, cid);
+    expect(corrected.revision, 4);
+    expect(
+        corrected.active.dataset.scores
+            .singleWhere((s) => s.studentId == 'one')
+            .score,
+        85);
     await store.commit([
       store.write(classroomPath, {
         'teacherId': owner,

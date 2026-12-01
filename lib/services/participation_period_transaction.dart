@@ -53,12 +53,27 @@ abstract interface class ParticipationPeriodStore {
       {required int expectedRevision});
 }
 
-class ParticipationPeriodTransaction {
+abstract interface class ParticipationPeriodRecorder {
+  ParticipationPeriodStore get store;
+
+  Future<ParticipationPeriodSnapshot> record({
+    required LessonScope scope,
+    required Iterable<String> roster,
+    required String newAssessmentId,
+    required DateTime at,
+    required int expectedRevision,
+    ParticipationEvent? event,
+  });
+}
+
+class ParticipationPeriodTransaction implements ParticipationPeriodRecorder {
   const ParticipationPeriodTransaction(this.store);
+  @override
   final ParticipationPeriodStore store;
 
   /// Explicitly opened lesson with its roster snapshot. A 100 score is
   /// projected only for that lesson's supplied roster, never future lessons.
+  @override
   Future<ParticipationPeriodSnapshot> record({
     required LessonScope scope,
     required Iterable<String> roster,

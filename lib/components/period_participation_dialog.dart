@@ -15,7 +15,7 @@ class PeriodParticipationDialog extends StatefulWidget {
     this.initialStudentId,
   });
 
-  final ParticipationPeriodTransaction transaction;
+  final ParticipationPeriodRecorder transaction;
   final List<Student> students;
   final String? initialStudentId;
 

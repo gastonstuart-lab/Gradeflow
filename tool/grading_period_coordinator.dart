@@ -15,6 +15,7 @@ import 'package:gradeflow/services/lesson_participation_ledger.dart';
 import 'package:gradeflow/services/participation_period_transaction.dart';
 
 const demoProject = 'demo-gradeflow-periods';
+const classroomDemoProject = 'demo-gradeflow-v2-staging';
 String digest(Object? value) =>
     sha256.convert(utf8.encode(jsonEncode(_canonical(value)))).toString();
 Object? _canonical(Object? value) {
@@ -36,15 +37,19 @@ class StoreFailure implements Exception {
 class EmulatorStore {
   final http.Client client;
   final String root;
+  final int firestorePort;
   EmulatorStore({http.Client? client, String project = demoProject})
       : client = client ?? http.Client(),
-        root = 'projects/$project/databases/(default)/documents' {
-    if (project != demoProject) throw ArgumentError('Demo emulator only');
+        root = 'projects/$project/databases/(default)/documents',
+        firestorePort = project == classroomDemoProject ? 8180 : 8085 {
+    if (project != demoProject && project != classroomDemoProject) {
+      throw ArgumentError('Demo emulator only');
+    }
   }
   Uri uri(String path, [Map<String, String>? query]) => Uri(
       scheme: 'http',
       host: '127.0.0.1',
-      port: 8085,
+      port: firestorePort,
       path: '/v1/$root$path',
       queryParameters: query);
   Future<Map<String, dynamic>> post(
@@ -385,8 +390,9 @@ class TrustedParticipationCoordinator {
       if (kind != 'start') 'studentId',
       if (kind == 'deduct') 'reason',
       if (kind == 'undo') 'targetOperationId',
+      if (kind == 'correct') ...{'score', 'explanation'},
     };
-    if (!const {'start', 'deduct', 'undo'}.contains(kind) ||
+    if (!const {'start', 'deduct', 'undo', 'correct'}.contains(kind) ||
         fields.length != intent.length ||
         !fields.containsAll(intent.keys)) {
       throw const FormatException('Invalid participation command');
@@ -426,6 +432,14 @@ class TrustedParticipationCoordinator {
     if (at.isBefore(scope.startsAt)) {
       throw const FormatException('Operation precedes the lesson');
     }
+    final explanation = intent['explanation'];
+    if (kind == 'correct' &&
+        (explanation is! String ||
+            explanation.trim().isEmpty ||
+            explanation.length > 500)) {
+      throw const FormatException(
+          'A correction needs an explanation of up to 500 characters');
+    }
     final event = switch (kind) {
       'deduct' => ParticipationEvent.deduction(
           scope: scope,
@@ -434,6 +448,13 @@ class TrustedParticipationCoordinator {
           at: at,
           reason: BehaviourReason.values.byName(intent['reason'] as String),
           policy: BehaviourPolicy()),
+      'correct' => ParticipationEvent.overrideScore(
+          scope: scope,
+          operationId: operationId,
+          studentId: id('studentId'),
+          at: at,
+          score: intent['score'] as int,
+          explanation: explanation as String),
       'undo' => ParticipationEvent.undo(
           scope: scope,
           operationId: operationId,
@@ -541,7 +562,8 @@ class TrustedParticipationCoordinator {
   }
 }
 
-Future<String> authenticate(String? authorization) async {
+Future<String> authenticate(String? authorization,
+    {String project = demoProject}) async {
   if (authorization == null || !authorization.startsWith('Bearer '))
     throw StateError('Unauthenticated');
   final token = authorization.substring(7);
@@ -550,14 +572,15 @@ Future<String> authenticate(String? authorization) async {
   final claims =
       jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))
           as Map;
-  if (claims['aud'] != demoProject ||
-      claims['iss'] != 'https://securetoken.google.com/$demoProject' ||
+  if (claims['aud'] != project ||
+      claims['iss'] != 'https://securetoken.google.com/$project' ||
       (claims['exp'] as num) * 1000 <= DateTime.now().millisecondsSinceEpoch)
     throw StateError('Wrong token project/expiry');
+  final authPort = project == classroomDemoProject ? 9099 : 9095;
   final response = await http
       .post(
           Uri.parse(
-              'http://127.0.0.1:9095/identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic-emulator-key'),
+              'http://127.0.0.1:$authPort/identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic-emulator-key'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({'idToken': token}))
       .timeout(const Duration(seconds: 10));
@@ -574,12 +597,13 @@ Future<String> authenticate(String? authorization) async {
 }
 
 Future<void> main(List<String> args) async {
-  if (Platform.environment['GRADEFLOW_COORDINATOR_PROJECT'] != demoProject) {
+  final project = Platform.environment['GRADEFLOW_COORDINATOR_PROJECT'];
+  if (project != demoProject && project != classroomDemoProject) {
     throw StateError(
-        'Set GRADEFLOW_COORDINATOR_PROJECT=$demoProject; production is disabled');
+        'The coordinator requires an explicitly supported demo project.');
   }
-  final allowFaults = args.contains('--test-faults');
-  final store = EmulatorStore();
+  final allowFaults = project == demoProject && args.contains('--test-faults');
+  final store = EmulatorStore(project: project!);
   final coordinator = TrustedSealingCoordinator(store);
   final participation = TrustedParticipationCoordinator(store);
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 8787);
@@ -606,13 +630,15 @@ Future<void> main(List<String> args) async {
           return;
         }
         if (request.method != 'POST' ||
-            !const {'/rollover', '/participation'}.contains(request.uri.path)) {
+            (request.uri.path != '/participation' &&
+                !(project == demoProject && request.uri.path == '/rollover'))) {
           response.statusCode = 404;
           return;
         }
         String owner;
         try {
-          owner = await authenticate(request.headers.value('authorization'));
+          owner = await authenticate(request.headers.value('authorization'),
+              project: project);
         } catch (_) {
           response.statusCode = 401;
           return;

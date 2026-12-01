@@ -96,11 +96,23 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
       }
       await action.click({ timeout: 10_000 });
     };
+    const trustedClick = async (control: Locator, kind: string) => {
+      const response = page.waitForResponse((candidate) =>
+        candidate.url() === 'http://127.0.0.1:8787/participation' &&
+        candidate.request().method() === 'POST' &&
+        candidate.request().postDataJSON()?.kind === kind,
+      );
+      await control.click();
+      const confirmed = await response;
+      expect(confirmed.status()).toBe(200);
+      expect((await confirmed.json()).receipt.operationId)
+        .toBe(confirmed.request().postDataJSON().operationId);
+    };
     await openSeatParticipation();
     await page.getByRole('button', { name: 'Create grading period' }).click();
-    await page.getByRole('button', { name: 'Start lesson' }).click();
+    await trustedClick(page.getByRole('button', { name: 'Start lesson' }), 'start');
     await expect(page.getByRole('dialog').getByText('100 / 100', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: /Eating.*10/ }).click();
+    await trustedClick(page.getByRole('button', { name: /Eating.*10/ }), 'deduct');
     await expect(page.getByRole('dialog').getByText('90 / 100', { exact: true })).toBeVisible();
     await page.screenshot({ path: 'test-results/private-seat-participation.png' });
     await page.getByRole('button', { name: 'Close participation' }).click();
@@ -126,11 +138,11 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
     await page.locator('[flt-semantics-identifier="participation-lesson-selector"]').click({ timeout: 15_000 });
     await page.getByRole('menuitem', { name: /Lesson 1/ }).click({ timeout: 15_000 });
     await expect(page.getByRole('dialog').getByText('90 / 100', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Undo last change' }).click();
+    await trustedClick(page.getByRole('button', { name: 'Undo last change' }), 'undo');
     await expect(page.getByRole('dialog').getByText('100 / 100', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close participation' }).click();
     await verifyGradebook(100);
-    console.log('Saved participation and gradebook passed: deduction, reload, undo, quiz unchanged.');
+    console.log('Trusted participation and gradebook passed: deduction, reload, undo, quiz unchanged.');
     await page.goto('/os/home');
   }
 
