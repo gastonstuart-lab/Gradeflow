@@ -73,7 +73,6 @@ class FirestoreUserTimetableCloudStore extends UserTimetableCloudStore {
         'uploadedAt': uploadedAt,
         'selected': id == selectedId,
         'lessons': lessons,
-        'grid': _safeGridFromLessons(lessons),
       });
     }
 
