@@ -1479,6 +1479,15 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     final raw = _attendanceUrlCtrl.text.trim().isEmpty
         ? _defaultAttendancePortalUrl
         : _attendanceUrlCtrl.text.trim();
+    if (raw.isEmpty) {
+      if (mounted) {
+        _showDashboardFeedback(
+          'Add your school attendance portal URL in Settings first.',
+          title: 'Attendance portal not set',
+        );
+      }
+      return;
+    }
     // Add https scheme if missing
     final normalized = raw.contains('://') ? raw : 'https://$raw';
     Uri? uri;
@@ -2158,7 +2167,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   controller: _attendanceUrlCtrl,
                   decoration: InputDecoration(
                     labelText: 'Attendance Portal URL',
-                    hintText: _defaultAttendancePortalUrl,
+                    hintText: _defaultAttendancePortalUrl.isEmpty
+                        ? 'https://your-school-portal.example.edu'
+                        : _defaultAttendancePortalUrl,
                     helperText: 'Defaults to the school attendance portal URL.',
                   ),
                   onChanged: (_) {
