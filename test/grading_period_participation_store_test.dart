@@ -6,6 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/repositories/grading_period_repository.dart';
 import 'package:gradeflow/repositories/grading_period_storage.dart';
+import 'package:gradeflow/repositories/local_repository.dart';
+import 'package:gradeflow/services/gradebook_workspace.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/services/grading_period_participation_store.dart';
 import 'package:gradeflow/services/grading_period_service.dart';
 import 'package:gradeflow/services/historical_grade_export_adapter.dart';
@@ -209,6 +212,62 @@ void main() {
             expectedRevision: 1),
         throwsStateError);
     expect(jsonEncode((await repo.load('class'))!.toJson()), before);
+  });
+
+  test('saved participation and undo keep a completed regular gradebook intact',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final records = LocalRepository();
+    await records
+        .saveStudents('class', [fixture.pupil('one'), fixture.pupil('two')]);
+    final regular = GradebookWorkspace(records, 'class');
+    addTearDown(regular.dispose);
+    await regular.load();
+    await regular.setUpCategories();
+    for (final category in regular.categories) {
+      await regular.addAssessment(
+          category.categoryId, '${category.name} 1', 100);
+    }
+    for (final item in regular.items) {
+      await regular.saveScore('one', item, 80, 'owner');
+    }
+    await regular.saveExam('one', 90);
+
+    final existingScores = Map.of(regular.values);
+    final existingItems = regular.items.map((item) => item.toJson()).toList();
+    Future<void> expectUnchanged() async {
+      final reopened = GradebookWorkspace(records, 'class');
+      try {
+        await reopened.load();
+        expect(reopened.values, existingScores);
+        expect(reopened.items.map((item) => item.toJson()), existingItems);
+        expect(reopened.exam('one'), 90);
+        expect(reopened.process('one'), closeTo(80, 1e-9));
+        expect(reopened.finalGrade('one'), closeTo(86, 1e-9));
+        expect(reopened.finalGrade('two'), isNull);
+      } finally {
+        reopened.dispose();
+      }
+    }
+
+    await record(1, 0);
+    final deducted = (await repo.load('class'))!.active;
+    final restored = decodeStoredPeriod(Map<String, dynamic>.from(
+        jsonDecode(jsonEncode(encodeStoredPeriod(deducted))) as Map));
+    expect(restored.toJson(), deducted.toJson());
+    expect((await adapter().load()).lessons.single.scoreFor('one'), 90);
+    await expectUnchanged();
+
+    await record(1, 1,
+        event: ParticipationEvent.undo(
+          scope: scope(1),
+          operationId: 'undo-preservation',
+          studentId: 'one',
+          at: scope(1).startsAt,
+          targetOperationId: 'event-1',
+        ));
+    expect((await adapter().load()).lessons.single.scoreFor('one'), 100);
+    await expectUnchanged();
   });
 
   test('tampered grades, history removal and incorrect schema fail closed',
