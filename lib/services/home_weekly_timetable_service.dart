@@ -8,6 +8,7 @@ import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
 
 import 'package:gradeflow/components/time_slot_timetable.dart';
+import 'package:gradeflow/repositories/user_timetable_cloud_store.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
 import 'package:gradeflow/services/file_import_service.dart';
 
@@ -138,12 +139,19 @@ class HomeWeeklyTimetableService {
   }
 
   static const _selectedKey = 'dashboard_selected_timetable_v1';
-  const HomeWeeklyTimetableService({DashboardPreferencesService? preferences})
-      : _preferences = preferences;
+  const HomeWeeklyTimetableService({
+    DashboardPreferencesService? preferences,
+    UserTimetableCloudStore? cloudStore,
+  })  : _preferences = preferences,
+        _cloudStore = cloudStore;
   final DashboardPreferencesService? _preferences;
+  final UserTimetableCloudStore? _cloudStore;
 
   DashboardPreferencesService get _prefs =>
       _preferences ?? const DashboardPreferencesService();
+
+  UserTimetableCloudStore get _cloud =>
+      _cloudStore ?? const FirestoreUserTimetableCloudStore();
 
   /// Single selection resolver shared by Home, Planner and version changes.
   /// Embedded selected flag is authoritative; the separate legacy key is
@@ -329,9 +337,23 @@ class HomeWeeklyTimetableService {
   Future<List<Map<String, dynamic>>> loadVersions(String userId) async {
     if (userId.trim().isEmpty || userId == 'local')
       throw StateError('Sign in to manage timetables.');
-    final items = await _prefs.readScopedJsonList(
-        scopedKey: _prefs.scopedKey(baseKey: _timetablesKey, userId: userId));
-    return items.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final scopedKey = _prefs.scopedKey(baseKey: _timetablesKey, userId: userId);
+    final items = await _prefs.readScopedJsonList(scopedKey: scopedKey);
+    final local = items.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    if (local.isNotEmpty) return local;
+
+    // Hydrate from owner-scoped Firestore sync when signing in on a fresh
+    // browser or device with no local timetable cache.
+    final synced = await _cloud.load(userId);
+    if (synced != null && synced.isNotEmpty) {
+      try {
+        await _prefs.writeJsonList(key: scopedKey, items: synced);
+      } catch (_) {
+        // Return synced timetables even if local caching is unavailable.
+      }
+      return synced;
+    }
+    return local;
   }
 
   /// Versions and selection share one checked write. A failed write leaves the
@@ -346,18 +368,28 @@ class HomeWeeklyTimetableService {
     }
     final selected = versions.where((v) => v['id'] == selectedId).firstOrNull;
     if (selected != null) {
-      final grid = (selected['grid'] as List)
-          .map((r) => (r as List).map((c) => c.toString()).toList())
-          .toList();
-      TimetableImportPlan.fromGrid(grid);
+      final rawLessons = selected['lessons'];
+      if (rawLessons is List && rawLessons.isNotEmpty) {
+        final lessons = rawLessons
+            .map((v) => lessonFromJson(Map<String, dynamic>.from(v as Map)))
+            .toList();
+        TimetableImportPlan.validate(lessons);
+      } else {
+        final grid = (selected['grid'] as List)
+            .map((r) => (r as List).map((c) => c.toString()).toList())
+            .toList();
+        TimetableImportPlan.fromGrid(grid);
+      }
     }
+    final stamped = [
+      for (final item in versions)
+        {...item, 'selected': item['id'] == selectedId}
+    ];
     await _prefs.writeJsonList(
       key: _prefs.scopedKey(baseKey: _timetablesKey, userId: userId),
-      items: [
-        for (final item in versions)
-          {...item, 'selected': item['id'] == selectedId}
-      ],
+      items: stamped,
     );
+    await _cloud.save(userId, stamped, selectedId);
   }
 
   /// Strict parsing never invents an end time or combines timed periods.

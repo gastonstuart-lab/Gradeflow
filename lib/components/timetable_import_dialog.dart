@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/firebase_service.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/timetable_import_plan.dart';
 
@@ -112,7 +113,9 @@ Future<HomeWeeklyTimetable?> confirmTimetableImport(
                       onPressed: choices.length == labels.length
                           ? () => Navigator.pop(dialogContext, true)
                           : null,
-                      child: const Text('Confirm and save locally')),
+                      child: Text(FirebaseService.isAvailable
+                          ? 'Confirm and save'
+                          : 'Confirm and save locally')),
                 ],
               )));
   if (confirmed != true) return null;
