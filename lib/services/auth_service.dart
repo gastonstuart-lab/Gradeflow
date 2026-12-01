@@ -19,12 +19,14 @@ class AuthService extends ChangeNotifier {
   User? _currentUser;
   bool _isLoading = false;
   bool _initialized = false;
+  String? _lastErrorMessage;
   GoogleAuthService? _googleAuth;
 
   User? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _currentUser != null;
   bool get isInitialized => _initialized;
+  String? get lastErrorMessage => _lastErrorMessage;
 
   void setGoogleAuthService(GoogleAuthService service) {
     _googleAuth ??= service;
@@ -63,17 +65,51 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  User _userFromFirebase(fb.User u) {
+  User _userFromFirebase(
+    fb.User u, {
+    String? fullNameOverride,
+    String? schoolName,
+  }) {
+    final overrideName = fullNameOverride?.trim();
+    final firebaseName = u.displayName?.trim();
+    final resolvedName = (overrideName != null && overrideName.isNotEmpty)
+        ? overrideName
+        : (firebaseName != null && firebaseName.isNotEmpty)
+            ? firebaseName
+            : (u.email ?? '');
     return User(
       userId: u.uid,
       email: u.email ?? '',
-      fullName: (u.displayName?.trim().isNotEmpty ?? false)
-          ? u.displayName!.trim()
-          : (u.email ?? ''),
-      schoolName: null,
+      fullName: resolvedName,
+      schoolName: schoolName,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
+  }
+
+  static String friendlyFirebaseAuthError(fb.FirebaseAuthException e) {
+    switch (e.code) {
+      case 'email-already-in-use':
+        return 'An account with this email already exists. Try signing in instead.';
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'weak-password':
+        return 'Password is too weak. Use at least 6 characters.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Incorrect email or password. Please check your details.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'operation-not-allowed':
+        return 'Email/password sign-in is not enabled for this workspace.';
+      case 'network-request-failed':
+        return 'Network error. Please check your connection and try again.';
+      default:
+        return e.message?.trim().isNotEmpty == true
+            ? e.message!.trim()
+            : 'Authentication failed. Please try again.';
+    }
   }
 
   Future<bool> signInWithGoogle() async {
@@ -184,6 +220,7 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> login(String email, String password) async {
+    _lastErrorMessage = null;
     _isLoading = true;
     notifyListeners();
 
@@ -222,8 +259,13 @@ class AuthService extends ChangeNotifier {
             notifyListeners();
             return true;
           }
+        } on fb.FirebaseAuthException catch (e) {
+          // Authentication failures must never authorize a cached local profile.
+          _lastErrorMessage = friendlyFirebaseAuthError(e);
+          debugPrint('Firebase email/password login failed: ${e.code}');
         } catch (e) {
           // Authentication failures must never authorize a cached local profile.
+          _lastErrorMessage = 'Login failed. Please check your credentials.';
           debugPrint('Firebase email/password login failed: $e');
         }
       }
@@ -272,10 +314,94 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> register(
-      String email, String fullName, String? schoolName) async {
-    // The local-only registration screen is not allowed to create demo users
-    // in the authenticated staging deployment.
-    if (PlannerV2StagingSafety.authenticatedV2Mode) return false;
+    String email,
+    String fullName,
+    String? schoolName, {
+    String? password,
+  }) async {
+    _lastErrorMessage = null;
+    final trimmedEmail = email.trim();
+    final trimmedName = fullName.trim();
+
+    if (trimmedEmail.isEmpty) {
+      _lastErrorMessage = 'Please enter your email address.';
+      return false;
+    }
+
+    // When Firebase Auth is available, create a real authenticated account and
+    // never fall back to a local-only profile.
+    if (FirebaseService.isAvailable) {
+      final rawPassword = password ?? '';
+      if (rawPassword.length < 6) {
+        _lastErrorMessage = 'Password must be at least 6 characters.';
+        notifyListeners();
+        return false;
+      }
+
+      _isLoading = true;
+      notifyListeners();
+
+      try {
+        final cred = await fb.FirebaseAuth.instance
+            .createUserWithEmailAndPassword(
+          email: trimmedEmail,
+          password: rawPassword,
+        );
+        final createdUser = cred.user;
+        if (createdUser == null) {
+          _lastErrorMessage = 'Account creation failed. Please try again.';
+          _isLoading = false;
+          notifyListeners();
+          return false;
+        }
+
+        fb.User u = createdUser;
+        if (trimmedName.isNotEmpty) {
+          try {
+            await u.updateDisplayName(trimmedName);
+            await u.reload();
+            u = fb.FirebaseAuth.instance.currentUser ?? u;
+          } catch (e) {
+            debugPrint('Failed to set Firebase displayName on sign-up: $e');
+          }
+        }
+
+        _currentUser = _userFromFirebase(
+          u,
+          fullNameOverride: trimmedName,
+          schoolName: schoolName,
+        );
+        await RepositoryFactory.initialize(userId: u.uid);
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+            _currentUserKey, json.encode(_currentUser!.toJson()));
+
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      } on fb.FirebaseAuthException catch (e) {
+        _lastErrorMessage = friendlyFirebaseAuthError(e);
+        debugPrint('Firebase registration failed: ${e.code}');
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      } catch (e) {
+        _lastErrorMessage = 'Account creation failed. Please try again.';
+        debugPrint('Firebase registration failed: $e');
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+    }
+
+    // The local-only registration path is not allowed to create demo users
+    // in authenticated V2 / staging deployments.
+    if (PlannerV2StagingSafety.authenticatedV2Mode) {
+      _lastErrorMessage = 'Account creation requires an active sign-in connection.';
+      notifyListeners();
+      return false;
+    }
     _isLoading = true;
     notifyListeners();
 
@@ -291,7 +417,8 @@ class AuthService extends ChangeNotifier {
         usersList =
             (json.decode(usersJson) as List).cast<Map<String, dynamic>>();
 
-        if (usersList.any((u) => u['email'] == email)) {
+        if (usersList.any((u) => u['email'] == trimmedEmail)) {
+          _lastErrorMessage = 'An account with this email already exists.';
           _isLoading = false;
           notifyListeners();
           return false;
@@ -301,8 +428,8 @@ class AuthService extends ChangeNotifier {
       final now = DateTime.now();
       final newUser = User(
         userId: const Uuid().v4(),
-        email: email,
-        fullName: fullName,
+        email: trimmedEmail,
+        fullName: trimmedName.isEmpty ? trimmedEmail : trimmedName,
         schoolName: schoolName,
         createdAt: now,
         updatedAt: now,
@@ -320,7 +447,38 @@ class AuthService extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('Registration failed: $e');
+      _lastErrorMessage = 'Account creation failed. Please try another email.';
       _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> sendPasswordResetEmail(String email) async {
+    _lastErrorMessage = null;
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty) {
+      _lastErrorMessage = 'Enter your email address first to reset your password.';
+      notifyListeners();
+      return false;
+    }
+    if (!FirebaseService.isAvailable) {
+      _lastErrorMessage = 'Password reset requires a live Firebase connection.';
+      notifyListeners();
+      return false;
+    }
+    try {
+      await fb.FirebaseAuth.instance
+          .sendPasswordResetEmail(email: trimmedEmail);
+      return true;
+    } on fb.FirebaseAuthException catch (e) {
+      _lastErrorMessage = friendlyFirebaseAuthError(e);
+      debugPrint('Password reset failed: ${e.code}');
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _lastErrorMessage = 'Unable to send password reset email right now.';
+      debugPrint('Password reset failed: $e');
       notifyListeners();
       return false;
     }

@@ -67,7 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
-    if (_emailController.text.isEmpty) {
+    if (_emailController.text.trim().isEmpty) {
       _showError('Please enter your email');
       return;
     }
@@ -84,7 +84,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (success) {
         _completeAuthNavigation();
       } else {
-        _showError('Login failed. Please check your credentials.');
+        _showError(authService.lastErrorMessage ??
+            'Login failed. Please check your credentials.');
       }
     }
   }
@@ -92,6 +93,10 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _handleRegister() async {
     if (_emailController.text.trim().isEmpty) {
       _showError('Please enter your email');
+      return;
+    }
+    if (_passwordController.text.length < 6) {
+      _showError('Password must be at least 6 characters.');
       return;
     }
 
@@ -106,6 +111,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _emailController.text.trim(),
       displayName,
       null,
+      password: _passwordController.text,
     );
 
     if (mounted) {
@@ -114,7 +120,35 @@ class _LoginScreenState extends State<LoginScreen> {
       if (success) {
         _completeAuthNavigation();
       } else {
-        _showError('Account creation failed. Please try another email.');
+        _showError(authService.lastErrorMessage ??
+            'Account creation failed. Please try another email.');
+      }
+    }
+  }
+
+  Future<void> _handlePasswordReset() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      _showError('Enter your email address first to reset your password.');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    final authService = context.read<AuthService>();
+    final sent = await authService.sendPasswordResetEmail(email);
+
+    if (mounted) {
+      setState(() => _isLoading = false);
+      if (sent) {
+        showWorkspaceSnackBar(
+          context,
+          message: 'Password reset link sent to $email.',
+          tone: WorkspaceFeedbackTone.success,
+          title: 'Check your email',
+        );
+      } else {
+        _showError(authService.lastErrorMessage ??
+            'Unable to send password reset email right now.');
       }
     }
   }
@@ -270,6 +304,20 @@ class _LoginScreenState extends State<LoginScreen> {
                 enabled: !_isLoading,
                 onSubmitted: (_) =>
                     _isCreatingAccount ? _handleRegister() : _handleLogin()),
+            if (!_isCreatingAccount) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _isLoading ? null : _handlePasswordReset,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
+                  child: const Text('Forgot password?'),
+                ),
+              ),
+            ],
           ])),
           const SizedBox(height: 24),
           FilledButton.icon(

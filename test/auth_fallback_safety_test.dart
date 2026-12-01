@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/services/auth_service.dart';
@@ -62,6 +63,46 @@ void main() {
     if (AuthService.demoLoginAvailable) {
       expect(auth.currentUser!.userId, 'demo-teacher-1');
     }
+    auth.dispose();
+  });
+
+  test('friendlyFirebaseAuthError maps common sign-up and sign-in codes', () {
+    expect(
+      AuthService.friendlyFirebaseAuthError(
+        fb.FirebaseAuthException(code: 'email-already-in-use'),
+      ),
+      contains('already exists'),
+    );
+    expect(
+      AuthService.friendlyFirebaseAuthError(
+        fb.FirebaseAuthException(code: 'weak-password'),
+      ),
+      contains('at least 6 characters'),
+    );
+    expect(
+      AuthService.friendlyFirebaseAuthError(
+        fb.FirebaseAuthException(code: 'invalid-email'),
+      ),
+      contains('valid email'),
+    );
+    expect(
+      AuthService.friendlyFirebaseAuthError(
+        fb.FirebaseAuthException(code: 'invalid-credential'),
+      ),
+      contains('Incorrect email or password'),
+    );
+  });
+
+  test('register rejects empty email and password reset fails closed without Firebase', () async {
+    final auth = AuthService();
+    expect(await auth.register('   ', 'Teacher', null, password: 'Secret123!'), isFalse);
+    expect(auth.lastErrorMessage, contains('email'));
+
+    expect(await auth.sendPasswordResetEmail(''), isFalse);
+    expect(auth.lastErrorMessage, contains('email'));
+
+    expect(await auth.sendPasswordResetEmail('teacher@example.invalid'), isFalse);
+    expect(auth.lastErrorMessage, contains('Firebase'));
     auth.dispose();
   });
 }
