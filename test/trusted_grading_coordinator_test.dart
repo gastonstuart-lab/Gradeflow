@@ -96,6 +96,124 @@ void main() {
               },
               body: jsonEncode(json ?? intent.toJson()))
           .timeout(const Duration(seconds: 40));
+  test(
+      'trusted participation commits one mark and receipt with safe retry and undo',
+      () async {
+    final native = GradingPeriodTemplate.create(
+      context: GradebookDataset.fromJson(initial.active.dataset.toJson()
+        ..['courseworkWeightPercent'] = 40
+        ..['categories'] = []
+        ..['assessments'] = []
+        ..['scores'] = []
+        ..['exams'] = []),
+      periodId: 'old',
+      label: 'Synthetic native',
+      at: fixture.at,
+    );
+    await seed(GradingPeriodBook(
+      ownerId: owner,
+      classId: cid,
+      revision: 0,
+      activePeriodId: 'old',
+      periods: [native],
+    ));
+    final classroomPath = 'users/$owner/classes/$cid';
+    await store.commit([
+      store.write(classroomPath, {
+        'teacherId': owner,
+        'classId': cid,
+        'isArchived': false,
+      })
+    ]);
+    final timestamp =
+        fixture.at.add(const Duration(hours: 1)).toIso8601String();
+    final start = <String, Object>{
+      'kind': 'start',
+      'classId': cid,
+      'periodId': 'old',
+      'lessonId': 'lesson-1',
+      'startsAt': timestamp,
+      'at': timestamp,
+      'operationId': 'start-1',
+      'expectedRevision': 0,
+    };
+    Future<http.Response> submit(Map<String, Object> command,
+            {String? auth, String? fault}) =>
+        http
+            .post(
+              Uri.parse('http://127.0.0.1:8787/participation'),
+              headers: {
+                'Authorization': 'Bearer ${auth ?? token}',
+                'Content-Type': 'application/json',
+                if (fault != null) 'X-Test-Fault': fault,
+              },
+              body: jsonEncode(command),
+            )
+            .timeout(const Duration(seconds: 40));
+    expect((await submit(start, auth: otherToken)).statusCode, 409);
+    expect((await submit({...start, 'score': 100})).statusCode, 422);
+    expect((await submit(start)).statusCode, 200);
+    final deduction = <String, Object>{
+      ...start,
+      'kind': 'deduct',
+      'operationId': 'deduct-1',
+      'expectedRevision': 1,
+      'studentId': 'one',
+      'reason': 'eating',
+    };
+    expect((await submit(deduction, fault: 'before-commit')).statusCode, 503);
+    expect((await store.readBook(path, owner, cid)).revision, 1);
+    expect(
+        await store
+            .read('$path/participationReceipts/${backend.digest('deduct-1')}'),
+        isNull);
+    expect((await submit(deduction, fault: 'after-commit')).statusCode, 503);
+    final retry = await submit(deduction);
+    expect(retry.statusCode, 200);
+    expect(jsonDecode(retry.body)['replayed'], isTrue);
+    expect(
+        (await submit({...deduction, 'reason': 'sleeping'})).statusCode, 409);
+    final deducted = await store.readBook(path, owner, cid);
+    expect(deducted.revision, 2);
+    expect(
+        deducted.active.dataset.scores
+            .singleWhere((s) => s.studentId == 'one')
+            .score,
+        90);
+
+    final undo = <String, Object>{
+      ...start,
+      'kind': 'undo',
+      'operationId': 'undo-1',
+      'expectedRevision': 2,
+      'studentId': 'one',
+      'targetOperationId': 'deduct-1',
+    };
+    expect((await submit(undo)).statusCode, 200);
+    expect(
+        (await submit({...undo, 'operationId': 'stale-undo'})).statusCode, 409);
+    final restored = await store.readBook(path, owner, cid);
+    expect(restored.revision, 3);
+    expect(
+        restored.active.dataset.scores
+            .singleWhere((s) => s.studentId == 'one')
+            .score,
+        100);
+    expect(
+        restored.active.dataset.scores
+            .singleWhere((s) => s.studentId == 'two')
+            .score,
+        100);
+    await store.commit([
+      store.write(classroomPath, {
+        'teacherId': owner,
+        'classId': cid,
+        'isArchived': true,
+      })
+    ]);
+    expect((await submit(undo)).statusCode, 409);
+  });
+
   Future<GradingPeriodBook> load() => store.readBook(path, owner, cid);
   String receiptPath() =>
       '$path/rollovers/${backend.digest(intent.operationId)}';

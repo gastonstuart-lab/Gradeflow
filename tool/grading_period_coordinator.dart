@@ -10,6 +10,9 @@ import 'package:gradeflow/repositories/grading_period_repository.dart';
 import 'package:gradeflow/repositories/grading_period_storage.dart';
 import 'package:gradeflow/services/grading_period_calculation.dart';
 import 'package:gradeflow/services/grading_period_template.dart';
+import 'package:gradeflow/services/grading_period_participation_store.dart';
+import 'package:gradeflow/services/lesson_participation_ledger.dart';
+import 'package:gradeflow/services/participation_period_transaction.dart';
 
 const demoProject = 'demo-gradeflow-periods';
 String digest(Object? value) =>
@@ -336,6 +339,208 @@ class TrustedSealingCoordinator {
   }
 }
 
+/// Transaction-local adapter. The shared grading logic proposes one validated
+/// update, and the coordinator commits it with the operation receipt.
+class _ParticipationBook implements GradingPeriodRepository {
+  _ParticipationBook(this.before);
+
+  final GradingPeriodBook before;
+  GradingPeriodBook? update;
+
+  @override
+  String get ownerId => before.ownerId;
+
+  @override
+  Future<GradingPeriodBook?> load(String classId) async =>
+      classId == before.classId ? before : null;
+
+  @override
+  Future<void> compareAndSet(GradingPeriodBook next,
+      {required int? expectedRevision}) async {
+    if (update != null || next.classId != before.classId) {
+      throw StateError('Unexpected participation update');
+    }
+    validateGradingPeriodTransition(ownerId, before, next, expectedRevision);
+    update = next;
+  }
+}
+
+class TrustedParticipationCoordinator {
+  TrustedParticipationCoordinator(this.store);
+
+  final EmulatorStore store;
+
+  Future<Map<String, dynamic>> submit(String owner, Map<String, dynamic> intent,
+      {bool failBeforeCommit = false}) async {
+    final kind = intent['kind'];
+    final fields = {
+      'kind',
+      'classId',
+      'periodId',
+      'lessonId',
+      'startsAt',
+      'operationId',
+      'expectedRevision',
+      'at',
+      if (kind != 'start') 'studentId',
+      if (kind == 'deduct') 'reason',
+      if (kind == 'undo') 'targetOperationId',
+    };
+    if (!const {'start', 'deduct', 'undo'}.contains(kind) ||
+        fields.length != intent.length ||
+        !fields.containsAll(intent.keys)) {
+      throw const FormatException('Invalid participation command');
+    }
+    String id(String key) {
+      final value = intent[key];
+      if (value is! String ||
+          !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(value)) {
+        throw const FormatException('Invalid participation identifier');
+      }
+      return value;
+    }
+
+    DateTime time(String key) {
+      final parsed = DateTime.tryParse(intent[key] as String);
+      if (parsed == null || !parsed.isUtc) {
+        throw const FormatException('Participation requires UTC timestamps');
+      }
+      return parsed;
+    }
+
+    final classId = id('classId');
+    final periodId = id('periodId');
+    final operationId = id('operationId');
+    final expected = intent['expectedRevision'];
+    if (expected is! int || expected < 0) {
+      throw const FormatException('Invalid participation revision');
+    }
+    final scope = (
+      ownerId: owner,
+      classId: classId,
+      periodId: periodId,
+      occurrenceId: id('lessonId'),
+      startsAt: time('startsAt'),
+    );
+    final at = time('at');
+    if (at.isBefore(scope.startsAt)) {
+      throw const FormatException('Operation precedes the lesson');
+    }
+    final event = switch (kind) {
+      'deduct' => ParticipationEvent.deduction(
+          scope: scope,
+          operationId: operationId,
+          studentId: id('studentId'),
+          at: at,
+          reason: BehaviourReason.values.byName(intent['reason'] as String),
+          policy: BehaviourPolicy()),
+      'undo' => ParticipationEvent.undo(
+          scope: scope,
+          operationId: operationId,
+          studentId: id('studentId'),
+          at: at,
+          targetOperationId: id('targetOperationId')),
+      _ => null,
+    };
+    final path = 'gradingPeriodBooks/$owner/classes/$classId';
+    final receiptPath = '$path/participationReceipts/${digest(operationId)}';
+    final intentDigest = digest(intent);
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final tx = await store.begin();
+      var committed = false;
+      try {
+        final classroom =
+            await store.read('users/$owner/classes/$classId', transaction: tx);
+        if (classroom?['teacherId'] != owner ||
+            classroom?['classId'] != classId ||
+            classroom?['isArchived'] == true) {
+          throw StateError('Classroom is outside this account');
+        }
+        final receipt = await store.read(receiptPath, transaction: tx);
+        final book =
+            await store.readBook(path, owner, classId, transaction: tx);
+        if (receipt != null) {
+          if (receipt['operationId'] != operationId ||
+              receipt['periodId'] != periodId ||
+              receipt['intentDigest'] != intentDigest ||
+              receipt['revision'] != expected + 1 ||
+              book.revision < expected + 1) {
+            throw StateError(
+                'Participation receipt does not match the command');
+          }
+          return {'receipt': receipt, 'replayed': true};
+        }
+        if (book.revision != expected || book.activePeriodId != periodId) {
+          throw StateError('Stale participation period or revision');
+        }
+
+        final pending = _ParticipationBook(book);
+        final adapter = GradingPeriodParticipationStore(pending,
+            classId: classId,
+            periodId: periodId,
+            categoryId: '$periodId:participation',
+            reservedDefaultIds: [
+              for (var n = 1; n <= 6; n++) '$periodId:participation:$n',
+            ]);
+        final before = await adapter.load();
+        final existing = before.lessons
+            .where((lesson) => lesson.scope.occurrenceId == scope.occurrenceId)
+            .firstOrNull;
+        if (kind == 'start' ? existing != null : existing?.scope != scope) {
+          throw StateError(
+              'Start a new lesson or select its exact saved identity');
+        }
+        await ParticipationPeriodTransaction(adapter).record(
+          scope: scope,
+          roster: existing?.studentIds ??
+              book.active.dataset.students.map((student) => student.studentId),
+          newAssessmentId: 'participation:${scope.occurrenceId}',
+          at: at,
+          expectedRevision: expected,
+          event: event,
+        );
+        final next = pending.update;
+        if (next == null) throw StateError('No new participation update');
+        validateSize(next);
+        final confirmed = {
+          'operationId': operationId,
+          'intentDigest': intentDigest,
+          'periodId': periodId,
+          'revision': next.revision,
+        };
+        if (failBeforeCommit) throw StoreFailure(503);
+        await store.commit([
+          store.write(path, {
+            'schemaVersion': 1,
+            'ownerId': owner,
+            'classId': classId,
+            'revision': next.revision,
+            'activePeriodId': periodId,
+            'periodIds': next.periods.map((period) => period.periodId).toList(),
+          }),
+          store.write(
+              '$path/periods/$periodId', encodeStoredPeriod(next.active)),
+          store.write('$path/operations/${next.revision}', {
+            'ownerId': owner,
+            'classId': classId,
+            'revision': next.revision,
+            'fromPeriodId': periodId,
+            'toPeriodId': periodId,
+          }),
+          store.write(receiptPath, confirmed),
+        ], transaction: tx);
+        committed = true;
+        return {'receipt': confirmed, 'replayed': false};
+      } on StoreFailure catch (error) {
+        if (error.status != 409 || attempt == 4) rethrow;
+      } finally {
+        if (!committed) await store.rollback(tx);
+      }
+    }
+    throw StateError('Participation retry limit');
+  }
+}
+
 Future<String> authenticate(String? authorization) async {
   if (authorization == null || !authorization.startsWith('Bearer '))
     throw StateError('Unauthenticated');
@@ -374,7 +579,9 @@ Future<void> main(List<String> args) async {
         'Set GRADEFLOW_COORDINATOR_PROJECT=$demoProject; production is disabled');
   }
   final allowFaults = args.contains('--test-faults');
-  final coordinator = TrustedSealingCoordinator(EmulatorStore());
+  final store = EmulatorStore();
+  final coordinator = TrustedSealingCoordinator(store);
+  final participation = TrustedParticipationCoordinator(store);
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 8787);
   stdout.writeln('Trusted coordinator: demo emulator only, 127.0.0.1:8787');
   await for (final request in server) {
@@ -398,7 +605,8 @@ Future<void> main(List<String> args) async {
           response.statusCode = 204;
           return;
         }
-        if (request.method != 'POST' || request.uri.path != '/rollover') {
+        if (request.method != 'POST' ||
+            !const {'/rollover', '/participation'}.contains(request.uri.path)) {
           response.statusCode = 404;
           return;
         }
@@ -417,12 +625,15 @@ Future<void> main(List<String> args) async {
             return;
           }
         }
-        final intent = GradingRolloverRequest.fromJson(
-            jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>);
+        final intent = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
         final fault =
             allowFaults ? request.headers.value('x-test-fault') : null;
-        final result = await coordinator.rollover(owner, intent,
-            failBeforeCommit: fault == 'before-commit');
+        final result = request.uri.path == '/participation'
+            ? await participation.submit(owner, intent,
+                failBeforeCommit: fault == 'before-commit')
+            : await coordinator.rollover(
+                owner, GradingRolloverRequest.fromJson(intent),
+                failBeforeCommit: fault == 'before-commit');
         if (fault == 'after-commit') {
           response.statusCode = 503;
           return;
