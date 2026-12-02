@@ -1621,7 +1621,7 @@
       const classChannels = state.channels.filter(c => c.kind === 'class');
 
       const renderItems = (items) => items
-        .filter(c => !q || c.name.toLowerCase().includes(q) || c.messages.some(m => m.text.toLowerCase().includes(q)))
+        .filter(c => !q || c.name.toLowerCase().includes(q))
         .map(c => {
           const last = c.messages[c.messages.length - 1];
           const active = state.activeTab === 'messages' && state.activeChannelId === c.id;
@@ -1688,9 +1688,9 @@
                 <h3 class="notice-title">${escapeHtml(n.title)}</h3>
                 <p class="notice-body">${escapeHtml(n.body)}</p>
                 <div class="notice-footer">
-                  <span>Posted by <strong>${escapeHtml(n.author)}</strong> · ${escapeHtml(n.role)} · Read by ${n.confirmedCount}/${n.totalCount} staff</span>
+                  <span>Posted by <strong>${escapeHtml(n.author)}</strong> · ${escapeHtml(n.role)}</span>
                   ${n.requiresAck ? `
-                    <button class="btn ${n.confirmed ? 'btn-confirmed' : 'btn-primary'}" type="button" onclick="toggleNoticeConfirm('${n.id}')">
+                    <button class="btn ${n.confirmed ? 'btn-confirmed' : 'btn-primary'}" type="button" ${n.confirmed ? 'disabled' : ''} onclick="confirmNotice('${n.id}')">
                       ${n.confirmed ? '✓ Confirmed by you' : 'Confirm I\'ve read this'}
                     </button>
                   ` : `<span style="color:var(--text-muted)">Informational · No reply needed</span>`}
@@ -1707,18 +1707,18 @@
       renderMainPane();
     }
 
-    function toggleNoticeConfirm(id) {
-      const n = state.notices.find(x => x.id === id);
-      if (!n) return;
-      n.confirmed = !n.confirmed;
-      n.confirmedCount += n.confirmed ? 1 : -1;
-      if (n.confirmed) {
-        markTaskDone('notice');
-        showToast('School notice confirmed (fictional preview state).');
-      }
+    function confirmNotice(id) {
+      const notice = state.notices.find(item => item.id === id);
+      if (!notice?.requiresAck || notice.confirmed) return;
+      notice.confirmed = true;
+      notice.confirmedCount += 1;
+      markTaskDone('notice');
+      showToast('School notice confirmed (fictional preview state).');
       updateBadges();
       renderMainPane();
     }
+
+    const replyDrafts = new Map();
 
     function renderMessagesPane(pane) {
       const ch = state.channels.find(c => c.id === state.activeChannelId) || state.channels[0];
@@ -1784,7 +1784,7 @@
             `).join('')}
           </div>
           <div class="composer-row">
-            <textarea id="replyInput" placeholder="Write a staff reply to ${escapeAttr(ch.name)}..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendReply();}"></textarea>
+            <textarea id="replyInput" placeholder="Write a staff reply to ${escapeAttr(ch.name)}..." oninput="replyDrafts.set(state.activeChannelId, this.value)">${escapeHtml(replyDrafts.get(ch.id) || '')}</textarea>
             <button id="btnSendReply" class="btn btn-primary" type="button" onclick="sendReply()">Send reply</button>
           </div>
         </div>
@@ -1795,6 +1795,7 @@
       const input = document.getElementById('replyInput');
       if (!input) return;
       input.value = text;
+      replyDrafts.set(state.activeChannelId, text);
       input.focus();
     }
 
@@ -1814,6 +1815,7 @@
         time: 'Just now',
         text,
       });
+      replyDrafts.delete(ch.id);
       markTaskDone('reply');
       renderRail();
       renderMainPane();
