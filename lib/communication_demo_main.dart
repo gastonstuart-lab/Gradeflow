@@ -191,10 +191,10 @@ class _CommunicationSlicesDemoAppState
     await _noticeRepo.publishNotice(
       grant: _grace,
       draft: const NoticePublishDraft(
+        clientNoticeId: 'notice_demo_1',
         title: 'Friday Assembly Schedule Update',
         body: 'Period 3 starts 10 minutes later for all Grade 7 classes.',
         audienceId: 'all-staff',
-        audienceLabel: 'All staff',
         requiresAck: true,
       ),
     );
@@ -460,12 +460,11 @@ class _DemoSchoolNoticeRepository implements SchoolNoticeRepository {
     final now = DateTime.now();
     final updated = NoticeReceipt(
       uid: grant.uid,
-      displayName: grant.displayName,
-      firstReadAt: existingReceipt?.firstReadAt ?? now,
-      lastReadVersion: notice.version,
-      lastReadAt: now,
-      acknowledgedVersion: existingReceipt?.acknowledgedVersion ?? 0,
-      acknowledgedAt: existingReceipt?.acknowledgedAt,
+      readVersion: notice.version,
+      readAt: now,
+      ackedVersion: existingReceipt?.ackedVersion ?? 0,
+      ackedAt: existingReceipt?.ackedAt,
+      priorAckVersions: existingReceipt?.priorAckVersions ?? const [],
     );
     _receiptsByUid.putIfAbsent(grant.uid, () => {})[notice.noticeId] = updated;
     return updated;
@@ -480,12 +479,11 @@ class _DemoSchoolNoticeRepository implements SchoolNoticeRepository {
     final now = DateTime.now();
     final updated = NoticeReceipt(
       uid: grant.uid,
-      displayName: grant.displayName,
-      firstReadAt: existingReceipt?.firstReadAt ?? now,
-      lastReadVersion: notice.version,
-      lastReadAt: now,
-      acknowledgedVersion: notice.version,
-      acknowledgedAt: now,
+      readVersion: notice.version,
+      readAt: existingReceipt?.readAt ?? now,
+      ackedVersion: notice.version,
+      ackedAt: now,
+      priorAckVersions: existingReceipt?.priorAckVersions ?? const [],
     );
     _receiptsByUid.putIfAbsent(grant.uid, () => {})[notice.noticeId] = updated;
     return updated;
@@ -498,15 +496,17 @@ class _DemoSchoolNoticeRepository implements SchoolNoticeRepository {
   }) async {
     final now = DateTime.now();
     final notice = SchoolNotice(
-      noticeId: 'notice_${_notices.length + 1}',
+      noticeId: draft.clientNoticeId,
       schoolKey: grant.schoolKey,
       version: 1,
       status: SchoolNoticeStatus.active,
       title: draft.title,
       body: draft.body,
       audienceId: draft.audienceId,
-      audienceLabel: draft.audienceLabel,
+      audienceLabel: draft.audienceId,
       requiresAck: draft.requiresAck,
+      urgent: draft.urgent,
+      urgencyReason: draft.urgencyReason,
       publishedByUid: grant.uid,
       publishedByName: grant.displayName,
       publishedAt: now,
@@ -536,6 +536,8 @@ class _DemoSchoolNoticeRepository implements SchoolNoticeRepository {
       audienceId: existing.audienceId,
       audienceLabel: existing.audienceLabel,
       requiresAck: requestFreshAck,
+      urgent: existing.urgent,
+      urgencyReason: existing.urgencyReason,
       publishedByUid: grant.uid,
       publishedByName: grant.displayName,
       publishedAt: existing.publishedAt,
@@ -557,13 +559,13 @@ class _DemoSchoolNoticeRepository implements SchoolNoticeRepository {
     for (final map in _receiptsByUid.values) {
       final r = map[notice.noticeId];
       if (r != null && r.isReadFor(notice.version)) read++;
-      if (r != null && r.isAcknowledgedFor(notice.version)) ack++;
+      if (r != null && r.isConfirmedFor(notice.version)) ack++;
     }
     return NoticeAckTally(
       noticeId: notice.noticeId,
       version: notice.version,
       readCount: read,
-      acknowledgedCount: ack,
+      confirmedCount: ack,
     );
   }
 }
