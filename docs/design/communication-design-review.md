@@ -69,30 +69,43 @@ Earlier design notes deferred 1:1 colleague DMs to a later phase (C2) due to sta
 
 ---
 
-## 5. Browser Verification & Pass/Fail Evidence (Checkpoint A2)
+## 5. Browser Verification & Pass/Fail Evidence (Checkpoint A3 — Simplified Preview)
 
-_Verified against `review-hub/communication-preview.html` in headless Chrome (DevTools Protocol) across Desktop `1440×900`, Tablet/Surface `1280×800`, and Phone `390×844` (Light & Dark themes, English & 繁體中文) — **19/19 checks passed, 0 console/runtime errors**._
+_Verified against `review-hub/communication-preview.html` in headless Chrome (DevTools Protocol, with local HTTP cross-origin `<base href>` simulation of `htmlpreview.github.io`) across Desktop `1440×900`, Tablet/Surface `1280×800`, and Phone `390×844` (Light & Dark themes, English & 繁體中文) — **14/14 focused end-to-end checks passed, 0 console/runtime errors**._
 
-| Check | Scope / Viewport | Result |
+### Key Simplifications & Defect Fixes Completed (Steps 1–6)
+1. **Default-collapsed Review controls:** Walkthrough/simulation harness and persona switcher are hidden by default behind a compact `Review controls` button in the top bar.
+2. **Origin-safe navigation (`syncHashFromState`):** Resolves against `window.location.href.split('#')[0]` with `try/catch` fallback so `htmlpreview.github.io`'s cross-origin `<base href>` no longer triggers `SecurityError`.
+3. **Compact header & single role-aware InstructOS navigation:** Removed duplicate top workspace switcher and tall gradient hero; OS dock is role-aware (Teacher: 4 items; Office/Admin: 3 items, zero dock scrollbar). Quieter private `🔒 Attendance follow-ups` entry linked from Class Attendance.
+4. **Privacy, factual accuracy & keyboard accessibility:**
+   - **Teach Mode:** Completely hides Class Attendance roster (zero names, `aria-label`s, IDs, seats, times, or statuses), Office View, and Admin View.
+   - **Neutral `Mark as handled`:** Records a neutral factual status (`Status updated to Handled by Ms. Rachel Ho (Today · HH:MM).`) with zero invented parent contact or attendance log claims.
+   - **Modal keyboard focus:** All modals focus inside on open, trap `Tab`/`Shift+Tab`, close on `Escape`, and restore focus to the triggering launcher button.
+5. **Simplified everyday conversations & expanded PDF reader:** Moved `THR-*`/`DOC-*` IDs, raw `.pdf` filenames, provisioning labels, and repeated policy text into on-demand **Details** modals; kept one audience beside title and recipient beside Send; hid simulation-reply buttons unless Review controls is open; replaced the cramped 3rd column with an `840px` expanded PDF modal; stacked phone attachment cards vertically.
+6. **Notice read-state, final publish review, mobile touch targets & 繁體中文:** Auto-displayed notices mark **Read** immediately while keeping confirmation separate; final publish confirmation modal shows notice title & body copy; mobile touch targets `>= 44px`; Traditional Chinese chrome localized consistently across dock, header, tabs, and controls.
+
+| Check | Viewport | Result |
 | --- | --- | --- |
-| Initial load lands on Teacher Inbox with zero horizontal overflow | Desktop `1440×900` | **PASS** |
-| **Journey 1 (Teacher ↔ Teacher 1:1):** Send routine 7B follow-up to Ms. Mei Lin, receive reply, and verify `+ New 1:1` picker is scoped strictly to provisioned staff accounts | Desktop `1440×900` | **PASS** |
-| **Journey 2 (Department Space):** Science Department assessment instructions discussion + canonical `Science_Term2_Assessment_Instructions.pdf` open in side PDF inspector | Desktop `1440×900` | **PASS** |
-| **Journey 3 (Admin → All Staff & Confidential 1:1):** Admin sends confidential 1:1 to Claire (no forced ack, distinct inbox styling) + ordinary All-Staff notice shows no acknowledgement required | Desktop `1440×900` | **PASS** |
-| **Journey 4 (Class Attendance → Office View):** Class 7B Attendance screen at tablet width, zero horizontal overflow | Tablet `1280×800` | **PASS** |
-| **Journey 4 (Reuse & Duplicate Lock):** Follow-up modal reuses recorded attendance (`Chloe Tsai (Fictional) · Absent`) with strict Office-only boundary; duplicate send prevented once sent | Tablet `1280×800` | **PASS** |
-| **Journey 4 (Office View):** Ms. Rachel Ho receives follow-up in restricted queue, replies to Ms. Claire Lin, and marks **Handled** (synced back to Teacher Inbox & Class 7B Attendance) | Desktop `1440×900` | **PASS** |
-| **Privacy & Projection Guard:** OS Notification Shade & Classroom Projection (`Teach Mode`) redact student names, attendance details, notice bodies, and filenames | Desktop `1440×900` | **PASS** |
-| **Secondary Edge Checks:** Non-member (`Mr. Leo Wu`) denied confidential/7B deep links & Office View; Wi-Fi drop retains draft & retries idempotently; Timetable v2 correction preserved | Desktop `1440×900` | **PASS** |
-| **Dark Mode & 繁體中文:** Legibility, contrast, and label wrapping verified | Desktop `1440×900` | **PASS** |
-| **Mobile Navigation:** Single-pane `List → Detail` navigation with zero horizontal overflow | Phone `390×844` | **PASS** |
-| **Runtime Stability:** Zero console errors and zero uncaught page exceptions | All viewports | **PASS (0 errors)** |
+| Collapsed harness, no duplicate switcher, origin-safe hash sync under `<base href>` sim, 0 overflow | Desktop `1440×900` | **PASS** |
+| Notice read-state marks auto-displayed notice **Read** immediately (confirmation kept separate) | Desktop `1440×900` | **PASS** |
+| J1: Clean 1:1 reply (`Sent`, sim buttons hidden) + `+ New 1:1` `Tab`/`Shift+Tab` trap & `Escape` launcher restore | Desktop `1440×900` | **PASS** |
+| J2: Science Dept → Resources → `840px` expanded PDF modal (`Term 2 Practical Assessment Instructions`) → `Escape` focus restore | Desktop `1440×900` | **PASS** |
+| J3: Final publish confirmation modal includes notice title & body copy | Desktop `1440×900` | **PASS** |
+| J4: Office `Mark as handled` records strictly neutral factual status (zero invented claims) | Desktop `1440×900` | **PASS** |
+| Teach Mode fully redacts Class Attendance roster (`aria-label`s/IDs/seats/times/statuses), Office View & Admin View | Desktop `1440×900` | **PASS** |
+| Dark mode + Traditional Chinese (`繁體中文`) dock, header, tabs & controls localized | Desktop `1440×900` | **PASS** |
+| Tablet layout: 0 overflow & all 8 approved Class 7B tool cards preserved | Tablet `1280×800` | **PASS** |
+| Phone layout: first conversation (`y = 412–493`) fully above dock (`y = 782`), 0 dock/page overflow, touch targets `>= 44px`, stacked attachment card | Phone `390×844` | **PASS** |
+| Zero console or uncaught runtime page errors | All viewports | **PASS (0 errors)** |
 
-### Screenshots (`docs/design/mockups/communication-preview-20261202-v3/`)
-- `01-desktop-teacher-inbox-1on1.png` — Desktop Teacher Inbox & Journey 1 (1:1 Colleague follow-up)
-- `02-desktop-department-resource-pdf.png` — Desktop Journey 2 (Science Dept resource + canonical PDF inspector)
-- `03-desktop-admin-confidential-teacher-inbox.png` — Desktop Journey 3 (Admin Confidential 1:1 in Teacher Inbox)
-- `04-tablet-class-7b-attendance.png` — Tablet `1280×800` Journey 4 (Class 7B Attendance with duplicate lock & follow-up trigger)
-- `05-desktop-office-view-handled.png` — Desktop Journey 4 (Attendance Office View queue, reply & Marked Handled)
-- `06-desktop-dark-zh-tw.png` — Desktop Dark Mode + Traditional Chinese (繁體中文)
-- `07-phone-390-list.png` & `08-phone-390-detail.png` — Phone `390×844` single-pane list & detail views
+### Screenshots (`docs/design/mockups/communication-preview-20261202-v4/`)
+- `01-desktop-notices-read-state.png` — Desktop `1440×900` Notices tab (immediate Read state)
+- `02-desktop-expanded-pdf.png` — Desktop `1440×900` `840px` expanded PDF reader modal
+- `03-desktop-office-neutral-handled.png` — Desktop `1440×900` Office View with neutral `Mark as handled`
+- `04-desktop-dark-zh-tw.png` — Desktop `1440×900` Dark mode + Traditional Chinese (`繁體中文`)
+- `05-tablet-1280x800-messages.png` — Tablet `1280×800` clean 2-pane conversation
+- `06-phone-390x844-list.png` & `07-phone-390x844-thread.png` — Phone `390×844` list above dock (`44px` touch targets) & stacked attachment detail
+
+### Honest Limits
+- **Local commit only (not pushed/published):** Per Stuart's instruction, this checkpoint is committed locally on `preview/communication-review-antigravity-20261202` and has not been pushed to GitHub; the `htmlpreview.github.io` fix was verified via an exact local cross-origin `<base href>` HTTP simulation and should be spot-checked on the live URL once pushed.
+- **Standalone fictional HTML prototype:** Does not prove Firebase Auth, Firestore/Storage security rules, cross-school isolation, real PDF rendering/download, or Flutter shell integration. The 8 Class 7B tool cards remain visual representations.

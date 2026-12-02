@@ -273,7 +273,7 @@
     /* Collapsible Simulation & Scenario Strip */
     .sim-strip-wrap {
       max-width: 1400px;
-      margin: 10px auto 0;
+      margin: 6px auto 0;
       padding: 0 16px;
     }
     .sim-strip {
@@ -283,11 +283,24 @@
       padding: 10px 14px;
       box-shadow: var(--shadow-sm);
     }
+    .sim-strip.is-collapsed {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      padding: 0;
+    }
     .sim-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sim-drawer-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .sim-title-row {
@@ -377,7 +390,126 @@
       padding: 0 16px;
     }
 
-    /* Hub Gradient Header */
+    /* Compact Communication Header (replaces tall gradient hero in Teacher Inbox) */
+    .comm-header {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--teal);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .comm-header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .comm-header h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+    }
+    .comm-header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .comm-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 3px;
+    }
+    .comm-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      min-height: 38px;
+      padding: 6px 8px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      line-height: 1.2;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .comm-tab:hover:not(.active) { background: var(--surface-hover); color: var(--text); }
+    .comm-tab.active {
+      background: var(--header-grad);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(23, 59, 99, 0.18);
+    }
+    .comm-tab .tab-badge {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--line);
+    }
+    .comm-tab.active .tab-badge {
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+      border-color: transparent;
+    }
+    .comm-tab .tab-badge.alert {
+      background: #dc2626;
+      color: #fff;
+      border-color: transparent;
+    }
+    .quiet-attendance-btn {
+      border: 1px dashed var(--line-strong);
+      background: var(--surface-muted);
+      color: var(--text-secondary);
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .quiet-attendance-btn:hover { border-color: var(--indigo); color: var(--indigo-text); }
+    .quiet-attendance-btn.active {
+      border-style: solid;
+      border-color: var(--indigo);
+      background: var(--indigo-bg);
+      color: var(--indigo-text);
+    }
+    .quiet-attendance-btn .tab-badge {
+      background: var(--indigo-bg);
+      color: var(--indigo-text);
+    }
+    .comm-return-btn {
+      border: 1px solid var(--teal);
+      background: var(--teal-soft);
+      color: var(--teal-on-soft);
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* Hub Gradient Header (used on Office & Admin views) */
     .hub-header {
       background: var(--header-grad);
       color: #fff;
@@ -1349,6 +1481,9 @@
       flex-direction: column;
       gap: 14px;
     }
+    .modal.modal-wide {
+      width: min(840px, 100%);
+    }
     .modal-head {
       display: flex;
       align-items: flex-start;
@@ -1485,57 +1620,58 @@
     }
 
     @media (max-width: 760px) {
-      .shell-bar-inner { padding: 8px 10px; }
-      .page-wrap, .sim-strip-wrap, .teach-banner { padding: 0 10px; }
+      .shell-bar-inner { padding: 6px 10px; gap: 6px; }
+      .brand-sub { display: none; }
+      .brand-mark { width: 28px; height: 28px; font-size: 11.5px; border-radius: 8px; }
+      .brand-title { font-size: 13px; }
+      .shell-controls { gap: 5px; }
+      .shell-controls .icon-btn { min-height: 44px; padding: 6px 10px; font-size: 12px; }
+      #lblNotif { display: none; }
+      .page-wrap { margin: 8px auto 88px; padding: 0 10px; }
+      .sim-strip-wrap, .teach-banner { padding: 0 10px; }
+      .comm-header { padding: 8px 10px; gap: 7px; }
+      .comm-header h1 { font-size: 15.5px; }
+      .comm-tab { font-size: 12.5px; padding: 6px 6px; min-height: 44px; }
+      .quiet-attendance-btn, .comm-return-btn { min-height: 44px; padding: 6px 12px; font-size: 12px; }
+      .btn, .btn-sm { min-height: 44px; padding: 8px 14px; }
+      .hub-workspace { margin-top: 8px; }
       .hub-workspace, .hub-workspace.with-inspector, .hub-workspace.list-collapsed {
         grid-template-columns: 1fr;
       }
-      .list-pane { max-height: none; }
+      .list-pane { max-height: none; padding: 10px; gap: 7px; }
       .detail-pane, .inspector-pane { padding: 13px; min-height: 420px; }
       .tool-grid { grid-template-columns: 1fr; }
       .kpi-grid { grid-template-columns: 1fr; }
       .composer-row { flex-direction: column; align-items: stretch; }
+      .doc-ref-card { flex-direction: column; align-items: stretch; gap: 8px; }
+      .doc-ref-card .btn { width: 100%; min-height: 44px; }
       .msg-bubble { max-width: 94%; }
       .persona-select { max-width: 100%; width: 100%; }
-      .surface-switch { width: 100%; justify-content: center; }
+      .os-dock { bottom: 8px; padding: 4px; }
+      .dock-item { min-height: 44px; padding: 8px 11px; font-size: 12px; }
     }
   </style>
 </head>
 <body>
-  <!-- TOP SHELL BAR -->
+  <!-- TOP SHELL BAR (Compact — single InstructOS navigation lives in the role-aware dock) -->
   <header class="shell-bar">
     <div class="shell-bar-inner">
       <div class="brand-cluster">
         <div class="brand-mark" aria-hidden="true">IO</div>
         <div>
-          <div class="brand-title">GradeFlow / InstructOS</div>
-          <div id="brandSub" class="brand-sub">Everyday Staff Communication Preview · Demo Academy (Fictional)</div>
+          <div class="brand-title">GradeFlow</div>
+          <div id="brandSub" class="brand-sub">InstructOS · Demo Academy (Preview)</div>
         </div>
       </div>
 
-      <div class="surface-switch" role="tablist" aria-label="Workspace surface">
-        <button id="btnViewHub" class="active" type="button" role="tab" aria-selected="true" onclick="switchSurface('hub')">Teacher Inbox</button>
-        <button id="btnViewClass" type="button" role="tab" aria-selected="false" onclick="switchSurface('class')">Class 7B</button>
-        <button id="btnViewOffice" type="button" role="tab" aria-selected="false" onclick="switchSurface('office')">Office View</button>
-        <button id="btnViewAdmin" type="button" role="tab" aria-selected="false" onclick="switchSurface('admin')">Admin</button>
-      </div>
-
       <div class="shell-controls">
-        <label for="personaSelect" class="sr-only">Fictional staff account</label>
-        <select id="personaSelect" class="persona-select" onchange="switchPersona(this.value)">
-          <option value="claire">Ms. Claire Lin (7B Science Teacher)</option>
-          <option value="mei">Ms. Mei Lin (Science Dept Lead · 7B)</option>
-          <option value="office">Ms. Rachel Ho (Attendance Office)</option>
-          <option value="admin">Principal Grace Wu (School Admin)</option>
-          <option value="leo">Mr. Leo Wu (9A Humanities · Scoped)</option>
-        </select>
-
-        <button id="btnNotif" class="icon-btn" type="button" aria-expanded="false" aria-controls="notifShade" onclick="toggleNotificationShade()">
+        <button id="btnNotif" class="icon-btn" type="button" aria-expanded="false" aria-controls="notifShade" onclick="toggleNotificationShade()" aria-label="Notifications">
           🔔 <span id="lblNotif">Notifications</span> <span id="notifBadge" class="tab-badge alert">0</span>
         </button>
 
-        <button id="btnLang" class="icon-btn" type="button" onclick="toggleLanguage()">繁體中文</button>
+        <button id="btnLang" class="icon-btn" type="button" onclick="toggleLanguage()">繁中</button>
         <button id="btnTheme" class="icon-btn" type="button" onclick="toggleTheme()">Dark</button>
+        <button id="btnToggleSim" class="icon-btn" type="button" aria-expanded="false" aria-controls="simBody" onclick="toggleSimDrawer()">Review controls</button>
       </div>
     </div>
   </header>
@@ -1560,21 +1696,28 @@
     <div id="shadeList" class="shade-list"></div>
   </aside>
 
-  <!-- PREVIEW SIMULATION & WALKTHROUGH BAR -->
-  <section class="sim-strip-wrap" aria-label="Preview walkthrough and simulation controls">
-    <div class="sim-strip">
-      <div class="sim-head">
-        <div class="sim-title-row">
-          <span class="preview-pill">Preview only · Fictional data · Zero Firebase writes</span>
-          <span id="simEyebrow" class="sim-eyebrow">4 core everyday journeys &amp; secondary checks</span>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button class="icon-btn" type="button" onclick="openRolloutModal()">🗺️ <span id="lblRolloutBtn">Shipping order</span></button>
-          <button id="btnResetSim" class="icon-btn" type="button" onclick="resetPreviewState()">Reset scenario</button>
-          <button id="btnToggleSim" class="icon-btn" type="button" aria-expanded="true" onclick="toggleSimDrawer()">Hide guide</button>
-        </div>
-      </div>
+  <!-- REVIEW CONTROLS DRAWER (Hidden by default; persona switcher + walkthrough + simulations on demand) -->
+  <section id="simStripWrap" class="sim-strip-wrap" aria-label="Preview walkthrough and simulation controls" style="display:none">
+    <div id="simStrip" class="sim-strip">
       <div id="simBody" class="sim-body">
+        <div class="sim-drawer-actions">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="preview-pill">Preview · Fictional data · Zero Firebase writes</span>
+            <label for="personaSelect" style="font-size:12px;font-weight:700;color:var(--text-secondary)">Account:</label>
+            <select id="personaSelect" class="persona-select" onchange="switchPersona(this.value)">
+              <option value="claire">Ms. Claire Lin (7B Science Teacher)</option>
+              <option value="mei">Ms. Mei Lin (Science Dept Lead · 7B)</option>
+              <option value="office">Ms. Rachel Ho (Attendance Office)</option>
+              <option value="admin">Principal Grace Wu (School Admin)</option>
+              <option value="leo">Mr. Leo Wu (9A Humanities · Scoped)</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="icon-btn" type="button" onclick="openRolloutModal()">🗺️ <span id="lblRolloutBtn">Shipping order</span></button>
+            <button id="btnResetSim" class="icon-btn" type="button" onclick="resetPreviewState()">Reset scenario</button>
+          </div>
+        </div>
+        <span id="simEyebrow" class="sim-eyebrow">4 core everyday journeys &amp; secondary checks</span>
         <div id="scenarioPills" class="scenario-row"></div>
         <div id="secondaryPills" class="scenario-row"></div>
         <div class="sim-toggles">
@@ -1603,38 +1746,35 @@
   <main class="page-wrap">
     <!-- VIEW 1: TEACHER INBOX / COMMUNICATION HUB -->
     <section id="viewHub">
-      <div class="hub-header">
-        <div class="hub-header-top">
-          <div>
-            <h1 id="hubTitle">Staff Communication</h1>
-            <p id="hubSubtitle">Everyday staff coordination: colleague 1:1s, department resources, school notices, and restricted attendance follow-ups.</p>
-          </div>
-          <div class="header-actions">
-            <button id="btnReturnClass" class="return-chip" type="button" style="display:none" onclick="returnToClassWorkspace()">
-              ← Return to Grade 7 Science · 7B
+      <div class="comm-header">
+        <div class="comm-header-top">
+          <h1 id="hubTitle">Communication</h1>
+          <div class="comm-header-actions">
+            <button id="btnReturnClass" class="comm-return-btn" type="button" style="display:none" onclick="returnToClassWorkspace()">
+              ← Return to 7B
             </button>
-            <button id="btnBoundary" class="privacy-summary-chip" type="button" onclick="openAudienceModal('containment', this)">
-              🔒 Staff-only boundary
+            <button id="tab-attendance" class="quiet-attendance-btn" type="button" role="tab" aria-selected="false" onclick="selectTab('attendance', true)">
+              🔒 <span id="lblTabAttendance">Attendance follow-ups</span>
+              <span id="badge-attendance" class="tab-badge" style="min-width:18px;height:18px;font-size:10.5px">0</span>
+            </button>
+            <button id="btnBoundary" class="quiet-attendance-btn" type="button" onclick="openAudienceModal('containment', this)" aria-label="Staff-only boundary">
+              🔒 <span id="lblBoundaryShort">Staff only</span>
             </button>
           </div>
         </div>
 
-        <div class="primary-tabs" role="tablist" aria-label="Communication sections">
-          <button id="tab-notices" class="primary-tab active" type="button" role="tab" aria-selected="true" onclick="selectTab('notices', true)">
-            <span id="lblTabNotices">School notices</span>
+        <div class="comm-tabs" role="tablist" aria-label="Communication sections">
+          <button id="tab-notices" class="comm-tab" type="button" role="tab" aria-selected="false" onclick="selectTab('notices', true)">
+            <span id="lblTabNotices">Notices</span>
             <span id="badge-notices" class="tab-badge alert">0</span>
           </button>
-          <button id="tab-messages" class="primary-tab" type="button" role="tab" aria-selected="false" onclick="selectTab('messages', true)">
+          <button id="tab-messages" class="comm-tab active" type="button" role="tab" aria-selected="true" onclick="selectTab('messages', true)">
             <span id="lblTabMessages">Messages</span>
             <span id="badge-messages" class="tab-badge">0</span>
           </button>
-          <button id="tab-docs" class="primary-tab" type="button" role="tab" aria-selected="false" onclick="selectTab('docs', true)">
-            <span id="lblTabDocs">Shared documents</span>
+          <button id="tab-docs" class="comm-tab" type="button" role="tab" aria-selected="false" onclick="selectTab('docs', true)">
+            <span id="lblTabDocs">Documents</span>
             <span id="badge-docs" class="tab-badge">0</span>
-          </button>
-          <button id="tab-attendance" class="primary-tab restricted-tab" type="button" role="tab" aria-selected="false" onclick="selectTab('attendance', true)">
-            🔒 <span id="lblTabAttendance">Attendance follow-ups</span>
-            <span id="badge-attendance" class="tab-badge">0</span>
           </button>
         </div>
       </div>
@@ -1656,14 +1796,14 @@
     <section id="viewAdmin" style="display:none"></section>
   </main>
 
-  <!-- FLOATING OS DOCK -->
-  <nav class="os-dock" aria-label="GradeFlow OS dock preview">
-    <button class="dock-item" type="button" onclick="showToast(t('homePreserved'))">Home</button>
-    <button class="dock-item" type="button" onclick="showToast(t('plannerPreserved'))">Planner</button>
-    <button id="dockClass" class="dock-item" type="button" onclick="switchSurface('class')">Classes (7B)</button>
+  <!-- FLOATING OS DOCK (Single role-aware InstructOS navigation system) -->
+  <nav class="os-dock" aria-label="GradeFlow OS dock">
+    <button id="dockHome" class="dock-item" type="button" onclick="showToast(t('homePreserved'))">Home</button>
+    <button id="dockPlanner" class="dock-item" type="button" onclick="showToast(t('plannerPreserved'))">Planner</button>
+    <button id="dockClass" class="dock-item" type="button" onclick="switchSurface('class')">Classes</button>
     <button id="dockHub" class="dock-item active" type="button" onclick="switchSurface('hub')">Communication</button>
-    <button id="dockOffice" class="dock-item" type="button" onclick="switchSurface('office')">Office</button>
-    <button id="dockAdmin" class="dock-item" type="button" onclick="switchSurface('admin')">Admin</button>
+    <button id="dockOffice" class="dock-item" type="button" onclick="switchSurface('office')" style="display:none">Office</button>
+    <button id="dockAdmin" class="dock-item" type="button" onclick="switchSurface('admin')" style="display:none">Admin</button>
   </nav>
 
   <!-- MODAL -->
@@ -1685,22 +1825,22 @@
         surfOffice: 'Office View',
         surfAdmin: 'Admin',
         notifications: 'Notifications',
-        langToggle: '繁體中文',
+        langToggle: '繁中',
         darkMode: 'Dark',
         lightMode: 'Light',
-        hubTitle: 'Staff Communication',
+        hubTitle: 'Communication',
         hubSub: 'Everyday staff coordination: colleague 1:1s, department resources, school notices, and restricted attendance follow-ups.',
-        returnClass: '← Return to Grade 7 Science · 7B',
-        boundaryBtn: '🔒 Staff-only boundary',
-        tabNotices: 'School notices',
+        returnClass: '← Return to 7B',
+        boundaryBtn: '🔒 Staff only',
+        tabNotices: 'Notices',
         tabMessages: 'Messages',
-        tabDocs: 'Shared documents',
+        tabDocs: 'Documents',
         tabAttendance: 'Attendance follow-ups',
         simEyebrow: '4 core everyday journeys & secondary checks',
         rolloutBtn: 'Shipping order',
         resetScenario: 'Reset scenario',
-        hideGuide: 'Hide guide',
-        showGuide: 'Show guide',
+        hideGuide: 'Hide review controls',
+        showGuide: 'Review controls',
         simFail: 'Simulate Wi-Fi drop on next reply',
         simFallback: 'Simulate PDF preview fallback',
         simTeach: 'Classroom Projection (Teach Mode) guard',
@@ -1744,6 +1884,23 @@
         accessUnavailable: 'Access unavailable',
         homePreserved: 'Approved Teacher Home remains untouched (preview boundary).',
         plannerPreserved: 'Approved Planner remains untouched — notices never auto-edit timetables.',
+        dockHome: 'Home',
+        dockPlanner: 'Planner',
+        dockClass: 'Classes',
+        dockHub: 'Communication',
+        dockOffice: 'Office',
+        dockAdmin: 'Admin',
+        boundaryShort: 'Staff only',
+        signedInAs: 'Signed in:',
+        detailsBtn: 'Details',
+        newDirectBtn: '+ New 1:1',
+        toLabel: 'To:',
+        discussionTab: 'Discussion',
+        resourcesTab: 'Resources',
+        secDirect: '1:1 Colleagues & Confidential Admin',
+        secDept: 'Department spaces',
+        secClass: 'Class staff spaces',
+        draftsSavedHint: 'Ctrl+Enter to send · Drafts saved',
       },
       zh: {
         brandSub: '日常教職員溝通預覽 · 示範中學（虛構資料）',
@@ -1766,8 +1923,8 @@
         simEyebrow: '四項核心日常流程與次要邊界測試',
         rolloutBtn: '分階段上線規劃',
         resetScenario: '重設情境',
-        hideGuide: '收合導覽',
-        showGuide: '展開導覽',
+        hideGuide: '收合檢視控制項',
+        showGuide: '檢視控制項',
         simFail: '模擬下次傳送斷線',
         simFallback: '模擬 PDF 預覽失敗回退',
         simTeach: '教室投影（教學模式）隱私遮罩',
@@ -1811,6 +1968,23 @@
         accessUnavailable: '無法存取此內容',
         homePreserved: '已核准的教師首頁維持不變（預覽邊界）。',
         plannerPreserved: '已核准的課表維持不變 — 公告絕不自動修改個人課表。',
+        dockHome: '首頁',
+        dockPlanner: '課表',
+        dockClass: '班級',
+        dockHub: '溝通中心',
+        dockOffice: '行政處室',
+        dockAdmin: '行政發布',
+        boundaryShort: '僅限教職員',
+        signedInAs: '目前帳號：',
+        detailsBtn: '詳細資訊',
+        newDirectBtn: '+ 新增 1:1',
+        toLabel: '收件對象：',
+        discussionTab: '討論',
+        resourcesTab: '共享資源',
+        secDirect: '一對一同仁與機密行政',
+        secDept: '領域共享空間',
+        secClass: '班級教職員空間',
+        draftsSavedHint: 'Ctrl+Enter 傳送 · 自動保留草稿',
       },
     };
 
@@ -1997,7 +2171,7 @@
         deniedTarget: null,
         listCollapsed: false,
         mobilePane: 'list', // 'list' | 'detail' | 'inspector'
-        simDrawerOpen: typeof window !== 'undefined' ? window.innerWidth > 760 : true,
+        simDrawerOpen: false,
         simFailNextSend: false,
         simPdfFallback: false,
         simTeachMode: false,
@@ -2062,12 +2236,13 @@
           {
             id: 'doc-sci-assessment',
             canonicalId: 'DOC-2026-SCI-ASSESS',
+            displayTitle: 'Term 2 Practical Assessment Instructions',
             title: 'Science_Term2_Assessment_Instructions.pdf',
             version: 1,
             type: 'PDF',
             size: '540 KB',
             classId: 'SCI',
-            classLabel: 'Science Department Resource',
+            classLabel: 'Science Department',
             owner: 'Ms. Mei Lin (Dept Lead)',
             updated: 'Today · 08:25',
             audienceId: 'science-team',
@@ -2083,6 +2258,7 @@
           {
             id: 'doc-7b-lab-rubric',
             canonicalId: 'DOC-2026-7B-LAB3',
+            displayTitle: '7B Lab 3 Safety & Rubric',
             title: '7B_Lab3_Safety_and_Rubric_v2.pdf',
             version: 2,
             type: 'PDF',
@@ -2104,12 +2280,13 @@
           {
             id: 'doc-pd-schedule',
             canonicalId: 'DOC-2026-PD-TERM2',
+            displayTitle: 'Friday Staff PD & Term 2 Dates',
             title: 'Friday_Staff_PD_and_Term2_Dates.pdf',
             version: 1,
             type: 'PDF',
             size: '310 KB',
             classId: 'ALL',
-            classLabel: 'All Staff Resource',
+            classLabel: 'All Staff',
             owner: 'Principal Grace Wu',
             updated: 'Today · 08:05',
             audienceId: 'all-staff',
@@ -2124,6 +2301,7 @@
           {
             id: 'doc-timetable-plan',
             canonicalId: 'DOC-2026-THU-TT',
+            displayTitle: 'Thursday Timetable & 7B Lab Plan',
             title: 'Thursday_Timetable_and_7B_Lab_Plan.pdf',
             version: 1,
             type: 'PDF',
@@ -2145,6 +2323,7 @@
           {
             id: 'doc-7b-revoked',
             canonicalId: 'DOC-2026-7B-OLD',
+            displayTitle: '7B Bench Rotation Draft (Removed)',
             title: '7B_Draft_Bench_Rotation_Removed.pdf',
             version: 1,
             type: 'PDF',
@@ -2416,6 +2595,8 @@
     /* =========================================================================
        DEEP LINKS & NAVIGATION
        ========================================================================= */
+    let suppressNextHashChange = false;
+
     function syncHashFromState() {
       const params = new URLSearchParams();
       params.set('persona', state.personaId);
@@ -2432,7 +2613,18 @@
       if (state.inspectorDocId) params.set('previewDoc', state.inspectorDocId);
       const nextHash = '#' + params.toString();
       if (window.location.hash !== nextHash) {
-        history.replaceState(null, '', nextHash);
+        try {
+          // Resolve against current document URL (not <base href>, which htmlpreview.github.io points cross-origin to raw.githubusercontent.com)
+          const sameOriginBase = window.location.href.split('#')[0];
+          history.replaceState(null, '', sameOriginBase + nextHash);
+        } catch (err) {
+          try {
+            suppressNextHashChange = true;
+            window.location.hash = nextHash;
+          } catch (_) {
+            // Never block UI navigation/rendering on URL sync errors
+          }
+        }
       }
     }
 
@@ -2620,11 +2812,11 @@
         state.selectedThreadId = 'team-science';
         const dept = state.threads.find(t => t.id === 'team-science');
         if (dept) dept.unreadBy.claire = 0;
-        state.inspectorDocId = 'doc-sci-assessment';
         state.tasksDone.j2Dept = true;
         if (isMobileViewport()) state.mobilePane = 'detail';
         renderAll();
-        showToast('Journey 2: Science Department assessment instructions discussion + canonical PDF open side-by-side.');
+        openDocInspector('doc-sci-assessment');
+        showToast('Journey 2: Science Department assessment instructions + expanded PDF reader.');
       } else if (key === 'j3Admin') {
         state.personaId = 'admin';
         state.surface = 'admin';
@@ -3211,6 +3403,7 @@
       const fu = state.attendanceFollowUps.find(x => x.id === fuId);
       if (!fu || !currentPersona().isOffice) return;
       const nowLabel = 'Today · ' + formatNowTime();
+      const typedNote = (state.officeReplyDrafts[fuId] || '').trim();
       fu.status = 'handled';
       fu.handledBy = currentPersona().name;
       fu.handledAt = nowLabel;
@@ -3222,15 +3415,18 @@
         role: 'Attendance Office',
         authorId: 'office',
         time: nowLabel,
-        text: 'Marked as handled by Attendance Office — parent contact confirmed and school attendance log updated.',
+        text: typedNote
+          ? `Status updated to Handled by ${currentPersona().name} (${nowLabel}). Office note: ${typedNote}`
+          : `Status updated to Handled by ${currentPersona().name} (${nowLabel}).`,
       });
+      if (typedNote) delete state.officeReplyDrafts[fuId];
       state.tasksDone.j4Attendance = true;
       renderAll();
-      showToast(`Marked ${fu.canonicalId} as Handled — synced back to ${fu.teacherName}’s inbox & Class 7B Attendance.`);
+      showToast(`Marked ${fu.canonicalId} as Handled (${nowLabel}).`);
     }
 
     /* =========================================================================
-       SHARED DOCUMENTS & ON-DEMAND PDF INSPECTOR
+       SHARED DOCUMENTS, EXPANDED PDF READER MODAL & ON-DEMAND DETAILS MODALS
        ========================================================================= */
     function openDocInspector(docId, triggerEl) {
       if (triggerEl && triggerEl.id) state.lastFocusedSelector = '#' + triggerEl.id;
@@ -3243,19 +3439,97 @@
         return;
       }
       state.inspectorDocId = found.id;
-      if (isMobileViewport()) state.mobilePane = 'inspector';
       syncHashFromState();
-      renderAll();
-      const closeBtn = document.getElementById('btnCloseInspector');
-      if (closeBtn) closeBtn.focus();
+      openModal(`
+        <div class="modal-head">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+              <span class="state-pill state-muted">${escapeHtml(found.type)} · v${found.version}</span>
+              ${visPillHtml(found.audienceId)}
+              <span style="font-size:11.5px;color:var(--text-muted)">${escapeHtml(found.updated)}</span>
+            </div>
+            <h3 id="modalTitle" style="margin:0;font-size:19px">${escapeHtml(found.displayTitle || found.title)}</h3>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+            <button class="btn btn-sm" type="button" onclick="openDocDetailsModal('${found.id}')">Details</button>
+            <button id="btnCloseInspector" class="modal-close" type="button" aria-label="${escapeAttr(t('closeInspector'))}" onclick="closeDocInspector()">✕</button>
+          </div>
+        </div>
+        ${renderDocumentBodyHtml(found, true)}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--line)">
+          <button class="btn btn-sm" type="button" onclick="closeDocInspector()">← Back</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${found.status === 'available' ? `<button class="btn btn-primary btn-sm" type="button" onclick="showToast('Authorized PDF download started (fictional preview).')">Download PDF (${escapeHtml(found.size)})</button>` : ''}
+            ${found.classId === '7B' ? `<button class="btn btn-sm" type="button" onclick="closeDocInspector(); returnToClassWorkspace()">Class 7B</button>` : ''}
+          </div>
+        </div>
+      `, { wide: true });
     }
 
     function closeDocInspector() {
       state.inspectorDocId = null;
-      if (isMobileViewport()) state.mobilePane = 'detail';
       syncHashFromState();
-      renderAll();
-      restoreLastFocus();
+      closeModal();
+    }
+
+    function openThreadDetailsModal(threadId, triggerEl) {
+      if (triggerEl && triggerEl.id) state.lastFocusedSelector = '#' + triggerEl.id;
+      const th = authorizedThreads().find(x => x.id === threadId);
+      if (!th) return;
+      const a = AUDIENCES[th.audienceId] || AUDIENCES['all-staff'];
+      openModal(`
+        <div class="modal-head">
+          <div>
+            <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--teal)">Conversation Details</div>
+            <h3 id="modalTitle" style="margin-top:4px">${escapeHtml(th.name)}</h3>
+          </div>
+          <button class="modal-close" type="button" aria-label="Close details" onclick="closeModal()">✕</button>
+        </div>
+        <p style="margin:0;font-size:13px;line-height:1.5;color:var(--text-secondary)">${escapeHtml(a.description)}</p>
+        <div class="boundary-box">
+          <div class="boundary-row"><span>Thread ID</span><strong>${escapeHtml(th.canonicalId)}</strong></div>
+          <div class="boundary-row"><span>Provisioning</span><strong>${escapeHtml(th.subtitle)}</strong></div>
+          <div class="boundary-row"><span>Who can post</span><strong>${escapeHtml(a.canPost)}</strong></div>
+          <div style="font-weight:750;margin-top:4px">Authorized staff members</div>
+          <div class="member-chips">${a.members.map(m => `<span class="member-chip">${escapeHtml(m)}</span>`).join('')}</div>
+          <div class="boundary-row"><span>Students &amp; parents</span><span class="boundary-no">Never visible</span></div>
+          <div class="boundary-row"><span>Student attendance records</span><span class="boundary-yes">Keep in restricted Attendance follow-up</span></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end">
+          <button class="btn btn-primary" type="button" onclick="closeModal()">Close</button>
+        </div>
+      `);
+    }
+
+    function openDocDetailsModal(docId, triggerEl) {
+      if (triggerEl && triggerEl.id) state.lastFocusedSelector = '#' + triggerEl.id;
+      const d = state.docs.find(x => x.id === docId);
+      if (!d || !canSeeAudience(d.audienceId)) return;
+      const a = AUDIENCES[d.audienceId] || AUDIENCES['all-staff'];
+      openModal(`
+        <div class="modal-head">
+          <div>
+            <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--teal)">Document Details</div>
+            <h3 id="modalTitle" style="margin-top:4px">${escapeHtml(d.displayTitle || d.title)}</h3>
+          </div>
+          <button class="modal-close" type="button" aria-label="Close details" onclick="closeModal()">✕</button>
+        </div>
+        <div class="boundary-box">
+          <div class="boundary-row"><span>Filename</span><strong style="word-break:break-all">${escapeHtml(d.title)}</strong></div>
+          <div class="boundary-row"><span>Canonical file ID</span><strong>${escapeHtml(d.canonicalId)}</strong></div>
+          <div class="boundary-row"><span>Version &amp; size</span><strong>v${d.version} · ${escapeHtml(d.type)} · ${escapeHtml(d.size)}</strong></div>
+          <div class="boundary-row"><span>Shared by</span><strong>${escapeHtml(d.owner)} · ${escapeHtml(d.updated)}</strong></div>
+          <div class="boundary-row"><span>Audience</span><strong>${escapeHtml(a.shortLabel)}</strong></div>
+          <div style="font-weight:750;margin-top:4px">Referenced in (same canonical file)</div>
+          <div class="member-chips">${d.referencedIn.map(r => `<span class="member-chip">${escapeHtml(r)}</span>`).join('')}</div>
+          <div class="boundary-row"><span>Students &amp; parents</span><span class="boundary-no">Never visible</span></div>
+          <div class="boundary-row"><span>Private /os/inbox &amp; gradebooks</span><span class="boundary-yes">Completely separate</span></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          ${state.inspectorDocId === d.id ? `<button class="btn" type="button" onclick="openDocInspector('${d.id}')">← Back to reader</button>` : ''}
+          <button class="btn btn-primary" type="button" onclick="closeModal()">Close</button>
+        </div>
+      `);
     }
 
     function selectDoc(docId, triggerEl) {
@@ -3381,16 +3655,21 @@
       openModal(`
         <div class="modal-head">
           <div>
-            <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--warn-text)">Explicit Publication Confirmation</div>
+            <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--warn-text)">Final Publication Review</div>
             <h3 id="modalTitle" style="margin-top:4px">Confirm ${aud.wholeSchool ? 'whole-school' : ''}${aud.wholeSchool && adminDraft.urgent ? ' urgent ' : (adminDraft.urgent ? 'urgent ' : ' ')}notice?</h3>
           </div>
           <button class="modal-close" type="button" aria-label="Close" onclick="closeModal()">✕</button>
+        </div>
+        <div class="boundary-box" style="background:var(--surface)">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted)">Notice content preview</div>
+          <strong style="font-size:15px;color:var(--ink)">${escapeHtml(adminDraft.title.trim())}</strong>
+          <p style="margin:0;font-size:13px;line-height:1.5;color:var(--text-secondary);white-space:pre-line">${escapeHtml(adminDraft.body.trim())}</p>
         </div>
         <div class="boundary-box">
           <div class="boundary-row"><span>Audience</span><strong>${escapeHtml(aud.shortLabel)}</strong></div>
           <div class="boundary-row"><span>Acknowledgement</span><strong>${adminDraft.requiresAck ? 'Explicitly requested by Admin' : 'Not required (ordinary notice)'}</strong></div>
           <div class="boundary-row"><span>Urgency</span><strong>${adminDraft.urgent ? 'Urgent — ' + escapeHtml(adminDraft.urgencyReason) : 'Ordinary (quiet)'}</strong></div>
-          <div class="boundary-row"><span>Attached PDF</span><strong>${doc ? escapeHtml(doc.title) : 'None'}</strong></div>
+          <div class="boundary-row"><span>Attached PDF</span><strong>${doc ? escapeHtml(doc.displayTitle || doc.title) : 'None'}</strong></div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
           <button class="btn" type="button" onclick="closeModal()">Cancel</button>
@@ -3685,11 +3964,19 @@
       document.getElementById('viewOffice').style.display = state.surface === 'office' ? '' : 'none';
       document.getElementById('viewAdmin').style.display = state.surface === 'admin' ? '' : 'none';
 
-      for (const [id, surf] of [['btnViewHub', 'hub'], ['btnViewClass', 'class'], ['btnViewOffice', 'office'], ['btnViewAdmin', 'admin']]) {
-        const el = document.getElementById(id);
-        el.classList.toggle('active', state.surface === surf);
-        el.setAttribute('aria-selected', String(state.surface === surf));
-      }
+      const persona = currentPersona();
+      const isTeacher = !persona.isOffice && !persona.isPublisher;
+
+      // Single role-aware navigation system in the OS dock
+      document.getElementById('dockPlanner').style.display = isTeacher ? '' : 'none';
+      document.getElementById('dockClass').style.display = isTeacher ? '' : 'none';
+      document.getElementById('dockOffice').style.display = persona.isOffice ? '' : 'none';
+      document.getElementById('dockAdmin').style.display = persona.isPublisher ? '' : 'none';
+
+      // Show quieter Attendance follow-ups entry only for roles with access (submitting teacher / 7B teacher / Office)
+      const showAttEntry = persona.isOffice || persona.classSpaces.includes('7B') || authorizedAttendanceFollowUps().length > 0;
+      document.getElementById('tab-attendance').style.display = showAttEntry ? 'inline-flex' : 'none';
+
       for (const [id, surf] of [['dockHub', 'hub'], ['dockClass', 'class'], ['dockOffice', 'office'], ['dockAdmin', 'admin']]) {
         document.getElementById(id).classList.toggle('active', state.surface === surf);
       }
@@ -3711,17 +3998,19 @@
 
     function updateStaticLabels() {
       document.getElementById('brandSub').textContent = t('brandSub');
-      document.getElementById('btnViewHub').textContent = t('surfHub');
-      document.getElementById('btnViewClass').textContent = t('surfClass');
-      document.getElementById('btnViewOffice').textContent = t('surfOffice');
-      document.getElementById('btnViewAdmin').textContent = t('surfAdmin');
       document.getElementById('lblNotif').textContent = t('notifications');
       document.getElementById('btnLang').textContent = t('langToggle');
       document.getElementById('btnTheme').textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? t('lightMode') : t('darkMode');
       document.getElementById('hubTitle').textContent = t('hubTitle');
-      document.getElementById('hubSubtitle').textContent = t('hubSub');
       document.getElementById('btnReturnClass').textContent = t('returnClass');
-      document.getElementById('btnBoundary').textContent = t('boundaryBtn');
+      const bShort = document.getElementById('lblBoundaryShort');
+      if (bShort) bShort.textContent = t('boundaryShort');
+      document.getElementById('dockHome').textContent = t('dockHome');
+      document.getElementById('dockPlanner').textContent = t('dockPlanner');
+      document.getElementById('dockClass').textContent = t('dockClass');
+      document.getElementById('dockHub').textContent = t('dockHub');
+      document.getElementById('dockOffice').textContent = t('dockOffice');
+      document.getElementById('dockAdmin').textContent = t('dockAdmin');
       document.getElementById('lblTabNotices').textContent = t('tabNotices');
       document.getElementById('lblTabMessages').textContent = t('tabMessages');
       document.getElementById('lblTabDocs').textContent = t('tabDocs');
@@ -3733,10 +4022,11 @@
       document.getElementById('lblSimTeach').textContent = t('simTeach');
       document.getElementById('lblSimEmpty').textContent = t('simEmpty');
       document.getElementById('btnResetSim').textContent = t('resetScenario');
-      const simBody = document.getElementById('simBody');
-      if (simBody) simBody.classList.toggle('collapsed', !state.simDrawerOpen);
+      const simWrap = document.getElementById('simStripWrap');
+      if (simWrap) simWrap.style.display = state.simDrawerOpen ? '' : 'none';
       const toggleSim = document.getElementById('btnToggleSim');
       toggleSim.setAttribute('aria-expanded', String(state.simDrawerOpen));
+      toggleSim.classList.toggle('active', state.simDrawerOpen);
       toggleSim.textContent = state.simDrawerOpen ? t('hideGuide') : t('showGuide');
     }
 
@@ -3772,23 +4062,31 @@
       const ip = document.getElementById('inspectorPane');
       const mobile = isMobileViewport();
 
-      const showInspector = Boolean(state.inspectorDocId);
+      // PDF reading now opens in an expanded modal; keep workspace clean 2-pane (desktop/tablet) or single-pane (phone)
       ws.classList.toggle('list-collapsed', !mobile && state.listCollapsed);
-      ws.classList.toggle('with-inspector', !mobile && showInspector);
+      ws.classList.remove('with-inspector');
+      ip.classList.add('hidden-pane');
 
       if (mobile) {
         lp.classList.toggle('hidden-pane', state.mobilePane !== 'list');
         dp.classList.toggle('hidden-pane', state.mobilePane !== 'detail');
-        ip.classList.toggle('hidden-pane', state.mobilePane !== 'inspector' || !showInspector);
       } else {
         lp.classList.toggle('hidden-pane', state.listCollapsed);
         dp.classList.remove('hidden-pane');
-        ip.classList.toggle('hidden-pane', !showInspector);
+      }
+
+      // Consistent notice read-state rule: whenever a notice detail pane loads, mark Read immediately (confirmation remains separate)
+      if (state.activeTab === 'notices' && !state.simTeachMode && !state.deniedTarget && (!mobile || state.mobilePane === 'detail')) {
+        const displayedNotice = authorizedNotices().find(x => x.id === state.selectedNoticeId);
+        if (displayedNotice && !displayedNotice.readBy[state.personaId]) {
+          displayedNotice.readBy[state.personaId] = true;
+          updateBadges();
+          renderNotificationShade();
+        }
       }
 
       renderListPane();
       renderDetailPane();
-      if (showInspector) renderInspectorPane();
     }
 
     function renderListPane() {
@@ -3893,7 +4191,7 @@
           <div class="list-pane-head">
             <span class="list-pane-title">${t('tabMessages')}</span>
             <div style="display:flex;gap:6px">
-              <button id="btnNewDirect" class="btn btn-sm btn-primary" type="button" onclick="openNewDirectPicker()">+ New 1:1</button>
+              <button id="btnNewDirect" class="btn btn-sm btn-primary" type="button" onclick="openNewDirectPicker()">${t('newDirectBtn')}</button>
               ${!isMobileViewport() ? `<button class="btn btn-sm" type="button" onclick="state.listCollapsed = true; renderHubWorkspace()">${t('collapseList')}</button>` : ''}
             </div>
           </div>
@@ -3905,9 +4203,9 @@
             </div>
           </div>
           <div class="item-list">
-            ${directThreads.length ? `<div class="list-section-label">1:1 Colleagues &amp; Confidential Admin</div>${renderRows(directThreads)}` : ''}
-            ${deptThreads.length ? `<div class="list-section-label">Department spaces</div>${renderRows(deptThreads)}` : ''}
-            ${classThreads.length ? `<div class="list-section-label">Class staff spaces</div>${renderRows(classThreads)}` : ''}
+            ${directThreads.length ? `<div class="list-section-label">${t('secDirect')}</div>${renderRows(directThreads)}` : ''}
+            ${deptThreads.length ? `<div class="list-section-label">${t('secDept')}</div>${renderRows(deptThreads)}` : ''}
+            ${classThreads.length ? `<div class="list-section-label">${t('secClass')}</div>${renderRows(classThreads)}` : ''}
             ${!filtered.length ? `
               <div class="empty-state" style="padding:26px 12px">
                 <div class="empty-icon">💬</div>
@@ -3921,7 +4219,7 @@
         const all = authorizedDocs();
         const filtered = all.filter(d => {
           if (state.docClassFilter !== 'all' && d.classId !== state.docClassFilter) return false;
-          if (q && !d.title.toLowerCase().includes(q)) return false;
+          if (q && !(d.displayTitle || d.title).toLowerCase().includes(q) && !d.title.toLowerCase().includes(q)) return false;
           return true;
         });
 
@@ -3948,13 +4246,10 @@
               const active = state.selectedDocId === d.id && !state.deniedTarget;
               return `
                 <button id="doc-row-${d.id}" class="list-row ${active ? 'active' : ''} ${d.status === 'unavailable' ? 'withdrawn' : ''}" type="button" onclick="selectDoc('${d.id}', this)">
-                  <div class="row-top"><span class="row-title">📄 ${escapeHtml(d.title)}</span></div>
-                  <div class="row-badges">
-                    <span class="state-pill state-muted">${escapeHtml(d.type)} · v${d.version}</span>
-                    ${d.status === 'unavailable' ? `<span class="state-pill state-withdrawn">Unavailable</span>` : ''}
-                  </div>
+                  <div class="row-top"><span class="row-title">📄 ${escapeHtml(d.displayTitle || d.title)}</span></div>
                   <div class="row-meta">
-                    <span>${escapeHtml(AUDIENCES[d.audienceId].shortLabel)}</span><span>·</span><span>${escapeHtml(d.updated)}</span>
+                    <span>${escapeHtml(AUDIENCES[d.audienceId].shortLabel)}</span><span>·</span><span>v${d.version} · ${escapeHtml(d.updated)}</span>
+                    ${d.status === 'unavailable' ? `<span class="state-pill state-withdrawn">Unavailable</span>` : ''}
                   </div>
                 </button>
               `;
@@ -4038,7 +4333,7 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             ${mobile ? `<button class="btn btn-sm" type="button" onclick="mobileBack('list')">${t('backToList')}</button>` : ''}
             ${!mobile && state.listCollapsed ? `<button class="btn btn-sm" type="button" onclick="state.listCollapsed = false; renderHubWorkspace()">${t('showList')}</button>` : ''}
-            <span style="font-size:12px;color:var(--text-muted)">Signed in: <strong>${escapeHtml(currentPersona().name)}</strong></span>
+            <span style="font-size:12px;color:var(--text-muted)">${t('signedInAs')} <strong>${escapeHtml(currentPersona().name)}</strong></span>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             ${state.activeTab === 'attendance' ? `<button class="btn btn-sm" type="button" onclick="state.surface='class'; state.classSubView='attendance'; renderAll()">Class 7B Attendance →</button>` : ''}
@@ -4143,20 +4438,15 @@
         dp.innerHTML = `
           ${topControls}
           <div class="detail-head">
-            <div class="row-badges">
-              ${th.kind === 'admin-direct' ? `<span class="state-pill state-confidential">🔒 Confidential Admin 1:1</span>` : ''}
-              ${th.kind === 'direct' ? `<span class="state-pill state-unread">Colleague 1:1 · Provisioned</span>` : ''}
-              ${th.kind === 'team' ? `<span class="state-pill state-updated">Department Space</span>` : ''}
-              ${th.kind === 'class' ? `<span class="state-pill state-muted">Class Staff Space</span>` : ''}
-              <span class="state-pill state-muted">${escapeHtml(th.canonicalId)}</span>
-            </div>
             <div class="detail-title-row">
               <h2>${escapeHtml(th.name)}</h2>
-              ${visPillHtml(th.audienceId)}
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                ${visPillHtml(th.audienceId)}
+                <button id="btnThreadDetails" class="btn btn-sm" type="button" onclick="openThreadDetailsModal('${th.id}', this)">${t('detailsBtn')}</button>
+              </div>
             </div>
-            <p class="detail-sub">${escapeHtml(th.subtitle)}</p>
             ${th.classId ? `
-              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:4px">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:2px">
                 <div class="sub-tabs" role="tablist">
                   <button class="sub-tab ${state.classSpaceSubTab === 'thread' ? 'active' : ''}" type="button" onclick="state.classSpaceSubTab='thread'; renderDetailPane()">${t('threadTab')}</button>
                   <button class="sub-tab ${state.classSpaceSubTab === 'docs' ? 'active' : ''}" type="button" onclick="state.classSpaceSubTab='docs'; renderDetailPane()">${t('classDocsTab')} (${classDocs.length})</button>
@@ -4165,37 +4455,33 @@
               </div>
             ` : ''}
             ${th.kind === 'team' ? `
-              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:4px">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:2px">
                 <div class="sub-tabs" role="tablist">
-                  <button class="sub-tab ${state.classSpaceSubTab === 'thread' ? 'active' : ''}" type="button" onclick="state.classSpaceSubTab='thread'; renderDetailPane()">Department discussion</button>
-                  <button class="sub-tab ${state.classSpaceSubTab === 'docs' ? 'active' : ''}" type="button" onclick="state.classSpaceSubTab='docs'; renderDetailPane()">Department resources (${deptDocs.length})</button>
+                  <button class="sub-tab ${state.classSpaceSubTab === 'thread' ? 'active' : ''}" type="button" onclick="state.classSpaceSubTab='thread'; renderDetailPane()">${t('discussionTab')}</button>
+                  <button id="btnDeptResourcesTab" class="sub-tab ${state.classSpaceSubTab === 'docs' ? 'active' : ''}" type="button" onclick="state.classSpaceSubTab='docs'; renderDetailPane()">${t('resourcesTab')} (${deptDocs.length})</button>
                 </div>
               </div>
             ` : ''}
           </div>
 
-          ${th.kind === 'admin-direct' ? `
+          ${th.kind === 'admin-direct' && th.requiresAck ? `
             <div class="callout callout-confidential">
-              <strong>🔒 Confidential Admin ↔ Teacher message</strong>
-              <span>Visible only to Principal Grace Wu and ${escapeHtml(th.subtitle.includes('Admin →') ? th.subtitle.replace('Admin → ', '').split(' ·')[0] : 'Ms. Claire Lin')}. ${th.requiresAck ? 'Explicit acknowledgement was requested by Admin.' : 'Ordinary message — no acknowledgement required.'}</span>
-              ${th.requiresAck ? `
-                <div style="margin-top:6px">
-                  <button class="btn btn-sm ${ackedAt ? 'btn-confirmed' : 'btn-primary'}" type="button" ${ackedAt ? 'disabled' : ''} onclick="confirmThreadAck('${th.id}')">
-                    ${ackedAt ? `✓ Acknowledged (${escapeHtml(ackedAt)})` : 'Acknowledge confidential message'}
-                  </button>
-                </div>
-              ` : ''}
+              <strong>🔒 Acknowledgement requested by School Admin</strong>
+              <div style="margin-top:4px">
+                <button class="btn btn-sm ${ackedAt ? 'btn-confirmed' : 'btn-primary'}" type="button" ${ackedAt ? 'disabled' : ''} onclick="confirmThreadAck('${th.id}')">
+                  ${ackedAt ? `✓ Acknowledged (${escapeHtml(ackedAt)})` : 'Acknowledge confidential message'}
+                </button>
+              </div>
             </div>
           ` : ''}
 
           ${state.simTeachMode ? `
             <div class="callout callout-restricted">
               <strong>🖥️ Staff conversation hidden while Classroom Projection (Teach Mode) is active</strong>
-              <span>Exit Teach Mode to view replies, student-free staff notes, and shared PDFs.</span>
+              <span>Exit Teach Mode to view replies and shared documents.</span>
             </div>
           ` : (th.classId || th.kind === 'team') && state.classSpaceSubTab === 'docs' ? `
             <div style="display:flex;flex-direction:column;gap:10px">
-              <p style="margin:0;font-size:13px;color:var(--text-secondary)">Canonical PDFs indexed directly from this ${th.kind === 'team' ? 'department' : 'class'} space.</p>
               ${(th.kind === 'team' ? deptDocs : classDocs).map(d => renderInlineDocCard(d, 'space-doc-' + d.id)).join('')}
             </div>
           ` : `
@@ -4226,7 +4512,7 @@
               }).join('') : `<div class="empty-state" style="padding:24px"><span style="font-size:13px">No messages yet. Write a routine staff note below.</span></div>`}
             </div>
 
-            ${th.id === 'dm-mei' && state.personaId === 'claire' ? `
+            ${state.simDrawerOpen && th.id === 'dm-mei' && state.personaId === 'claire' ? `
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <button id="btnSimMeiReply" class="btn btn-sm" type="button" onclick="simulateColleagueReply('dm-mei')">Simulate Ms. Mei Lin reply →</button>
                 <button class="btn btn-sm" type="button" onclick="switchPersona('mei')">Switch to Ms. Mei Lin to reply live</button>
@@ -4234,38 +4520,35 @@
             ` : ''}
 
             <div class="composer-box">
-              <div class="audience-guard">
-                <span>🔒 Replying to: <strong>${escapeHtml(aud.shortLabel)}</strong> · Keep student attendance details in the restricted Attendance workflow</span>
-                <button class="vis-pill ${aud.badgeClass}" type="button" onclick="openAudienceModal('${th.audienceId}', this)">${t('whoCanSee')}</button>
-              </div>
               <div class="composer-row">
                 <label for="replyInput" class="sr-only">Reply to ${escapeHtml(th.name)}</label>
-                <textarea id="replyInput" placeholder="Write a staff reply to ${escapeAttr(th.name)}..." oninput="onReplyDraftChange('${th.id}', this.value)" onkeydown="onReplyKeydown(event, '${th.id}')">${escapeHtml(state.replyDrafts[th.id] || '')}</textarea>
+                <textarea id="replyInput" placeholder="Reply to ${escapeAttr(th.name)}..." oninput="onReplyDraftChange('${th.id}', this.value)" onkeydown="onReplyKeydown(event, '${th.id}')">${escapeHtml(state.replyDrafts[th.id] || '')}</textarea>
                 <button id="btnSendReply" class="btn btn-primary" type="button" ${state.sendInFlight ? 'disabled' : ''} onclick="sendReply('${th.id}')">${state.sendInFlight ? t('sending') : t('sendReply')}</button>
               </div>
-              <div class="composer-hint">${t('enterHint')}</div>
+              <div class="audience-guard">
+                <span>${t('toLabel')} <strong>${escapeHtml(aud.shortLabel)}</strong></span>
+                <span class="composer-hint">${t('draftsSavedHint')}</span>
+              </div>
             </div>
           `}
         `;
       } else if (state.activeTab === 'docs') {
         const d = authorizedDocs().find(x => x.id === state.selectedDocId);
         if (!d) {
-          dp.innerHTML = `${topControls}<div class="empty-state"><div class="empty-icon">📄</div><h2 style="margin:0;font-size:18px">No shared document selected</h2><p style="margin:0;max-width:420px;font-size:13px">Private Data Inbox (/os/inbox) imports remain completely separate.</p></div>`;
+          dp.innerHTML = `${topControls}<div class="empty-state"><div class="empty-icon">📄</div><h2 style="margin:0;font-size:18px">No shared document selected</h2><p style="margin:0;max-width:420px;font-size:13px">Select a shared PDF to read it here or in the expanded reader.</p></div>`;
           return;
         }
         dp.innerHTML = `
           ${topControls}
           <div class="detail-head">
-            <div class="row-badges">
-              <span class="state-pill state-muted">${escapeHtml(d.canonicalId)} · ${escapeHtml(d.type)} v${d.version}</span>
-              <span class="state-pill state-muted">${escapeHtml(d.size)}</span>
-              ${d.status === 'unavailable' ? `<span class="state-pill state-withdrawn">Removed / Revoked</span>` : ''}
-            </div>
             <div class="detail-title-row">
-              <h2>${escapeHtml(d.title)}</h2>
-              ${visPillHtml(d.audienceId)}
+              <h2>${escapeHtml(d.displayTitle || d.title)}</h2>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                ${visPillHtml(d.audienceId)}
+                <button id="btnDocDetails" class="btn btn-sm" type="button" onclick="openDocDetailsModal('${d.id}', this)">Details</button>
+              </div>
             </div>
-            <p class="detail-sub">Shared by <strong>${escapeHtml(d.owner)}</strong> · ${escapeHtml(d.classLabel)} · Updated ${escapeHtml(d.updated)}</p>
+            <p class="detail-sub">Shared by <strong>${escapeHtml(d.owner)}</strong> · v${d.version} · ${escapeHtml(d.updated)}${d.status === 'unavailable' ? ' · Unavailable' : ''}</p>
           </div>
           ${renderDocumentBodyHtml(d, false)}
         `;
@@ -4311,7 +4594,7 @@
             ${fu.status === 'handled' ? `
               <div class="callout callout-info">
                 <strong>✓ Marked Handled by ${escapeHtml(fu.handledBy)} (${escapeHtml(fu.handledAt)})</strong>
-                <span>Attendance Office confirmed and logged the follow-up. No further action required.</span>
+                <span>Status recorded as Handled. Any explicit outcome details appear only in the messages entered below.</span>
               </div>
             ` : ''}
 
@@ -4349,14 +4632,15 @@
     function renderInlineDocCard(doc, btnId) {
       const canSee = canSeeAudience(doc.audienceId);
       const unavailable = !canSee || doc.status === 'unavailable';
+      const label = doc.displayTitle || doc.title;
       return `
         <div class="doc-ref-card ${unavailable ? 'unavailable' : ''}">
           <div class="doc-ref-left">
             <div class="file-badge ${unavailable ? 'revoked' : ''}">${unavailable ? '!' : escapeHtml(doc.type)}</div>
             <div style="min-width:0">
-              <div style="font-size:13px;font-weight:750;word-break:break-word">${canSee ? escapeHtml(doc.title) : 'Restricted staff document'}</div>
+              <div style="font-size:13.5px;font-weight:750;word-break:break-word">${canSee ? escapeHtml(label) : 'Restricted staff document'}</div>
               <div style="font-size:11.5px;color:var(--text-muted)">
-                ${!canSee ? 'Access unavailable for this account' : (doc.status === 'unavailable' ? 'Unavailable · Removed or access revoked' : `${escapeHtml(doc.canonicalId)} · v${doc.version} · ${escapeHtml(AUDIENCES[doc.audienceId].shortLabel)} · ${escapeHtml(doc.updated)}`)}
+                ${!canSee ? 'Access unavailable for this account' : (doc.status === 'unavailable' ? 'Unavailable · Removed or access revoked' : `${escapeHtml(AUDIENCES[doc.audienceId].shortLabel)} · v${doc.version} · ${escapeHtml(doc.updated)}`)}
               </div>
             </div>
           </div>
@@ -4367,42 +4651,12 @@
       `;
     }
 
-    function renderInspectorPane() {
-      const ip = document.getElementById('inspectorPane');
-      const d = state.docs.find(x => x.id === state.inspectorDocId);
-      if (!d || !canSeeAudience(d.audienceId)) {
-        ip.innerHTML = '';
-        return;
-      }
-      ip.innerHTML = `
-        <div class="pane-toolbar">
-          <div style="display:flex;gap:8px;align-items:center">
-            ${isMobileViewport() ? `<button class="btn btn-sm" type="button" onclick="mobileBack('detail')">${t('backToDetail')}</button>` : ''}
-            <strong style="font-size:13.5px">PDF Inspector · v${d.version}</strong>
-          </div>
-          <button id="btnCloseInspector" class="modal-close" type="button" aria-label="${escapeAttr(t('closeInspector'))}" onclick="closeDocInspector()">✕</button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px">
-          <strong style="font-size:14.5px;word-break:break-word">${escapeHtml(d.title)}</strong>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-            ${visPillHtml(d.audienceId)}
-            <span style="font-size:11.5px;color:var(--text-muted)">${escapeHtml(d.updated)}</span>
-          </div>
-        </div>
-        ${renderDocumentBodyHtml(d, true)}
-      `;
-    }
-
-    function renderDocumentBodyHtml(d, compact) {
+    function renderDocumentBodyHtml(d, inModal) {
       if (d.status === 'unavailable') {
         return `
           <div class="callout callout-withdrawn">
             <strong>Document unavailable</strong>
             <span>${escapeHtml(d.unavailableReason)}</span>
-          </div>
-          <div class="boundary-box">
-            <div class="boundary-row"><span>Canonical file ID</span><strong>${escapeHtml(d.canonicalId)}</strong></div>
-            <div class="boundary-row"><span>Download &amp; preview</span><span class="boundary-no">Blocked (revoked/removed)</span></div>
           </div>
         `;
       }
@@ -4421,31 +4675,20 @@
       return `
         <div class="pdf-canvas">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--text-muted)">
-            <span>Simulated PDF Preview · Page 1 of 1</span>
+            <span>PDF Preview · Page 1 of 1</span>
             <span>${escapeHtml(d.size)}</span>
           </div>
-          <div class="pdf-page-sheet">
-            <h4>${escapeHtml(d.summary)}</h4>
-            <ul>${d.pages.map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>
+          <div class="pdf-page-sheet" style="padding:${inModal ? '20px 22px' : '14px 16px'}">
+            <h4 style="font-size:${inModal ? '15.5px' : '14px'}">${escapeHtml(d.summary)}</h4>
+            <ul style="font-size:${inModal ? '14px' : '13px'};line-height:1.6">${d.pages.map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>
           </div>
         </div>
-        <div class="boundary-box">
-          <div style="font-weight:750">Referenced in (same canonical file)</div>
-          <div class="member-chips">${d.referencedIn.map(r => `<span class="member-chip">${escapeHtml(r)}</span>`).join('')}</div>
-          <div class="boundary-row"><span>Students &amp; parents</span><span class="boundary-no">Never visible</span></div>
-          <div class="boundary-row"><span>Private /os/inbox &amp; gradebooks</span><span class="boundary-yes">Completely separate</span></div>
-        </div>
-        ${!compact ? `
+        ${!inModal ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary" type="button" onclick="openDocInspector('${d.id}', this)">Open in side PDF inspector</button>
+            <button id="btnExpandPdf-${d.id}" class="btn btn-primary" type="button" onclick="openDocInspector('${d.id}', this)">Open expanded PDF reader</button>
             <button class="btn" type="button" onclick="showToast('Authorized PDF download started (fictional preview).')">Download PDF</button>
           </div>
-        ` : `
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto">
-            <button class="btn btn-sm" type="button" onclick="showToast('Authorized PDF download started (fictional preview).')">Download PDF</button>
-            ${d.classId === '7B' ? `<button class="btn btn-sm" type="button" onclick="returnToClassWorkspace()">Back to 7B</button>` : ''}
-          </div>
-        `}
+        ` : ''}
       `;
     }
 
@@ -4480,7 +4723,7 @@
           <div class="header-actions">
             <div class="sub-tabs" style="background:rgba(255,255,255,0.16);border-color:rgba(255,255,255,0.28)">
               <button class="sub-tab ${state.classSubView === 'tools' ? 'active' : ''}" type="button" onclick="state.classSubView='tools'; syncHashFromState(); renderClassWorkspace()">Class tools (8)</button>
-              <button id="btnClassAttendanceTab" class="sub-tab ${state.classSubView === 'attendance' ? 'active' : ''}" type="button" onclick="state.classSubView='attendance'; syncHashFromState(); renderClassWorkspace()">Attendance (${flaggedCount} flagged)</button>
+              <button id="btnClassAttendanceTab" class="sub-tab ${state.classSubView === 'attendance' ? 'active' : ''}" type="button" onclick="state.classSubView='attendance'; syncHashFromState(); renderClassWorkspace()">${state.simTeachMode ? 'Attendance (Hidden)' : `Attendance (${flaggedCount} flagged)`}</button>
             </div>
             <button class="return-chip" type="button" onclick="switchSurface('hub')">Teacher Inbox →</button>
           </div>
@@ -4516,7 +4759,7 @@
               <button class="tool-card interactive-tool" type="button" onclick="state.classSubView='attendance'; syncHashFromState(); renderClassWorkspace()">
                 <strong>${escapeHtml(name)}</strong>
                 <span>${escapeHtml(desc)}</span>
-                <span class="preserved-tag">Open Attendance (${flaggedCount} late/absent) →</span>
+                <span class="preserved-tag">${state.simTeachMode ? 'Hidden in Teach Mode' : `Open Attendance (${flaggedCount} late/absent) →`}</span>
               </button>
             ` : `
               <div class="tool-card">
@@ -4531,6 +4774,18 @@
     }
 
     function renderClassAttendanceHtml() {
+      if (state.simTeachMode) {
+        return `
+          <section class="panel empty-state" style="margin-top:14px;min-height:320px" aria-label="Attendance hidden during Classroom Projection">
+            <div class="empty-icon">🖥️</div>
+            <h2 style="margin:0;font-size:18px">Class Attendance hidden in Classroom Projection (Teach Mode)</h2>
+            <p style="margin:0;max-width:480px;font-size:13.5px;line-height:1.55">
+              Student names, seat labels, student IDs, recorded times, and Present/Late/Absent statuses are completely hidden while Teach Mode is active.
+            </p>
+            <button class="btn btn-primary" type="button" onclick="state.simTeachMode=false; document.getElementById('chkTeachMode').checked=false; renderAll()">Exit Teach Mode</button>
+          </section>
+        `;
+      }
       if (state.personaId !== 'claire' && state.personaId !== 'mei') {
         return `
           <div class="panel empty-state" style="margin-top:14px">
@@ -4603,6 +4858,19 @@
        ========================================================================= */
     function renderOfficeView() {
       const el = document.getElementById('viewOffice');
+      if (state.simTeachMode) {
+        el.innerHTML = `
+          <section class="panel empty-state" style="min-height:420px" aria-label="Office View hidden during Classroom Projection">
+            <div class="empty-icon">🖥️</div>
+            <h2 style="margin:0;font-size:20px">Attendance Office View hidden in Classroom Projection (Teach Mode)</h2>
+            <p style="margin:0;max-width:480px;font-size:13.5px;line-height:1.55">
+              Student attendance follow-ups, names, IDs, queue counts, and office notes are completely hidden while Teach Mode is active.
+            </p>
+            <button class="btn btn-primary" type="button" onclick="state.simTeachMode=false; document.getElementById('chkTeachMode').checked=false; renderAll()">Exit Teach Mode</button>
+          </section>
+        `;
+        return;
+      }
       if (!currentPersona().isOffice) {
         el.innerHTML = `
           <div class="panel empty-state" style="min-height:420px">
@@ -4754,6 +5022,19 @@
 
     function renderAdminView() {
       const el = document.getElementById('viewAdmin');
+      if (state.simTeachMode) {
+        el.innerHTML = `
+          <section class="panel empty-state" style="min-height:420px" aria-label="Admin workspace hidden during Classroom Projection">
+            <div class="empty-icon">🖥️</div>
+            <h2 style="margin:0;font-size:20px">Admin workspace hidden in Classroom Projection (Teach Mode)</h2>
+            <p style="margin:0;max-width:480px;font-size:13.5px;line-height:1.55">
+              Confidential 1:1 staff messages, draft notices, and publisher-only acknowledgement tallies are completely hidden while Teach Mode is active.
+            </p>
+            <button class="btn btn-primary" type="button" onclick="state.simTeachMode=false; document.getElementById('chkTeachMode').checked=false; renderAll()">Exit Teach Mode</button>
+          </section>
+        `;
+        return;
+      }
       if (!currentPersona().isPublisher) {
         el.innerHTML = `
           <div class="panel empty-state" style="min-height:420px">
@@ -4942,15 +5223,49 @@
       `);
     }
 
-    function openModal(html) {
+    let modalLauncherEl = null;
+
+    function getModalFocusableElements() {
+      const modal = document.getElementById('modalContent');
+      if (!modal) return [];
+      return Array.from(modal.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter(el => el.offsetParent !== null);
+    }
+
+    function openModal(html, opts = {}) {
       const bd = document.getElementById('modalBackdrop');
-      document.getElementById('modalContent').innerHTML = html;
+      const mc = document.getElementById('modalContent');
+      if (!bd.classList.contains('open')) {
+        modalLauncherEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      mc.classList.toggle('modal-wide', Boolean(opts.wide));
+      mc.innerHTML = html;
+      mc.setAttribute('tabindex', '-1');
       bd.classList.add('open');
+      const focusables = getModalFocusableElements();
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        mc.focus();
+      }
     }
 
     function closeModal() {
-      document.getElementById('modalBackdrop').classList.remove('open');
-      restoreLastFocus();
+      const bd = document.getElementById('modalBackdrop');
+      if (!bd.classList.contains('open')) return;
+      bd.classList.remove('open');
+      document.getElementById('modalContent')?.classList.remove('modal-wide');
+      if (state.inspectorDocId) {
+        state.inspectorDocId = null;
+        syncHashFromState();
+      }
+      if (modalLauncherEl && document.contains(modalLauncherEl)) {
+        modalLauncherEl.focus();
+        modalLauncherEl = null;
+      } else {
+        restoreLastFocus();
+      }
     }
 
     function toggleTheme() {
@@ -4993,9 +5308,38 @@
     }
 
     window.addEventListener('keydown', (e) => {
+      const bd = document.getElementById('modalBackdrop');
+      const modalOpen = bd && bd.classList.contains('open');
       if (e.key === 'Escape') {
-        closeModal();
-        toggleNotificationShade(false);
+        if (modalOpen) {
+          e.preventDefault();
+          closeModal();
+        } else {
+          toggleNotificationShade(false);
+        }
+        return;
+      }
+      if (e.key === 'Tab' && modalOpen) {
+        const focusables = getModalFocusableElements();
+        if (!focusables.length) {
+          e.preventDefault();
+          document.getElementById('modalContent')?.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !document.getElementById('modalContent').contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (active === last || !document.getElementById('modalContent').contains(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       }
     });
 
@@ -5004,6 +5348,10 @@
     });
 
     window.addEventListener('hashchange', () => {
+      if (suppressNextHashChange) {
+        suppressNextHashChange = false;
+        return;
+      }
       applyHashDeepLink();
       renderAll();
     });
