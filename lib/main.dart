@@ -10,6 +10,8 @@ import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/config/gradeflow_live_v2_release.dart';
 import 'package:gradeflow/config/planner_v2_firebase_config.dart';
 import 'package:gradeflow/config/planner_v2_emulator_safety.dart';
+import 'package:gradeflow/models/classroom_display_snapshot.dart';
+import 'package:gradeflow/screens/classroom_display_screen.dart';
 import 'package:gradeflow/theme.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/providers/app_providers.dart';
@@ -29,6 +31,15 @@ void main() async {
   if (kIsWeb) {
     // Makes the web app accessible (and allows Playwright to use role/text selectors).
     RendererBinding.instance.ensureSemantics();
+
+    // Hard privacy boundary: standalone student-facing Classroom Display boots
+    // BEFORE FirebaseService.maybeInitialize(), AppProviders, and AppRouter so
+    // zero private teacher providers or Firestore listeners are mounted.
+    final displaySessionId = parseClassroomDisplaySessionId(Uri.base.path);
+    if (displaySessionId != null) {
+      runApp(DisplayOnlyApp(sessionId: displaySessionId));
+      return;
+    }
   }
 
   if (GradeFlowExistingProjectPreview.syntheticOnly &&
