@@ -8,6 +8,7 @@ Shared checkpoint for ChatGPT, Work, Codex and Antigravity. Sessions with access
 - Implementation commit: `e952e723e8c092d046bc9e6fd4070b6ace739a17` (untouched; follows `edd9ba343dcbae1d19d28d3b00f34bc2551dbd6e`)
 - Frozen & approved Communication Centre preview: `preview/communication-review-antigravity-20261202`, local commit `1798b712af6dc6ab508bbabd3553e0e8c6fb5d8e` (unpushed local checkpoint; remote at `2dfdc26`; **direction frozen & approved — no redesign**)
 - Isolated local Slice B1 (School Notices): worktree `C:\Users\stuar\.gemini\antigravity\scratch\Gradeflow-slice-b1`, branch `feat/comm-slice-b1-notices`, local commit `4a114761c6833b2ebb06b1e63c3082abfb9cb746` (unpushed; 10/10 real local Auth+Firestore emulator security/persistence checks passed, 7/7 Flutter tests passed, `flutter analyze` 0 issues)
+- Isolated local Phase 1A Classroom Display POC: worktree `C:\Users\stuar\.gemini\antigravity\scratch\Gradeflow-display-poc`, branch `feat/classroom-display-phase1a-poc`, local commit `1f1b602ff6e27a4c61ddc0f0bef8c2a200b544a7` (unpushed; 43/43 Flutter 3.38.0 sync + regression tests passed, `flutter analyze` 0 issues, 6/6 dual-tab Chrome BroadcastChannel protocol checks passed at `0–6 ms` ack latency)
 - Integrated classroom baseline: [PR #190](https://github.com/gastonstuart-lab/Gradeflow/pull/190), commit `a5f927f`
 - Deployment status: No merge, no deploy, and no live Firebase Auth, Firestore rules, Functions, or Hosting changes. `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION` remains `false` (disabled); checked-in `firestore.rules` and `firestore.staging.rules` are unchanged.
 - Active issues: [#198](https://github.com/gastonstuart-lab/Gradeflow/issues/198) (Communication Centre), [#196](https://github.com/gastonstuart-lab/Gradeflow/issues/196) (Private teacher pilot gate), [#195](https://github.com/gastonstuart-lab/Gradeflow/issues/195) (Timetable validation), [#197](https://github.com/gastonstuart-lab/Gradeflow/issues/197) (Handover automation discovery).
@@ -59,14 +60,25 @@ Audited Dave's proposed contract (`versioned immutable snapshot`, `publish vs di
 5. **Optional Presenter Visual Preview (Feasible, WYSIWYG):**
    - Because `ClassroomDisplayStage(snapshot)` will be a pure stateless renderer with zero provider dependencies, the teacher's private presenter panel can optionally render the exact same widget inside a scaled `16:9` mini-preview (toggleable alongside a compact status/ack badge).
 
-### Strict Evidence vs. Unverified Test Claims
-- **Verified (evidence landed):**
-  - Flutter `3.38.0` (`C:\src\flutter-3.38.0`) test run in `Gradeflow-slice-b1`: **9/9 passed** (`test/school_notices_slice_b1_test.dart`, `test/communication_layout_test.dart`, `test/os_app_registry_test.dart`).
-  - Slice B1 local Auth+Firestore emulator run (`4a11476`): **10/10 passed**; `flutter analyze` 0 issues.
-- **TEST CLAIMS ONLY — NOT YET VERIFIED (do not treat as conclusions):**
-  - **Auth/provider isolation on `/display/:sessionId`:** Design requirement only; route is not yet built. Requires real browser + emulator test verifying zero Firebase Auth hydration, zero private Firestore reads, and zero private data in DOM/network on a same-browser second tab.
-  - **Zero regression to `TeachSurface`, `ClassroomPresentationView`, and Communication Centre:** Test claim only until Phase 1A is implemented and full Flutter widget/unit + emulator + browser regression suites pass.
-  - **Snapshot ack / stale-drop / blank-on-end-or-auth-fail behavior:** Test claim only until unit + dual-tab browser tests verify monotonic version handling, acks, stale drops, and fail-closed blanking.
+### Phase 1A Classroom Display POC Verification Results (`1f1b602` on `feat/classroom-display-phase1a-poc`)
+- **Implemented (isolated local commit `1f1b602ff6e27a4c61ddc0f0bef8c2a200b544a7`, unpushed):**
+  - `lib/models/classroom_display_snapshot.dart` (strictly allowlisted immutable snapshot + `(publisherEpoch, revision)` freshness + wire envelope v1 + `parseClassroomDisplaySessionId`)
+  - `lib/services/classroom_display_transport.dart` + `_stub.dart` + `_web.dart` (transport-agnostic interface; `InMemoryClassroomDisplayTransport` + `WebBroadcastClassroomDisplayTransport` via `BroadcastChannel`)
+  - `lib/services/classroom_display_controller.dart` (authoritative teacher `ClassroomDisplayPublisherController` with `stateRequest` full-snapshot reply, renderer `ack` + latency tracking, heartbeats, epoch rollover on teacher refresh; isolated `ClassroomDisplayReceiverController` with stale-drop, reconnect recovery, and heartbeat-timeout / `endSession` fail-closed blanking)
+  - `lib/components/classroom_display_stage.dart` (pure stateless student-safe Timer/Picker/Standby renderer with zero `Provider` lookups, reused in both `DisplayOnlyApp` and optional 16:9 WYSIWYG presenter preview)
+  - `lib/screens/classroom_display_screen.dart` (`DisplayOnlyApp` standalone root + `ClassroomDisplayPresenterPanel`)
+  - `lib/main.dart` (web boot branch for `/display/:sessionId` **before** `FirebaseService.maybeInitialize()`, `AppProviders`, and `AppRouter`)
+- **Verified (real evidence landed):**
+  - **Static analysis (`flutter 3.38.0 analyze --no-pub`):** 0 issues across all 10 new/modified files.
+  - **Flutter unit & widget sync + regression suite (`flutter 3.38.0 test --no-pub`):** **43/43 passed** across 8 test files:
+    - `test/classroom_display_sync_test.dart` (6/6: path validation, late-join & refresh `stateRequest` recovery + ack + latency, stale drop + teacher browser refresh `publisherEpoch` rollover, heartbeat-timeout + `endSession` blanking, privacy allowlist check, `DisplayOnlyApp` zero-private-provider widget tree check for `AuthService`/`CommunicationService`/`StudentScoreService` + live Timer/Picker UI)
+    - Existing regressions (37/37): `classroom_picker_animator_test.dart`, `classroom_surface_test.dart`, `native_presentation_timer_test.dart`, `communication_layout_test.dart`, `communication_service_test.dart`, `os_app_registry_test.dart`, `os_shell_surfaces_test.dart`.
+  - **Real defect caught & fixed during testing:** First run (42/43) caught a real reconnect-after-timeout bug where a timed-out display dropped the teacher's recovery snapshot because the revision hadn't incremented since disconnect. Fixed `ClassroomDisplayReceiverController` to accept equal `(publisherEpoch, revision)` when recovering from `timedOut`/`connecting` while still dropping strictly older revisions and duplicates while `synced`.
+  - **Real dual-tab Chrome `BroadcastChannel` wire-protocol test (`verify_dual_tab_broadcast.mjs`, 2 real headless Chrome tabs on `127.0.0.1`):** **6/6 passed** (`lateJoinRecovered`, `staleDropped`, `displayRefreshRecovered`, `teacherRefreshEpochAccepted`, `timeoutAutoBlanked`, `endSessionBlanked`), measured cross-tab ack latencies **`0–6 ms`** (`[5, 6, 0, 0] ms` across 4 acks).
+- **Honest Limits & Still Untested (do not treat as verified yet):**
+  - **Dave's browser-storage challenge CONFIRMED in real Chrome:** `sameOriginBrowserStorageStillAccessibleInDevTools: true`. Branching before `FirebaseService.maybeInitialize()` and `AppProviders` prevents Flutter/Dart from hydrating private services or reading Auth/Firestore, **but does NOT erase same-origin `localStorage`/`IndexedDB` at the browser-origin level** if someone opens DevTools or navigates the display tab. Full credential isolation requires either a separate origin/unauthenticated browser profile or Milestone 2 independent-device remote display (`displaySessions/{sessionId}` with a short-lived display-only token on an unauthenticated classroom PC).
+  - **Compiled Flutter Web dual-tab E2E (`/display/:sessionId`):** `flutter test --platform chrome` timed out at 120s during initial Flutter web SDK DDC compile, so `WebBroadcastClassroomDisplayTransport` (`dart:js_interop`) is verified by `flutter analyze` (0 issues) + the dual-tab Chrome protocol harness; a compiled `flutter build web` dual-tab E2E + Auth emulator check remains pending.
+  - **Communication Slice B2:** Slice B1 (`4a11476`) remains untouched; Slice B2 (1:1 Colleague Messaging) is next on Track 1.
 
 ## Reconciled Roadmap & Parallel Tracks
 
