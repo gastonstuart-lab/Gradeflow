@@ -7,7 +7,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "npm run build && node --test test/classroom_participation.test.mjs"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",

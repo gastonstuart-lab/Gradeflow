@@ -55,7 +55,7 @@ export interface RecordParticipationResponse {
   replayed: boolean;
 }
 
-interface StoredScope {
+export interface StoredScope {
   owner: string;
   class: string;
   period: string;
@@ -172,10 +172,16 @@ function requireUtcIso(value: unknown, field: string): string {
   return parsed.toISOString();
 }
 
-function scopeKey(scope: StoredScope): string {
-  const encoded = Buffer.from(JSON.stringify(scope), "utf8").toString(
-    "base64url",
-  );
+/**
+ * Encodes a lesson scope key using padded Base64URL (`+` -> `-`, `/` -> `_`,
+ * preserving `=` padding) so it matches Dart's `base64Url.encode` in
+ * `ParticipationLedgerCodec.keyFor`.
+ */
+export function scopeKey(scope: StoredScope): string {
+  const encoded = Buffer.from(JSON.stringify(scope), "utf8")
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_");
   return `participation-draft:v1:${encoded}`;
 }
 
