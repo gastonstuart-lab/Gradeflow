@@ -34,9 +34,39 @@ Shared checkpoint for ChatGPT, Work, Codex and Antigravity. Sessions with access
    - Routine status (`Present / Late / Absent` + timestamp + correction revision) becomes automatically visible to authorised Attendance Office / Admin roles via server-provisioned `communicationAccess/{uid}` grants — teachers never re-report routine attendance manually.
    - Private teacher notes remain strictly under `/users/{uid}` (never copied into shared school attendance or admin views unless the teacher explicitly shares a follow-up note via the frozen Communication Centre Slice D workflow).
    - Deterministic composite key `(schoolKey, classId, date, period, studentId)` prevents duplicates and supports clean teacher corrections with revision timestamps.
-6. **Toolchain Compatibility (Flutter SDK vs. `google_fonts 6.2.1`):**
-   - Root cause verified: CI pins **Flutter `3.38.0` / `3.38.7`** (Dart 3.10), while this PC has **Flutter `3.41.9`** (Dart 3.11.5), which rejects a `const` `FontWeight` map in locked `google_fonts 6.2.1`.
-   - Smallest reproducible fix: Pin local dev to **Flutter `3.38.7`** (side-by-side or via FVM) to match CI with zero `pubspec.yaml`/`pubspec.lock` churn. Defer upgrading `google_fonts` until a dedicated toolchain PR updates CI and all dev machines together.
+6. **Toolchain Compatibility (Flutter SDK vs. `google_fonts 6.2.1` — Verified 2 Dec 2026):**
+   - Root cause verified: 55+ CI workflows in `.github/workflows/*.yml` pin **Flutter `3.38.0`** (with 2 at `3.38.7`, 2 at `3.38.10`; Dart 3.10), while `C:\src\flutter` is **Flutter `3.41.9`** (Dart 3.11.5), which rejects a `const` `FontWeight` map in locked `google_fonts 6.2.1`.
+   - **Verified local fix:** `C:\src\flutter-3.38.0` (Flutter `3.38.0`, Dart `3.10.0`) is already installed on this PC. Running `C:\src\flutter-3.38.0\bin\flutter.bat test --no-pub test/school_notices_slice_b1_test.dart test/communication_layout_test.dart test/os_app_registry_test.dart` in `Gradeflow-slice-b1` passed **9/9 tests** — including `test/communication_layout_test.dart` (which failed on `3.41.9`) — with zero `pubspec.yaml` or `pubspec.lock` changes committed.
+
+## Classroom Display Contract Spec Sanity-Check Against Codebase (2 Dec 2026)
+
+Audited Dave's proposed contract (`versioned immutable snapshot`, `publish vs display-only permissions`, `timer + picker first`, `acknowledge rendered state`, `drop stale updates`, `blank on end or auth fail`, `optional presenter visual preview`) against `lib/main.dart`, `lib/nav.dart`, `lib/providers/app_providers.dart`, `lib/services/firebase_service.dart`, `lib/os/surfaces/teach_surface.dart`, `lib/os/surfaces/classroom_presentation_view.dart`, and `lib/components/seating/classroom_picker_animator.dart`.
+
+### Concrete Codebase Conflicts & Required Hard Boundaries
+1. **Hard Boundary 1 — `main.dart` restores inherited web Auth BEFORE `runApp()`:**
+   - `lib/main.dart:119-140` calls `FirebaseService.maybeInitialize()` before `runApp(const MyApp())`, and `lib/services/firebase_service.dart:39-41, 78-85` awaits `FirebaseAuth.instance.authStateChanges().first` on web.
+   - **Conflict:** Branching only before `AppProviders` is **not enough** — a same-browser `/display/:sessionId` tab would still hydrate the teacher's inherited IndexedDB/localStorage Firebase Auth session!
+   - **Required design:** Branch inside `main()` **before `FirebaseService.maybeInitialize()` and before `AppProviders`** when `Uri.base.path` matches `/display/...`. Same-device `BroadcastChannel` displays must skip Firebase initialization entirely; future remote displays must use a separate display-only client with a short-lived display-only token (never teacher Auth).
+2. **Hard Boundary 2 — `AppRouter.router` enforces teacher `AuthService` redirects:**
+   - `lib/nav.dart:68-99` reads `Provider.of<AuthService>(context, listen: false)` in `GoRouter.redirect` and redirects unauthenticated routes to `LoginScreen`.
+   - **Required design:** Mount `DisplayOnlyApp` as a standalone minimal `MaterialApp` outside `AppRouter.router`, `GradeFlowOSShell`, `OSNotificationShade`, and `AppProviders`.
+3. **Timer state conflict (`_ClassroomClock`):**
+   - `ClassroomTimer` (`lib/os/surfaces/classroom_presentation_view.dart:270-370`) uses a mutable singleton `_ClassroomClock` backed by `SharedPreferences`.
+   - **Required adaptation:** Keep `ClassroomTimer` untouched for existing surfaces in Phase 1A; define an immutable timer snapshot payload (`durationSeconds`, `remainingSeconds`, `endsAtEpochMs`, `isRunning`, `theme`, `activityLabel`) so the display renders deterministically from versioned snapshots.
+4. **Picker & Roster coupling:**
+   - `ClassroomPresentationView` (`lines 58-108`) and `TeachSurface` (`lines 184-206`) read `StudentService` / `SeatingService` (`List<Student>`) directly.
+   - **Required adaptation:** Run `ClassroomPickerAnimator` on the teacher's private presenter side and publish **only allowlisted display strings** (e.g. first name or table label, animation state) in `ClassroomDisplaySnapshot` — never `Student` objects, IDs, grades, attendance, or private notes.
+5. **Optional Presenter Visual Preview (Feasible, WYSIWYG):**
+   - Because `ClassroomDisplayStage(snapshot)` will be a pure stateless renderer with zero provider dependencies, the teacher's private presenter panel can optionally render the exact same widget inside a scaled `16:9` mini-preview (toggleable alongside a compact status/ack badge).
+
+### Strict Evidence vs. Unverified Test Claims
+- **Verified (evidence landed):**
+  - Flutter `3.38.0` (`C:\src\flutter-3.38.0`) test run in `Gradeflow-slice-b1`: **9/9 passed** (`test/school_notices_slice_b1_test.dart`, `test/communication_layout_test.dart`, `test/os_app_registry_test.dart`).
+  - Slice B1 local Auth+Firestore emulator run (`4a11476`): **10/10 passed**; `flutter analyze` 0 issues.
+- **TEST CLAIMS ONLY — NOT YET VERIFIED (do not treat as conclusions):**
+  - **Auth/provider isolation on `/display/:sessionId`:** Design requirement only; route is not yet built. Requires real browser + emulator test verifying zero Firebase Auth hydration, zero private Firestore reads, and zero private data in DOM/network on a same-browser second tab.
+  - **Zero regression to `TeachSurface`, `ClassroomPresentationView`, and Communication Centre:** Test claim only until Phase 1A is implemented and full Flutter widget/unit + emulator + browser regression suites pass.
+  - **Snapshot ack / stale-drop / blank-on-end-or-auth-fail behavior:** Test claim only until unit + dual-tab browser tests verify monotonic version handling, acks, stale drops, and fail-closed blanking.
 
 ## Reconciled Roadmap & Parallel Tracks
 
@@ -56,8 +86,8 @@ Shared checkpoint for ChatGPT, Work, Codex and Antigravity. Sessions with access
 
 ## Blockers and unresolved pilot criteria
 
-1. **Local Flutter SDK alignment:** Install/pin Flutter `3.38.7` alongside `3.41.9` on this PC to unblock full Flutter-web-in-Chrome builds and legacy widget tests importing `google_fonts 6.2.1`.
-2. **Approval before Phase 1A POC or Slice B2:** Awaiting owner confirmation on whether to run the **Classroom Display Phase 1A POC** in parallel with **Communication Slice B2**, or finish **Slice B2** first.
+1. **Local Flutter SDK alignment (Resolved for `3.38.0`):** `C:\src\flutter-3.38.0` matches 55+ CI workflows and passed 9/9 focused tests including `communication_layout_test.dart`; note 2 CI workflows use `3.38.7` and 2 use `3.38.10`.
+2. **Approval before Phase 1A POC or Slice B2:** Awaiting owner & Dave review of the Classroom Display contract sanity check above before writing Phase 1A code (or confirming whether to run Phase 1A in parallel with Communication Slice B2).
 3. **Cloud participation rules & pilot gate ([#196](https://github.com/gastonstuart-lab/Gradeflow/issues/196)):** Remain open on their own tracks; production `firestore.rules` remains untouched.
 
 ## Updating this handover
