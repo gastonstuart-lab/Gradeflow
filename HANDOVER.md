@@ -43,7 +43,7 @@ Shared checkpoint for ChatGPT, Work, Codex and Antigravity. Sessions with access
 
 ## Next action
 
-Owner reviews the isolated clickable Communication preview (`preview/communication-design-review-20261202` → `review-hub/communication-preview.html`) and approves scope/visibility/class-shortcut placement before any Communication integration begins. For engineering on `commercial-basic/teacher-journey-parity`, run the two-teacher independent authenticated local-emulator pilot verification and shell route audit required by [#196](https://github.com/gastonstuart-lab/Gradeflow/issues/196) while keeping cloud participation disabled and live Firebase untouched.
+**Antigravity — next Communication assignment:** [Issue #198](https://github.com/gastonstuart-lab/Gradeflow/issues/198). Extend the isolated preview with the complete notices → class staff thread → shared document → return journey. Post the visual and test evidence on #198 and update this checkpoint. Preview/design work can proceed. Owner review of scope, visibility, class shortcut and the proposed authorization model is required before application integration or changes to Firebase. For engineering on `commercial-basic/teacher-journey-parity`, run the two-teacher independent authenticated local-emulator pilot verification and shell route audit required by [#196](https://github.com/gastonstuart-lab/Gradeflow/issues/196) while keeping cloud participation disabled and live Firebase untouched.
 
 ## Updating this handover
 
