@@ -1,0 +1,84 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function accessPath(uid) {
+      return /databases/$(database)/documents/communicationAccess/$(uid);
+    }
+
+    function hasActiveSchoolAccess(schoolKey) {
+      return isSignedIn() &&
+        exists(accessPath(request.auth.uid)) &&
+        get(accessPath(request.auth.uid)).data.active == true &&
+        get(accessPath(request.auth.uid)).data.schoolKey == schoolKey &&
+        get(accessPath(request.auth.uid)).data.role in ['admin', 'deptLead', 'teacher'];
+    }
+
+    function hasOfficeAccess(schoolKey) {
+      return hasActiveSchoolAccess(schoolKey) && (
+        get(accessPath(request.auth.uid)).data.role == 'admin' ||
+        'attendance-office' in get(accessPath(request.auth.uid)).data.audienceIds
+      );
+    }
+
+    match /communicationAccess/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Shared operational attendance records:
+    // - Reporting teacher can create/update their own class attendance records.
+    // - Authorized Office / Admin roles automatically read all school records
+    //   and can mark followUpStatus as handled (neutral status).
+    // - Other teachers cannot read records they did not report.
+    match /schools/{schoolKey}/attendanceRecords/{recordKey} {
+      allow read: if hasOfficeAccess(schoolKey) ||
+        (hasActiveSchoolAccess(schoolKey) && resource.data.reportedByUid == request.auth.uid);
+
+      allow create: if hasActiveSchoolAccess(schoolKey) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.reportedByUid == request.auth.uid &&
+        request.resource.data.status in ['present', 'late', 'absent'];
+
+      allow update: if (
+        hasActiveSchoolAccess(schoolKey) &&
+        resource.data.reportedByUid == request.auth.uid &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.reportedByUid == resource.data.reportedByUid
+      ) || (
+        hasOfficeAccess(schoolKey) &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.reportedByUid == resource.data.reportedByUid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'followUpStatus',
+          'handledByUid',
+          'handledByName',
+          'handledAt',
+          'updatedAt'
+        ]) &&
+        request.resource.data.followUpStatus in ['open', 'handled']
+      );
+
+      allow delete: if false;
+    }
+
+    // Strictly private teacher attendance notes: NEVER readable by Office, Admin, or other teachers.
+    match /users/{uid}/privateAttendanceNotes/{recordKey} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Shared canonical document metadata (also referenced by Storage rules for file-level PDF gating).
+    match /schools/{schoolKey}/sharedDocuments/{docId} {
+      allow read: if hasActiveSchoolAccess(schoolKey) &&
+        resource.data.audienceIds.hasAny(get(accessPath(request.auth.uid)).data.audienceIds);
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

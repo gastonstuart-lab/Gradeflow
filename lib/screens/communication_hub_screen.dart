@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/components/attendance_office_workspace.dart';
 import 'package:gradeflow/components/command_surface.dart';
 import 'package:gradeflow/components/direct_messages_workspace.dart';
 import 'package:gradeflow/components/school_notices_workspace.dart';
@@ -9,6 +10,7 @@ import 'package:gradeflow/components/tool_first_app_surface.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/models/communication_models.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
@@ -278,13 +280,16 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
     final noticeService = Provider.of<SchoolNoticeService?>(context);
     final directMessageService = Provider.of<DirectMessageService?>(context);
     final staffSpaceService = Provider.of<StaffSpaceService?>(context);
+    final attendanceService = Provider.of<AttendanceFollowUpService?>(context);
     if (noticeService == null &&
         directMessageService == null &&
-        staffSpaceService == null) {
+        staffSpaceService == null &&
+        attendanceService == null) {
       return _buildSplitViewWorkspace(context, communicationService);
     }
 
     final dmUnread = directMessageService?.totalUnreadCount ?? 0;
+    final showOfficeTab = attendanceService?.canAccessOfficeView == true;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -323,6 +328,16 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
                     label: Text('Documents'),
                   ),
                 ],
+                if (showOfficeTab)
+                  ButtonSegment<String>(
+                    value: 'office',
+                    icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
+                    label: Text(
+                      attendanceService!.openFollowUpCount > 0
+                          ? 'Office (${attendanceService.openFollowUpCount})'
+                          : 'Office',
+                    ),
+                  ),
               ],
               selected: {_activeTab},
               onSelectionChanged: (sel) {
@@ -345,6 +360,7 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
               ),
             'documents' when staffSpaceService != null =>
               const StaffDocumentsWorkspace(),
+            'office' when showOfficeTab => const AttendanceOfficeWorkspace(),
             _ => _buildSplitViewWorkspace(context, communicationService),
           },
         ),

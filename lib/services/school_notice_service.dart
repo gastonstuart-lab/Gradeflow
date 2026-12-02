@@ -101,6 +101,18 @@ class SchoolNoticeService extends ChangeNotifier {
     Future.microtask(load);
   }
 
+  Future<void> bindForUid(String? uid) async {
+    _generation += 1;
+    _activeUid = uid;
+    _clearState();
+    if (uid == null) {
+      notifyListeners();
+      return;
+    }
+    notifyListeners();
+    await load();
+  }
+
   void _clearState() {
     _loading = false;
     _publishing = false;
