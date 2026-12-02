@@ -2,19 +2,71 @@
 
 Shared checkpoint for ChatGPT, Work, Codex and Antigravity. Sessions with access to the private repo can read this file. Sessions with write access can update it after a verified checkpoint.
 
-## Checkpoint — 2 December 2026 (Taiwan · A3 Frozen, Local Slice B1, Classroom Mode Architecture Alignment)
+## Checkpoint — 3 December 2026 (Taiwan · Surface Pro Continuation Ready — All Overnight Branches Pushed & Verified)
 
 - Implementation branch: `commercial-basic/teacher-journey-parity` (unchanged)
-- Implementation commit: `e952e723e8c092d046bc9e6fd4070b6ace739a17` (untouched; follows `edd9ba343dcbae1d19d28d3b00f34bc2551dbd6e`)
-- Frozen & approved Communication Centre preview: `preview/communication-review-antigravity-20261202`, local commit `1798b712af6dc6ab508bbabd3553e0e8c6fb5d8e` (unpushed local checkpoint; remote at `2dfdc26`; **direction frozen & approved — no redesign**)
-- Isolated local Slice B1 (School Notices): worktree `C:\Users\stuar\.gemini\antigravity\scratch\Gradeflow-slice-b1`, branch `feat/comm-slice-b1-notices`, local commit `4a114761c6833b2ebb06b1e63c3082abfb9cb746` (unpushed; 10/10 real local Auth+Firestore emulator checks passed, 7/7 Flutter tests passed, `flutter analyze` 0 issues)
-- Isolated local Slice B2 (Provisioned 1:1 Colleague Messaging): worktree `C:\Users\stuar\.gemini\antigravity\scratch\Gradeflow-slice-b2`, branch `feat/comm-slice-b2-direct-messages`, local commit `bd9aaeb` (impl `c247515` + checkpoint `212d58f` + notification shade & `1440x900`/`1280x800`/`390x844` layout tests `bd9aaeb`; unpushed; 9/9 B2 emulator + 10/10 B1 emulator regression + 16/16 Flutter 3.38.0 tests passed, `flutter analyze` 0 issues)
-- Isolated local Slice C (Department/Class Staff Spaces & Canonical PDFs): worktree `C:\Users\stuar\.gemini\antigravity\scratch\Gradeflow-slice-c`, branch `feat/comm-slice-c-spaces-docs`, local commit `46d8c02f38ed2b6fb08406f364db7dd35a9b2a80` (unpushed; 6/6 real local Auth+Firestore emulator checks passed, 18/18 Flutter 3.38.0 tests passed, `flutter analyze` 0 issues)
-- Isolated local Slice D (Attendance Follow-Up, Office View, File-Level Storage PDF Rules & Compiled B1–D Web Demo): worktree `C:\Users\stuar\.gemini\antigravity\scratch\Gradeflow-slice-d`, branch `feat/comm-slice-d-attendance-office`, local commit `c287c7a` (impl `d8ea7f3` + web compile fix `c287c7a`; unpushed; 5/5 real local Auth+Firestore+Storage emulator checks passed, 20/20 Flutter 3.38.0 tests passed, `flutter analyze` 0 issues, compiled Flutter Web `build/web-comm-demo` verified in real Chrome across `1440×900`, `1280×800`, and `390×844` with 0 runtime errors)
-- Isolated local Phase 1A Classroom Display POC: worktree `C:\Users\stuar\.gemini\antigravity\scratch\Gradeflow-display-poc`, branch `feat/classroom-display-phase1a-poc`, local commit `1f1b602ff6e27a4c61ddc0f0bef8c2a200b544a7` (unpushed & preserved at checkpoint; 43/43 Flutter 3.38.0 sync + regression tests passed, `flutter analyze` 0 issues, 6/6 dual-tab Chrome BroadcastChannel checks passed at `<1–6 ms` ack latency)
+- Implementation commit: `e952e723e8c092d046bc9e6fd4070b6ace739a17` (untouched on `origin`; follows `edd9ba343dcbae1d19d28d3b00f34bc2551dbd6e`)
+- **All overnight development branches safely pushed & verified on `origin` (zero merges, zero force-pushes, zero live Firebase/production changes):**
+  - Frozen & approved A3 preview: `origin/preview/communication-review-antigravity-20261202` @ `1798b712af6dc6ab508bbabd3553e0e8c6fb5d8e` (**direction frozen & approved — no redesign**)
+  - Slice B1 (School Notices): `origin/feat/comm-slice-b1-notices` @ `4a114761c6833b2ebb06b1e63c3082abfb9cb746` (10/10 local Auth+Firestore emulator checks, 7/7 Flutter tests, `flutter analyze` 0 issues)
+  - Slice B2 (Provisioned 1:1 Colleague Messaging): `origin/feat/comm-slice-b2-direct-messages` @ `bd9aaeb5a2740b36326dc63698d9d37325f9eaa2` (9/9 B2 emulator including mid-conversation revocation + 10/10 B1 emulator regression + 16/16 Flutter 3.38.0 tests incl. `1440×900`/`1280×800`/`390×844` & `OSNotificationShade`, `flutter analyze` 0 issues)
+  - Slice C (Department/Class Staff Spaces & Canonical PDFs): `origin/feat/comm-slice-c-spaces-docs` @ `46d8c02f38ed2b6fb08406f364db7dd35a9b2a80` (6/6 Auth+Firestore emulator checks, 18/18 Flutter 3.38.0 tests, `flutter analyze` 0 issues)
+  - Slice D (Attendance Follow-Up, Office View, File-Level Storage PDF Rules & Compiled B1–D Web Demo): `origin/feat/comm-slice-d-attendance-office` @ `c287c7a2a42bd8975cc551eeb570567ff3a59f3f` (5/5 Auth+Firestore+Storage emulator checks incl. actual PDF byte gating & revocation, 20/20 Flutter 3.38.0 tests, `flutter analyze` 0 issues, compiled Flutter Web `build/web-comm-demo` verified in real Chrome across `1440×900`, `1280×800`, and `390×844` with 0 runtime errors)
+  - Classroom Display Phase 1A POC: `origin/feat/classroom-display-phase1a-poc` @ `1f1b602ff6e27a4c61ddc0f0bef8c2a200b544a7` (preserved at checkpoint; 43/43 Flutter 3.38.0 sync + regression tests, `flutter analyze` 0 issues, 6/6 dual-tab Chrome BroadcastChannel checks at `<1–6 ms` ack latency)
 - Integrated classroom baseline: [PR #190](https://github.com/gastonstuart-lab/Gradeflow/pull/190), commit `a5f927f`
-- Deployment status: No merge, no deploy, and no live Firebase Auth, Firestore rules, Functions, or Hosting changes. `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION` remains `false` (disabled); checked-in `firestore.rules` and `firestore.staging.rules` are unchanged.
+- Deployment status: No merge, no deploy, and no live Firebase Auth, Firestore rules, Storage rules, Functions, or Hosting changes. `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION` remains `false` (disabled); checked-in `firestore.rules` and `firestore.staging.rules` are unchanged.
 - Active issues: [#198](https://github.com/gastonstuart-lab/Gradeflow/issues/198) (Communication Centre), [#196](https://github.com/gastonstuart-lab/Gradeflow/issues/196) (Private teacher pilot gate), [#195](https://github.com/gastonstuart-lab/Gradeflow/issues/195) (Timetable validation), [#197](https://github.com/gastonstuart-lab/Gradeflow/issues/197) (Handover automation discovery).
+
+## Surface Pro Continuation & Reproduction Guide
+
+### 1. Prerequisites on Surface Pro
+- **Flutter `3.38.0`** (Dart `3.10.0`, matching 55+ CI workflows; required because Flutter `3.41+` / Dart `3.11+` rejects a `const` `FontWeight` map in locked `google_fonts 6.2.1` — do not upgrade `pubspec.yaml`/`pubspec.lock`).
+- **Node.js 22+**, **Java (for Firebase Emulators)**, and **`firebase-tools` CLI** (`firebase --version`).
+- On Windows, pass `-c core.fsmonitor=false` if git fsmonitor stalls.
+
+### 2. Fetch & Checkout the Consolidated B1–D Branch
+```powershell
+git fetch --all --prune
+# Consolidated Communication Centre (Slices B1 + B2 + C + D + Compiled Web Demo):
+git checkout -B feat/comm-slice-d-attendance-office origin/feat/comm-slice-d-attendance-office
+flutter pub get
+```
+*(To inspect Classroom Display Phase 1A separately without disturbing Slice D, use `git worktree add ../Gradeflow-display-poc origin/feat/classroom-display-phase1a-poc`.)*
+
+### 3. Reproduce the Consolidated Communication Centre B1–D Interactive Demo
+Run directly in Chrome on Surface Pro (uses real Flutter B1–D widgets & services on isolated in-memory repositories — zero live Firebase writes):
+```powershell
+# Option A: Interactive hot-reload session in Chrome
+flutter run -d chrome -t lib/communication_demo_main.dart
+
+# Option B: Compile static web bundle (same command verified overnight)
+flutter build web --no-wasm-dry-run -t lib/communication_demo_main.dart -o build/web-comm-demo
+npx --yes http-server build/web-comm-demo -p 8095 -c-1
+# Open http://127.0.0.1:8095 in Chrome/Edge
+```
+In the demo top bar, use the persona chip (**Claire / Mei / Grace Office**), the **Revoke Mei** toggle, and the **Teach Mode** toggle to inspect Notices, 1:1 Messages, Spaces & Canonical PDFs, and Office View across Desktop, Surface (`1280×800`), and Mobile viewports.
+
+### 4. Reproduce All Automated Tests on Surface Pro
+```powershell
+# Flutter unit, widget, responsive layout & regression tests (20/20 on Slice D branch):
+flutter test --no-pub test/attendance_office_slice_d_test.dart test/staff_spaces_docs_slice_c_test.dart test/direct_messages_slice_b2_test.dart test/school_notices_slice_b1_test.dart test/communication_layout_test.dart test/communication_service_test.dart test/os_app_registry_test.dart
+
+# Real Local Firebase Emulator security suites (quote '--only' in PowerShell!):
+firebase emulators:exec --only 'firestore,auth' --project demo-gradeflow-v2-staging --config test/emulator/notices/firebase.json "node staging-tests/school-notices-emulator.test.mjs"
+firebase emulators:exec --only 'firestore,auth' --project demo-gradeflow-v2-staging --config test/emulator/communication_b2/firebase.json "node staging-tests/direct-messages-b2-emulator.test.mjs"
+firebase emulators:exec --only 'firestore,auth' --project demo-gradeflow-v2-staging --config test/emulator/communication_c/firebase.json "node staging-tests/spaces-docs-c-emulator.test.mjs"
+firebase emulators:exec --only 'firestore,auth,storage' --project demo-gradeflow-v2-staging --config test/emulator/communication_d/firebase.json "node staging-tests/slice-d-attendance-and-storage-pdf-emulator.test.mjs"
+```
+
+### 5. Outstanding Issues & Known Risks
+1. **Classroom Display Phase 1A (`1f1b602`) browser credential isolation gap:** Branching before `FirebaseService.maybeInitialize()` prevents Flutter from hydrating private services, but same-origin `localStorage`/`IndexedDB` remains accessible at the browser-origin level, and separate browser profiles cannot communicate via `BroadcastChannel`. True credential isolation requires the Milestone 2 remote transport (`displaySessions/{sessionId}` with a short-lived display-only token), even on a single computer.
+2. **Compiled Flutter Web E2E against live local emulators:** `build/web-comm-demo` currently uses isolated in-memory repositories for safe owner UI inspection while backend security (Auth + Firestore + Storage PDF bytes + revocation) is proven by the 4 emulator suites. Wiring an emulator-backed compiled web E2E run (two browser sessions messaging + attendance correction + PDF download live against local emulators) is still pending.
+3. **Production rules consolidation:** Checked-in `firestore.rules` and `storage.rules` are untouched; consolidating the verified isolated rules (`notices`, `communication_b2`, `communication_c`, `communication_d`) into a single unified candidate ruleset requires owner + Dave review before any merge.
+4. **Pilot gate (#196) & cloud participation:** Remain open on their own tracks; `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION` stays `false`.
+
+### 6. Recommended Next Development Task (on Surface Pro)
+1. **Owner & Dave inspection on Surface Pro:** Launch `lib/communication_demo_main.dart` on `feat/comm-slice-d-attendance-office` (`c287c7a`) and reproduce the 4 emulator suites + 20 Flutter tests.
+2. **Next engineering milestone (before any merge):** Create a unified local emulator ruleset (`firestore` + `storage`) combining Slices B1–D, add an interactive attendance correction + private-note demo flow in `communication_demo_main.dart` (or emulator-backed web mode), and run a compiled Flutter Web E2E check against the live local emulators so both UI and backend enforcement are verified in one end-to-end run.
 
 ## Agreed Architectural Decisions — Classroom Mode, Personalisation, Attendance & Toolchain (2 Dec 2026)
 
