@@ -15,6 +15,7 @@ import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/services/pilot_feedback_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,6 +52,14 @@ class AppProviders extends StatelessWidget {
           create: (_) => SchoolNoticeService(),
           update: (_, auth, service) {
             service ??= SchoolNoticeService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, DirectMessageService>(
+          create: (_) => DirectMessageService(),
+          update: (_, auth, service) {
+            service ??= DirectMessageService();
             service.syncAuth(auth);
             return service;
           },

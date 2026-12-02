@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/command_surface.dart';
+import 'package:gradeflow/components/direct_messages_workspace.dart';
 import 'package:gradeflow/components/school_notices_workspace.dart';
 import 'package:gradeflow/components/tool_first_app_surface.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
@@ -9,6 +10,7 @@ import 'package:gradeflow/models/communication_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/theme.dart';
 
@@ -17,10 +19,12 @@ class CommunicationHubScreen extends StatefulWidget {
     super.key,
     this.initialTab,
     this.initialNoticeId,
+    this.initialThreadId,
   });
 
   final String? initialTab;
   final String? initialNoticeId;
+  final String? initialThreadId;
 
   @override
   State<CommunicationHubScreen> createState() => _CommunicationHubScreenState();
@@ -35,9 +39,11 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
   @override
   void initState() {
     super.initState();
-    _activeTab = widget.initialNoticeId != null
-        ? 'notices'
-        : (widget.initialTab == 'messages' ? 'messages' : 'notices');
+    _activeTab = widget.initialThreadId != null
+        ? 'messages'
+        : (widget.initialNoticeId != null
+            ? 'notices'
+            : (widget.initialTab == 'messages' ? 'messages' : 'notices'));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _load();
     });
@@ -266,9 +272,12 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
     CommunicationService communicationService,
   ) {
     final noticeService = Provider.of<SchoolNoticeService?>(context);
-    if (noticeService == null) {
+    final directMessageService = Provider.of<DirectMessageService?>(context);
+    if (noticeService == null && directMessageService == null) {
       return _buildSplitViewWorkspace(context, communicationService);
     }
+
+    final dmUnread = directMessageService?.totalUnreadCount ?? 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -281,15 +290,19 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
                 value: 'notices',
                 icon: const Icon(Icons.campaign_outlined, size: 18),
                 label: Text(
-                  noticeService.totalAttentionCount > 0
-                      ? 'School notices (${noticeService.totalAttentionCount})'
+                  (noticeService?.totalAttentionCount ?? 0) > 0
+                      ? 'School notices (${noticeService!.totalAttentionCount})'
                       : 'School notices',
                 ),
               ),
-              const ButtonSegment<String>(
+              ButtonSegment<String>(
                 value: 'messages',
-                icon: Icon(Icons.forum_outlined, size: 18),
-                label: Text('Messages (Deferred)'),
+                icon: const Icon(Icons.forum_outlined, size: 18),
+                label: Text(
+                  directMessageService == null
+                      ? 'Messages (Deferred)'
+                      : (dmUnread > 0 ? 'Messages ($dmUnread)' : 'Messages'),
+                ),
               ),
             ],
             selected: {_activeTab},
@@ -299,11 +312,15 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
           ),
         ),
         Expanded(
-          child: _activeTab == 'notices'
+          child: _activeTab == 'notices' && noticeService != null
               ? SchoolNoticesWorkspace(
                   initialNoticeId: widget.initialNoticeId,
                 )
-              : _buildSplitViewWorkspace(context, communicationService),
+              : (directMessageService != null
+                  ? DirectMessagesWorkspace(
+                      initialThreadId: widget.initialThreadId,
+                    )
+                  : _buildSplitViewWorkspace(context, communicationService)),
         ),
       ],
     );

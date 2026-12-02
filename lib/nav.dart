@@ -349,6 +349,7 @@ class AppRouter {
           CommunicationHubScreen(
             initialTab: state.uri.queryParameters['tab'],
             initialNoticeId: state.uri.queryParameters['noticeId'],
+            initialThreadId: state.uri.queryParameters['threadId'],
           ),
         ),
       ),
