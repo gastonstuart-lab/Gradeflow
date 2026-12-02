@@ -17,6 +17,7 @@ import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
+import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/os/os_controller.dart';
@@ -60,6 +61,14 @@ class AppProviders extends StatelessWidget {
           create: (_) => DirectMessageService(),
           update: (_, auth, service) {
             service ??= DirectMessageService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, StaffSpaceService>(
+          create: (_) => StaffSpaceService(),
+          update: (_, auth, service) {
+            service ??= StaffSpaceService();
             service.syncAuth(auth);
             return service;
           },

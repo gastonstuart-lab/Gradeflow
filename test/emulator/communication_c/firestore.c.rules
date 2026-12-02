@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function accessPath(uid) {
+      return /databases/$(database)/documents/communicationAccess/$(uid);
+    }
+
+    function hasActiveSchoolAccess(schoolKey) {
+      return isSignedIn() &&
+        exists(accessPath(request.auth.uid)) &&
+        get(accessPath(request.auth.uid)).data.active == true &&
+        get(accessPath(request.auth.uid)).data.schoolKey == schoolKey &&
+        get(accessPath(request.auth.uid)).data.role in ['admin', 'deptLead', 'teacher'];
+    }
+
+    function userAudiences() {
+      return get(accessPath(request.auth.uid)).data.audienceIds;
+    }
+
+    function spacePath(schoolKey, spaceId) {
+      return /databases/$(database)/documents/schools/$(schoolKey)/staffSpaces/$(spaceId);
+    }
+
+    function canAccessSpace(schoolKey, spaceId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        exists(spacePath(schoolKey, spaceId)) &&
+        get(spacePath(schoolKey, spaceId)).data.audienceId in userAudiences();
+    }
+
+    match /communicationAccess/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Scoped Department & Class Staff Spaces
+    match /schools/{schoolKey}/staffSpaces/{spaceId} {
+      allow read: if hasActiveSchoolAccess(schoolKey) &&
+        resource.data.audienceId in userAudiences();
+
+      allow update: if canAccessSpace(schoolKey, spaceId) &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.audienceId == resource.data.audienceId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessagePreview',
+          'lastMessageAt',
+          'lastSenderUid'
+        ]);
+
+      allow create, delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if canAccessSpace(schoolKey, spaceId);
+
+        allow create: if canAccessSpace(schoolKey, spaceId) &&
+          !exists(/databases/$(database)/documents/schools/$(schoolKey)/staffSpaces/$(spaceId)/messages/$(messageId)) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.clientMessageId == messageId &&
+          request.resource.data.body is string &&
+          request.resource.data.body.size() > 0 &&
+          request.resource.data.body.size() <= 4000;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Canonical Shared Staff Documents
+    match /schools/{schoolKey}/sharedDocuments/{docId} {
+      allow read: if hasActiveSchoolAccess(schoolKey) &&
+        resource.data.audienceIds.hasAny(userAudiences());
+      allow write: if false;
+    }
+
+    // Legacy communicationChannels remain strictly denied.
+    match /schools/{schoolKey}/communicationChannels/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

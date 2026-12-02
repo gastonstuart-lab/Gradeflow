@@ -350,6 +350,7 @@ class AppRouter {
             initialTab: state.uri.queryParameters['tab'],
             initialNoticeId: state.uri.queryParameters['noticeId'],
             initialThreadId: state.uri.queryParameters['threadId'],
+            initialClassId: state.uri.queryParameters['classId'],
           ),
         ),
       ),

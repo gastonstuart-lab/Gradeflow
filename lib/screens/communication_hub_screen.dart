@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:gradeflow/components/command_surface.dart';
 import 'package:gradeflow/components/direct_messages_workspace.dart';
 import 'package:gradeflow/components/school_notices_workspace.dart';
+import 'package:gradeflow/components/staff_spaces_documents_workspace.dart';
 import 'package:gradeflow/components/tool_first_app_surface.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/models/communication_models.dart';
@@ -12,6 +13,7 @@ import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
+import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/theme.dart';
 
 class CommunicationHubScreen extends StatefulWidget {
@@ -20,11 +22,13 @@ class CommunicationHubScreen extends StatefulWidget {
     this.initialTab,
     this.initialNoticeId,
     this.initialThreadId,
+    this.initialClassId,
   });
 
   final String? initialTab;
   final String? initialNoticeId;
   final String? initialThreadId;
+  final String? initialClassId;
 
   @override
   State<CommunicationHubScreen> createState() => _CommunicationHubScreenState();
@@ -273,7 +277,10 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
   ) {
     final noticeService = Provider.of<SchoolNoticeService?>(context);
     final directMessageService = Provider.of<DirectMessageService?>(context);
-    if (noticeService == null && directMessageService == null) {
+    final staffSpaceService = Provider.of<StaffSpaceService?>(context);
+    if (noticeService == null &&
+        directMessageService == null &&
+        staffSpaceService == null) {
       return _buildSplitViewWorkspace(context, communicationService);
     }
 
@@ -284,43 +291,62 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-          child: SegmentedButton<String>(
-            segments: [
-              ButtonSegment<String>(
-                value: 'notices',
-                icon: const Icon(Icons.campaign_outlined, size: 18),
-                label: Text(
-                  (noticeService?.totalAttentionCount ?? 0) > 0
-                      ? 'School notices (${noticeService!.totalAttentionCount})'
-                      : 'School notices',
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<String>(
+              segments: [
+                ButtonSegment<String>(
+                  value: 'notices',
+                  icon: const Icon(Icons.campaign_outlined, size: 18),
+                  label: Text(
+                    (noticeService?.totalAttentionCount ?? 0) > 0
+                        ? 'Notices (${noticeService!.totalAttentionCount})'
+                        : 'Notices',
+                  ),
                 ),
-              ),
-              ButtonSegment<String>(
-                value: 'messages',
-                icon: const Icon(Icons.forum_outlined, size: 18),
-                label: Text(
-                  directMessageService == null
-                      ? 'Messages (Deferred)'
-                      : (dmUnread > 0 ? 'Messages ($dmUnread)' : 'Messages'),
+                ButtonSegment<String>(
+                  value: 'messages',
+                  icon: const Icon(Icons.forum_outlined, size: 18),
+                  label: Text(
+                    dmUnread > 0 ? 'Messages ($dmUnread)' : 'Messages',
+                  ),
                 ),
-              ),
-            ],
-            selected: {_activeTab},
-            onSelectionChanged: (sel) {
-              if (sel.isNotEmpty) setState(() => _activeTab = sel.first);
-            },
+                if (staffSpaceService != null) ...const [
+                  ButtonSegment<String>(
+                    value: 'spaces',
+                    icon: Icon(Icons.groups_outlined, size: 18),
+                    label: Text('Spaces'),
+                  ),
+                  ButtonSegment<String>(
+                    value: 'documents',
+                    icon: Icon(Icons.description_outlined, size: 18),
+                    label: Text('Documents'),
+                  ),
+                ],
+              ],
+              selected: {_activeTab},
+              onSelectionChanged: (sel) {
+                if (sel.isNotEmpty) setState(() => _activeTab = sel.first);
+              },
+            ),
           ),
         ),
         Expanded(
-          child: _activeTab == 'notices' && noticeService != null
-              ? SchoolNoticesWorkspace(
-                  initialNoticeId: widget.initialNoticeId,
-                )
-              : (directMessageService != null
-                  ? DirectMessagesWorkspace(
-                      initialThreadId: widget.initialThreadId,
-                    )
-                  : _buildSplitViewWorkspace(context, communicationService)),
+          child: switch (_activeTab) {
+            'notices' when noticeService != null => SchoolNoticesWorkspace(
+                initialNoticeId: widget.initialNoticeId,
+              ),
+            'messages' when directMessageService != null =>
+              DirectMessagesWorkspace(
+                initialThreadId: widget.initialThreadId,
+              ),
+            'spaces' when staffSpaceService != null => StaffSpacesWorkspace(
+                initialClassId: widget.initialClassId,
+              ),
+            'documents' when staffSpaceService != null =>
+              const StaffDocumentsWorkspace(),
+            _ => _buildSplitViewWorkspace(context, communicationService),
+          },
         ),
       ],
     );
