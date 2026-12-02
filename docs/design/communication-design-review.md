@@ -1,38 +1,33 @@
-# GradeFlow Communication — Design Review, Integration Plan & Pilot Blueprint (#198)
+# GradeFlow Communication — Everyday Staff Communication Review & Pilot Blueprint (#198)
 
-- **Status:** Preview and integration design only (no merge, no app integration, no Firebase/Auth/Storage/Hosting changes, no real school data).
+- **Status:** Preview and integration design only (no merge, no app integration, no live Firebase/Auth/Storage/Hosting changes, no real school data).
 - **Implementation baseline preserved untouched:** `commercial-basic/teacher-journey-parity` at `e952e723e8c092d046bc9e6fd4070b6ace739a17`.
-- **Preview lineage:** Extended from `preview/communication-workflow-refinements-20261202` (`54e44d4af13b05a84de20d167db6e598e7fab447`) on branch `preview/communication-review-antigravity-20261202`.
+- **Preview branch:** `preview/communication-review-antigravity-20261202` (extended from `60f7ff5` per Stuart's 2 December product direction).
 - **Clickable preview file:** `review-hub/communication-preview.html` (zero external dependencies, fictional data only, zero Firebase calls).
 
 ---
 
-## 1. Independent Product Review (Teacher Between Lessons)
+## 1. 2 December Product Direction — Everyday Staff Communication
 
-### Keep
-- **Three stable jobs (`School notices`, `Messages`, `Shared documents`)**: Keeps critical school decisions out of chat threads so bell/room changes never get buried between periods.
-- **Separate Read vs. Confirm I've read this**: Opening a notice marks it read once loaded; **Needs confirmation** remains visible until the teacher explicitly confirms once (idempotent, no toggle). Aggregate counts stay publisher-only.
-- **Audience beside title and send/publish action**: Eliminates staff hesitation about accidentally messaging the wrong group or exposing notes to students/parents.
-- **Strict scope discipline**: Deferring parent/student messaging, Drive sync, chat reactions/typing indicators, and silent timetable auto-edits protects trust and school data boundaries.
+Following Stuart's 2 December feedback, **everyday staff communication** replaces the timetable correction as the lead preview and pilot acceptance journey. The timetable v1 → v2 correction remains preserved as **secondary edge-case coverage**.
 
-### Change First (Top Priority)
-1. **Unify School Notices into a calm `Needs your attention` triage list → detail view with explicit versioned corrections (v1 → v2)**:
-   - Replacing stacked full-body notice cards with a collapsible list + detail pane (and on-demand PDF inspector) lets a teacher scan unread/unconfirmed notices in seconds on a Surface or phone.
-   - Adding a **substantive correction workflow** (v2 supersedes v1, displays a plain-language *What changed* banner, preserves the v1 confirmation timestamp in audit history, and explicitly requests fresh confirmation for v2) solves the real-world timetable-change hazard where a teacher confirmed an earlier bell/room time.
-2. **Simplify the Class Workspace shortcut**:
-   - Replacing the previous tall bordered banner above `"What do you need for this class?"` with a **single compact secondary row** (`Staff notes & shared documents`, one click into the 7B space defaulting to the 7B thread with a built-in `7B Documents` sub-tab and `← Return to Grade 7 Science · 7B`) keeps all 8 approved teaching tool cards prominent and uncluttered. The preview includes a side-by-side toggle so Stuart can compare both placements.
-3. **Tab-owned left list**:
-   - The left column shows items for the active tab (notices, threads, or documents) with clearly scoped search (`authorized notice titles`, `scoped thread names`, `authorized document titles`) instead of always showing chat channels on every tab.
+### How the Four Core Journeys Fit Together
 
-### Defer for Pilot v1
-- **1:1 Colleague DMs** (keep preview-only / Phase C2 until verified staff discovery & membership rules exist; class-linked + department spaces deliver the core coordination value without directory risk).
-- **Multi-format inline previews (DOCX/XLSX)** — start with staff-shared **PDFs** only plus download fallback.
-- **Message-body full-text search, global people discovery, cross-school workspaces, reminders/digests, and Drive sync**.
+All four journeys share one calm InstructOS shell across four coordinated surfaces:
 
-### Overlooked Workflows & Risks Highlighted
-- **Classroom projection ("shoulder-surfing") leak**: `lib/os/os_notification_shade.dart:243` currently prints raw `alert.text` in the notification shade and routes teachers to `/admin` (`line 247`). Notices and messages must keep bodies, audience details, and private filenames out of generic notifications and projected Teach Mode surfaces.
-- **Routine typo edit vs. substantive correction**: Editing a typo must not reset 28 staff acknowledgements (confirmation fatigue); changing a bell time or lab room must issue v2 and explicitly request fresh confirmation while keeping the v1 audit record and updating the canonical PDF.
-- **Between-lessons flaky Wi-Fi & duplicate taps**: Client idempotency keys + explicit `Sending → Couldn't send (Retry) → Sent` states ensure replies and confirmations never duplicate or falsely claim delivery before durable server confirmation.
+| Journey | Entry Surface | Destination / View | Key Privacy & Workflow Rules |
+| --- | --- | --- | --- |
+| **1. Teacher ↔ Teacher (1:1)** | Teacher Inbox (`Messages` → `+ New 1:1` or existing thread) | Scoped 1:1 colleague conversation | Recipient picker is **strictly scoped to provisioned Demo Academy staff accounts** (role + department visible; never students, parents, or external emails). Ordinary messages require no acknowledgement. |
+| **2. Department Space** | Teacher Inbox (`Messages` → `Science Department`) & `Shared documents` | Department discussion + `Department resources` sub-tab + side PDF Inspector | Dept Lead shares assessment instructions (`Science_Term2_Assessment_Instructions.pdf`); exact same canonical PDF is indexed in `Shared documents` and opens with identical audience enforcement. |
+| **3. Admin → All Staff & Confidential 1:1** | `Admin` workspace (`All-Staff / Dept Notice` & `Confidential 1:1 to Teacher`) | Distinct Teacher Inbox experience (`School notices` vs. `🔒 Confidential Admin 1:1` in `Messages`) | Audience shown clearly before sending. Ordinary notices and confidential messages do **not** require acknowledgement by default — only when an authorized sender explicitly opts in. Confidential 1:1s are invisible to all other staff (including other teachers and office roles). |
+| **4. Class Attendance → Office View** | `Class 7B` → `Students & Attendance` → `Send follow-up to Office` | Restricted `🔒 Attendance follow-ups` tab in Teacher Inbox ↔ dedicated `Office View` queue (`Ms. Rachel Ho`) | Reuses recorded class attendance directly (zero retyping) and locks the row to prevent duplicate sends. Office replies or marks **Handled**, syncing status back to Teacher Inbox and Class 7B Attendance. Student details are **never** posted to general/department threads, projected Teach Mode views, or generic notification previews. |
+
+### Revisiting the Earlier Deferral of 1:1 Colleague Messaging
+
+Earlier design notes deferred 1:1 colleague DMs to a later phase (C2) due to staff-directory discovery risk. Per the 2 December product direction—which makes everyday teacher ↔ teacher communication a core requirement—**1:1 colleague messaging is brought into early pilot scope (Slice B2)** with strict containment:
+- **No open/global user search** and no unverified email lookup.
+- Selection is strictly bounded to the school's server-provisioned `schools/{schoolId}/members` roster (`active == true`).
+- Deterministic 2-member thread IDs prevent duplicate conversations and enforce identical `request.auth.uid in resource.data.memberUids` rules on read/write.
 
 ---
 
@@ -40,81 +35,64 @@
 
 | Existing Surface / Code | Current Behavior (`e952e72`) | Target Integrated Behavior | Reuse / Migration Action |
 | --- | --- | --- | --- |
-| `OSAppRegistry` (`lib/os/os_app_model.dart:164-173`) | `OSAppId.messages` routes to `/communication`, `hideInTeachMode: true`, but description says `"Staff and student communication"`. | Staff-only copy: `"School notices, staff threads & shared PDFs"`. Keep `hideInTeachMode: true`. | **Fix copy before integration** (explicit migration item). |
-| `OSNotificationShade` (`lib/os/os_notification_shade.dart:222-251`) | Shows `totalUnreadCount` AND repeats `adminAlertMessages.take(2)` with raw `alert.text`, tapping routes teachers to `AppRoutes.admin` (`/admin`). | Count each unread item once; distinguish `Needs confirmation` vs `Unread`; redact bodies/filenames when generic/projected; deep-link to `/communication?tab=notices&noticeId=...`. | **Refactor notification tile & routing** in Slice B. |
-| `GlobalSystemShell` (`lib/components/global_system_shell.dart:70,210`) & `OSWidgetHost` (`lib/os/os_widget_host.dart:420-424`) | Launches `/communication` and displays `CommunicationService.totalUnreadCount`. | Bind badge to unified deduplicated attention count (`needsConfirm + unreadNotices + unreadThreads`); honor last global tab or explicit deep link. | **Reuse shell hooks**, swap count getter. |
-| `CommunicationHubScreen` (`lib/screens/communication_hub_screen.dart`) | 4 flat channels (`admin-alerts`, `all-staff`, `teaching-team`, `shared-files`), client-side "Create staff group" dialog, no 3-tab model, no PDF inspector, no acknowledgement button. | Replace inner workspace with 3-tab (`School notices`, `Messages`, `Shared documents`) responsive list → detail → inspector layout inside existing `WorkspaceShell`/InstructOS shell; support `?tab=...&noticeId=...&threadId=...&docId=...&classSpaceId=...`. | **Reuse shell framing & loading/error/empty patterns**; retire client-side group creation & `shared-files` text placeholder. |
-| `AdminWorkspaceScreen` (`lib/screens/admin_workspace_screen.dart:91-186`) | `_showAdminAlertComposer` posts raw text + severity into `admin-alerts` without audience selector, acknowledgement toggle, whole-school confirmation, correction versioning, or tally. | Upgrade to authorized-publisher composer (audience, PDF attachment, ack toggle, urgency reason, whole-school/urgent confirm gate, publisher-only tally, v2 correction, withdraw). | **Extend existing admin composer** in Slice B behind publisher grant check. |
-| `CommunicationService` & `FirestoreCommunicationRepository` + **PR #148** (`security/communication-access-20261116`) | Live `e952e72` uses client-seeded channels & unverified school keys (currently blocked by `firestore.rules` containment). PR #148 adds `CommunicationAccess`, strict `communicationAccess/{uid}` grants, atomic summary writes, account-switch state clearing, and emulator attack tests. | **Reuse PR #148's `CommunicationAccess`, auth-scoped session reset, atomic write pattern, and emulator rules harness** as the security core; extend models for canonical `Notice` (with `version`, `requiresAck`, `status`, `changeSummary`) and `SharedDocument`. | **Direct security foundation** — do not reinvent PR #148's grant check or session safety. |
-| `/os/inbox` (`SchoolDataInboxScreen` / `"Knowledge Hub"`) & `OSAppId.files` (`lib/os/os_app_model.dart:184-211`) | `/os/inbox` is private teacher ingestion (timetables, rosters, exams, Drive). `OSAppId.files` has `route: null`. `shared-files` channel is a text placeholder. | **Preserve `/os/inbox` strictly as private teacher imports.** Keep `shared-files` placeholder retired behind legacy containment; wire shared PDFs into Communication's `Shared documents` tab & class space sub-tab. | **Explicit boundary & migration item** (zero mixing with `/users/{uid}`). |
-| `ClassSurface` (`lib/os/surfaces/class_surface.dart`) | Renders 8 approved tool cards; no class staff link. | Add one compact secondary **Staff notes & shared documents** row outside the 8 tool cards, shown only when the signed-in teacher holds a server-provisioned mapping to that class's staff space. | **Additive, non-disruptive** in Slice C after owner approves placement. |
-| Legacy `/dashboard` & `CommunicationWorkspaceService` | Redirects to `/os/planner` (`lib/nav.dart:114-118`); right-rail preview unmounted. | Keep retired; do not resurrect legacy dashboard rail. | **No action / archive**. |
+| `OSAppRegistry` (`lib/os/os_app_model.dart:164-173`) | `OSAppId.messages` routes to `/communication`, `hideInTeachMode: true`, description says `"Staff and student communication"`. | Staff-only copy: `"School notices, staff messages & shared PDFs"`. Keep `hideInTeachMode: true`. | **Fix copy before integration**. |
+| `OSNotificationShade` (`lib/os/os_notification_shade.dart:222-251`) | Prints raw `alert.text`, double-counts notices, routes teachers to `/admin`. | Count each item once; redact bodies, filenames, and **all student attendance details**; deep-link to exact authorized tab/item. | **Refactor notification tile & routing** in Slice B1. |
+| `CommunicationHubScreen` (`lib/screens/communication_hub_screen.dart`) | 4 flat channels (`admin-alerts`, `all-staff`, `teaching-team`, `shared-files`); client-side group creation. | Responsive Teacher Inbox (`School notices`, `Messages`, `Shared documents`, plus restricted `🔒 Attendance follow-ups` tab) inside InstructOS shell. | **Reuse shell framing**; retire client-side group creation & `shared-files` placeholder. |
+| `AdminWorkspaceScreen` (`lib/screens/admin_workspace_screen.dart`) | Raw text alert into `admin-alerts`. | Dual-mode Admin composer: All-Staff/Dept Notice (ack off by default, whole-school/urgent confirm gate, publisher-only tally, secondary correction/withdraw) + Confidential 1:1 to individual teacher. | **Extend admin composer** behind publisher grant check in Slice B1. |
+| `ClassSurface` (`lib/os/surfaces/class_surface.dart`) | 8 approved tool cards. | Preserve all 8 approved tool cards; add compact `Staff notes & shared documents` row for provisioned classes and connect the Class Attendance screen to the restricted Office follow-up trigger (Slice D). | **Additive, non-disruptive**. |
+| `CommunicationService` + **PR #148** (`security/communication-access-20261116`) | Live `e952e72` blocked by `firestore.rules` containment; PR #148 provides `CommunicationAccess`, account-switch clearing, and emulator attack tests. | Reuse PR #148's `communicationAccess/{uid}` security foundation and extend with `notices`, `threads` (1:1, confidential admin, dept, class), `documents`, and a strictly separate `attendanceFollowUps` collection. | **Direct security core**. |
 
 ---
 
-## 3. Proposed Identity, Authorization & Data Architecture
+## 3. Identity, Authorization & Restricted Attendance Boundary
 
-### Trusted School Identity & Membership
-- **Single source of truth**: `schools/{schoolId}/members/{uid}` (or PR #148's `communicationAccess/{uid}`), written **only** by trusted administrator/server processes — never writable by client apps and never inferred from email domains or `/users/{uid}` profile strings.
-- **Explicit roles & capabilities**:
-  - `active: bool`, `schoolId: string`, `role: 'admin' | 'dept_lead' | 'teacher'`, `canPublishAudiences: string[]`, `audienceIds: string[]`, `classSpaceLinks: { [localClassId]: sharedSpaceId }` (provisioned separately — owning a private class ID under `/users/{uid}/classes/{id}` **never** grants shared staff membership).
-- **Enforcement on every operation**:
-  - List, read, write, scoped title search, notification deep-link resolution, and Firebase Storage PDF preview/download all check `request.auth.uid` against the same server-enforced membership record.
-  - Account switch, sign-out, or revoked grant immediately clears all in-memory communication state and drops listeners (reusing PR #148's generation token guard against late async responses).
-  - Private academic trees (`/users/{uid}/classes`, gradebooks, rosters, seating, `/os/inbox`) remain completely isolated from Communication pipelines.
-
-### Canonical Data Model, Versioning & Idempotency
-- **Canonical IDs**:
-  - Notice: `schools/{schoolId}/notices/{noticeId}` (fields: `canonicalId`, `version`, `status: 'active' | 'withdrawn'`, `audienceId`, `title`, `body`, `urgent`, `urgencyReason`, `requiresAck`, `documentId?`, `publishedByUid`, `publishedByName`, `publishedAt`, `updatedAt`, `changeSummary?`, `idempotencyKey`). Subcollection `versions/{version}` preserves immutable history of who published what and when.
-  - Per-user read & acknowledgement: `schools/{schoolId}/notices/{noticeId}/receipts/{uid}` (fields: `readAt`, `readVersion`, `ackedVersion`, `ackedAt`, `priorAcks[]`). Authoritative writes use server timestamps (`FieldValue.serverTimestamp()`) and enforce `uid == request.auth.uid`.
-  - Routine metadata/typo edit updates copy without incrementing `version` (existing `ackedVersion` remains valid). Substantive correction increments `version` (e.g., `v1 → v2`), appends immutable version history, and (when `requestFreshAck == true`) causes clients to show **Needs confirmation** again until `ackedVersion == notice.version`.
-  - Provisioned Thread: `schools/{schoolId}/threads/{threadId}` + `messages/{clientIdempotencyMessageId}` (deterministic doc ID prevents duplicate messages on retry).
-  - Canonical Shared PDF: `schools/{schoolId}/documents/{documentId}` (fields: `canonicalId`, `version`, `title`, `audienceId`, `storagePath`, `mimeType: 'application/pdf'`, `sizeBytes`, `status: 'uploading' | 'ready' | 'replaced' | 'withdrawn'`). Notice/message references are only published once `status == 'ready'`. Storage security rules mirror Firestore audience membership checks.
-
-### Queries, Pagination, Listeners & Offline Policy
-- **Minimum indexed queries**:
-  - Notices list: `where('audienceId', 'in', grantedAudiences).orderBy('updatedAt', 'desc').limit(25)` (cursor pagination via `startAfterDocument`).
-  - Threads list: fetch by explicit granted `threadId` set (no broad collection scan); messages: `orderBy('createdAt', 'desc').limit(30)` with explicit "Load older messages".
-  - Documents list: `where('audienceId', 'in', grantedAudiences).where('status', '==', 'ready').orderBy('updatedAt', 'desc').limit(25)`.
-- **Listener lifecycle**: Attach scoped listeners only while authenticated with an active grant; unsubscribe on sign-out/account switch; compute attention badge from a single deduplicated selector so opening the workspace never loads full history or counts the same event twice.
-- **Offline writes (Pilot v1)**: Prefer local unsent drafts + explicit **Couldn't send → Retry** (idempotent key). Never mark a reply `Sent` or a notice `Confirmed` before durable server acknowledgement.
-
-### Privacy-Safe Pilot Metrics & Operator Workflow
-- **Allowed telemetry (zero contents, zero titles, zero filenames)**:
-  - `comm_notice_open_latency_ms`, `comm_notice_confirm_success_rate`, `comm_reply_send_failure_rate`, `comm_reply_retry_success_rate`, `comm_pdf_upload_failure_rate`, `comm_pdf_preview_fallback_rate`, `comm_access_denied_count`.
-- **Operator workflow & pre-pilot school policy decisions**:
-  - Onboarding/offboarding checklist: provision `communicationAccess/{uid}` on hire, map class staff spaces at term start, flip `active: false` on departure (immediately revokes future Firestore + Storage reads including saved deep links; note that already-downloaded local files cannot be remotely wiped).
-  - Required owner/school decisions before live data: (1) who holds notice-publisher authority, (2) whether acknowledgement reporting is used operationally (not punitively), (3) retention duration for withdrawn notices and legacy `communicationChannels` history (preserved behind containment until integrity review).
+- **Trusted membership (`schools/{schoolId}/members/{uid}` / `communicationAccess/{uid}`):** Server-provisioned only (`role: 'admin' | 'dept_lead' | 'teacher' | 'attendance_office'`). Owning a private class ID under `/users/{uid}/classes/{id}` never grants shared staff access.
+- **Account-switch safety:** Switching accounts or signing out immediately clears in-memory state, unsent drafts, and listeners.
+- **Restricted Attendance Follow-Up Isolation:**
+  - Stored in its own collection `schools/{schoolId}/attendanceFollowUps/{followUpId}` with deterministic link key `(classId, studentId, attendanceDate)` to prevent duplicates.
+  - Readable/writable **only** by `teacherUid == request.auth.uid` or members holding `roles.contains('attendance_office')`.
+  - Excluded from general staff threads, department spaces, Teach Mode projection surfaces, and generic OS notification previews (notifications show only `"Attendance follow-up update (7B)"`).
+- **Offline writes & telemetry:** Prefer local drafts + explicit `Couldn't send → Retry` with client idempotency keys. Telemetry records only aggregate counts/latencies — zero message text, zero filenames, zero student identifiers.
 
 ---
 
-## 4. Sequenced Build Order & Minimum Proof
+## 4. Revised Sequenced Shipping Order & Minimum Proof
 
-| Checkpoint | Scope | Minimum Verification & Denial Proof |
+| Slice | Scope | Minimum Verification & Denial Proof |
 | --- | --- | --- |
-| **A. Review prototype (This deliverable)** | Fictional-data Teacher + Admin journeys, v2 correction after confirmation, non-7B teacher (`Mr. Leo Wu`), revoked PDF, failed send + retry, empty inbox, light/dark, EN/繁中, desktop/Surface/phone viewports. | Headless Chromium automated verification + screenshots across `1440×900`, `1280×800`, and `390×844` tied to exact commit. |
-| **B. Authenticated School Notices (Recommended First Build Slice)** | Native Flutter `/communication` Notices tab + upgraded Admin publisher composer + fixed `OSNotificationShade` routing + fixed `OSAppRegistry` copy, backed by PR #148's `communicationAccess/{uid}` model on local emulator / isolated staging. | Two fictional users (publisher + teacher) + cross-school/unprovisioned denial tests; v1 confirm persists across reload & two sessions; v2 substantive correction re-requests confirm while routine edit preserves it; duplicate-click publish creates 1 notice; existing Home/Planner/Classroom/Gradebook regression tests pass. |
-| **C. Provisioned Class Staff Threads** | Class-scoped staff threads (`7B`) + approved Class Workspace shortcut + bounded history + idempotent reply/retry + scoped read markers. (1:1 DMs only if discovery is approved.) | Two authorized 7B teachers see persisted reply; retry creates 1 message; removed/non-7B teacher denied server read including via saved deep link; account switch clears state. |
-| **D. Shared PDF Lifecycle** | Canonical `documents/{docId}` + Storage audience rules + PDF type/size intake validation + inline preview with download fallback + revoke/replace behavior. | Same canonical PDF opens from Notice, Thread, and Shared Docs; failed upload leaves zero broken shares; download & preview enforce identical audience; revoked PDF returns `Access unavailable`. |
-| **E. Private School Pilot** | Full end-to-end rehearsal across independent sessions + documented rollback to `firestore.rules` containment + separate owner production approval. | Cross-school denial, account-switch clearing, zero regressions on approved teaching routes, signed-off school policy decisions. |
+| **A. Everyday Review Prototype (This deliverable)** | Complete 4-journey fictional preview (Teacher 1:1 + provisioned picker, Science Dept resource + PDF, Admin All-Staff + Confidential 1:1, Class 7B Attendance → Office View) + secondary timetable v2 correction, unauthorized deep-link denial, Wi-Fi retry, Teach Mode, Light/Dark, EN/繁中. | Headless Chromium automated verification + screenshots across Desktop (`1440×900`), Tablet/Surface (`1280×800`), and Phone (`390×844`) tied to exact commit. |
+| **B1. Admin Notices & Confidential 1:1** | Native `/communication` Notices + Admin composer (All-Staff/Dept + Confidential 1:1; ack opt-in only) + fixed `OSNotificationShade` redaction & routing, backed by PR #148 grants. | Two fictional accounts + unauthorized colleague (`Mr. Leo Wu`) denied confidential 1:1; ordinary notice shows no ack requirement; explicit ack & v2 correction persist across reload. |
+| **B2. Provisioned 1:1 Colleague Messaging (Moved up)** | Teacher ↔ Teacher routine 1:1 conversations using strictly provisioned school directory, deterministic 2-member thread IDs, draft persistence, and idempotent retry. | Two provisioned teachers exchange replies; unprovisioned/cross-school accounts denied; zero student/parent accounts selectable. |
+| **C. Department & Class Spaces + Shared PDFs** | Department spaces (e.g., Science Dept assessment instructions), compact Class 7B shortcut, canonical `documents/{docId}` PDF inspector & Storage audience rules. | Same canonical PDF opens from Dept thread, Notice, and Shared Docs; revoked PDF returns `Document unavailable`; non-7B teacher denied 7B space & PDFs. |
+| **D. Restricted Attendance Follow-Up & Office View** | Class Attendance → minimal follow-up (reuses recorded attendance, duplicate lock) → dedicated Office View queue with reply & `Mark as handled` status sync. | Submitting teacher + Attendance Office see record; non-office teachers (`Mr. Leo Wu`, `Ms. Mei Lin`) denied; Teach Mode & notifications redact student details; duplicate send blocked. |
+| **E. Private School Pilot** | Full independent-session rehearsal, account-switch clearing, zero regressions on approved Home/Planner/Classroom/Gradebook, documented containment rollback, separate production approval. | Full emulator + E2E rehearsal + signed-off school policy decisions. |
 
 ---
 
-## 5. Browser Verification & Pass/Fail Evidence (Checkpoint A)
+## 5. Browser Verification & Pass/Fail Evidence (Checkpoint A2)
 
-_Verified against `review-hub/communication-preview.html` in headless Chrome (DevTools Protocol) across `1440×900`, `1280×800`, and `390×844`, Light & Dark themes, EN & 繁體中文 — **11/11 checks passed, 0 console/runtime errors**._
+_Verified against `review-hub/communication-preview.html` in headless Chrome (DevTools Protocol) across Desktop `1440×900`, Tablet/Surface `1280×800`, and Phone `390×844` (Light & Dark themes, English & 繁體中文) — **19/19 checks passed, 0 console/runtime errors**._
 
 | Check | Scope / Viewport | Result |
 | --- | --- | --- |
-| Initial load lands on `School notices` (`Needs your attention`), deduplicated notification badge, zero horizontal overflow | Desktop `1440×900` | **PASS** |
-| Notification shade & Classroom Projection (`Teach Mode`) guard redacts notice titles/bodies/filenames | Desktop `1440×900` | **PASS** |
-| Opening notice from notification marks `Read` while keeping `Needs confirmation` active; hides aggregate tally from teacher | Desktop `1440×900` | **PASS** |
-| Duplicate-click `Confirm I've read this` confirms v1 once (idempotent, button disabled with timestamp) | Desktop `1440×900` | **PASS** |
-| Admin Publisher: publisher-only tally (`19 / 28 confirmed`), draft → audience preview → explicit whole-school/urgent confirmation modal → idempotent single publish | Desktop `1440×900` | **PASS** |
-| Corrected timetable notice (v2) after v1 confirmation → teacher sees `What changed` callout, `You confirmed v1` audit note, updated v2 PDF in side inspector, and fresh `Confirm I've read v2` | Desktop `1440×900` | **PASS** |
-| Class 7B shortcut (8 approved tool cards intact, compact vs tall banner comparison) → 7B staff thread → draft retained across tabs → simulated Wi-Fi drop (`Couldn't send` → `Retry` → `Sent`) → canonical PDF reopened from thread & 7B Documents → Return to 7B | Surface `1280×800` | **PASS** |
-| Second teacher (`Mr. Leo Wu`, no 7B membership) sees All-Staff notice, gets `Access unavailable` on saved 7B deep link with zero leaked titles/members/filenames | Desktop `1440×900` | **PASS** |
-| Unavailable/revoked PDF (`Document unavailable`) + simulated PDF render fallback + empty inbox state | Desktop `1440×900` | **PASS** |
-| Dark mode legibility + Traditional Chinese (`繁體中文`) label wrapping + deep-link reload preservation (`#persona=...&surface=...&tab=...&notice=...`) | Desktop `1440×900` | **PASS** |
-| Narrow mobile single-pane navigation (`List → Detail → Document → Back`) with auto-collapsed simulator guide and zero horizontal overflow | Mobile `390×844` | **PASS** |
-| Zero console / runtime page errors across entire interactive test run | All viewports | **PASS (0 errors)** |
+| Initial load lands on Teacher Inbox with zero horizontal overflow | Desktop `1440×900` | **PASS** |
+| **Journey 1 (Teacher ↔ Teacher 1:1):** Send routine 7B follow-up to Ms. Mei Lin, receive reply, and verify `+ New 1:1` picker is scoped strictly to provisioned staff accounts | Desktop `1440×900` | **PASS** |
+| **Journey 2 (Department Space):** Science Department assessment instructions discussion + canonical `Science_Term2_Assessment_Instructions.pdf` open in side PDF inspector | Desktop `1440×900` | **PASS** |
+| **Journey 3 (Admin → All Staff & Confidential 1:1):** Admin sends confidential 1:1 to Claire (no forced ack, distinct inbox styling) + ordinary All-Staff notice shows no acknowledgement required | Desktop `1440×900` | **PASS** |
+| **Journey 4 (Class Attendance → Office View):** Class 7B Attendance screen at tablet width, zero horizontal overflow | Tablet `1280×800` | **PASS** |
+| **Journey 4 (Reuse & Duplicate Lock):** Follow-up modal reuses recorded attendance (`Chloe Tsai (Fictional) · Absent`) with strict Office-only boundary; duplicate send prevented once sent | Tablet `1280×800` | **PASS** |
+| **Journey 4 (Office View):** Ms. Rachel Ho receives follow-up in restricted queue, replies to Ms. Claire Lin, and marks **Handled** (synced back to Teacher Inbox & Class 7B Attendance) | Desktop `1440×900` | **PASS** |
+| **Privacy & Projection Guard:** OS Notification Shade & Classroom Projection (`Teach Mode`) redact student names, attendance details, notice bodies, and filenames | Desktop `1440×900` | **PASS** |
+| **Secondary Edge Checks:** Non-member (`Mr. Leo Wu`) denied confidential/7B deep links & Office View; Wi-Fi drop retains draft & retries idempotently; Timetable v2 correction preserved | Desktop `1440×900` | **PASS** |
+| **Dark Mode & 繁體中文:** Legibility, contrast, and label wrapping verified | Desktop `1440×900` | **PASS** |
+| **Mobile Navigation:** Single-pane `List → Detail` navigation with zero horizontal overflow | Phone `390×844` | **PASS** |
+| **Runtime Stability:** Zero console errors and zero uncaught page exceptions | All viewports | **PASS (0 errors)** |
+
+### Screenshots (`docs/design/mockups/communication-preview-20261202-v3/`)
+- `01-desktop-teacher-inbox-1on1.png` — Desktop Teacher Inbox & Journey 1 (1:1 Colleague follow-up)
+- `02-desktop-department-resource-pdf.png` — Desktop Journey 2 (Science Dept resource + canonical PDF inspector)
+- `03-desktop-admin-confidential-teacher-inbox.png` — Desktop Journey 3 (Admin Confidential 1:1 in Teacher Inbox)
+- `04-tablet-class-7b-attendance.png` — Tablet `1280×800` Journey 4 (Class 7B Attendance with duplicate lock & follow-up trigger)
+- `05-desktop-office-view-handled.png` — Desktop Journey 4 (Attendance Office View queue, reply & Marked Handled)
+- `06-desktop-dark-zh-tw.png` — Desktop Dark Mode + Traditional Chinese (繁體中文)
+- `07-phone-390-list.png` & `08-phone-390-detail.png` — Phone `390×844` single-pane list & detail views
