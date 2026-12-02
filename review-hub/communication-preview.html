@@ -1,0 +1,1991 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GradeFlow / InstructOS — Communication Design Preview</title>
+  <style>
+    :root {
+      /* Exact InstructOSDesign Light Mode tokens */
+      --ink: #173b63;
+      --teal: #187f79;
+      --teal-soft: #e5f3ef;
+      --teal-on-soft: #124e4b;
+      --canvas: #f0f5fa;
+      --backdrop: linear-gradient(135deg, #e7eff7 0%, #f6f9fc 52%, #eaf5f2 100%);
+      --surface: #ffffff;
+      --surface-muted: #f4f7fb;
+      --line: #dce6ed;
+      --text: #173b63;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --header-grad: linear-gradient(135deg, #173b63 0%, #187f79 100%);
+      --success: #10b981;
+      --success-bg: #e7f8f1;
+      --success-text: #065f46;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --danger: #dc2626;
+      --danger-bg: #fee2e2;
+      --danger-text: #991b1b;
+      --indigo: #4355b9;
+      --indigo-bg: #eef1ff;
+      --indigo-text: #2e3b88;
+      --shadow-sm: 0 2px 10px rgba(23, 59, 99, 0.06);
+      --shadow-md: 0 12px 32px rgba(23, 59, 99, 0.10);
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+    }
+
+    [data-theme="dark"] {
+      /* Exact InstructOSDesign Dark Mode tokens */
+      --ink: #e2e8f0;
+      --teal: #82d5cc;
+      --teal-soft: #164b48;
+      --teal-on-soft: #c4efe8;
+      --canvas: #07131f;
+      --backdrop: linear-gradient(135deg, #07131f 0%, #0b1c28 52%, #102c32 100%);
+      --surface: #102332;
+      --surface-muted: #172d3c;
+      --line: #294252;
+      --text: #e2e8f0;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --header-grad: linear-gradient(135deg, #12314f 0%, #165e5a 100%);
+      --success: #34d399;
+      --success-bg: rgba(52, 211, 153, 0.16);
+      --success-text: #6ee7b7;
+      --warn: #fbbf24;
+      --warn-bg: rgba(251, 191, 36, 0.16);
+      --warn-text: #fde68a;
+      --danger: #f87171;
+      --danger-bg: rgba(248, 113, 113, 0.16);
+      --danger-text: #fecaca;
+      --indigo: #93a8ff;
+      --indigo-bg: rgba(147, 168, 255, 0.16);
+      --indigo-text: #c7d2fe;
+      --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.28);
+      --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.42);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      background: var(--backdrop);
+      background-attachment: fixed;
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    /* Top Design Review Strip */
+    .review-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      box-shadow: var(--shadow-sm);
+    }
+    .review-bar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    .brand-cluster {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--header-grad);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-weight: 750;
+      font-size: 14px;
+      line-height: 1.15;
+    }
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .surface-switch {
+      display: inline-flex;
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .surface-switch button {
+      border: 0;
+      background: transparent;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .surface-switch button.active {
+      background: var(--header-grad);
+      color: #fff;
+    }
+
+    .review-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .preview-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 650;
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid rgba(217, 119, 6, 0.25);
+    }
+    .icon-btn {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .icon-btn:hover { background: var(--surface-muted); }
+
+    /* Walkthrough Checklist Bar */
+    .walkthrough-bar {
+      max-width: 1320px;
+      margin: 14px auto 0;
+      padding: 0 20px;
+    }
+    .walkthrough-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: var(--shadow-sm);
+    }
+    .walkthrough-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .task-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex: 1;
+    }
+    .task-pill {
+      border: 1px solid var(--line);
+      background: var(--surface-muted);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .task-pill:hover { border-color: var(--teal); }
+    .task-pill.done {
+      background: var(--success-bg);
+      color: var(--success-text);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    /* Main Container */
+    .page-wrap {
+      max-width: 1320px;
+      margin: 16px auto 96px;
+      padding: 0 20px;
+    }
+
+    /* Communication Hub Layout */
+    .hub-header {
+      background: var(--header-grad);
+      color: #fff;
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: var(--shadow-md);
+    }
+    .hub-header h1 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
+    .hub-header p {
+      margin: 4px 0 0;
+      font-size: 13.5px;
+      color: rgba(255, 255, 255, 0.84);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .return-chip {
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .return-chip:hover { background: rgba(255, 255, 255, 0.25); }
+    .privacy-summary-chip {
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(7, 19, 31, 0.22);
+      color: #e6fffa;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .hub-grid {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Left Rail */
+    .rail {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .search-box {
+      position: relative;
+    }
+    .search-box input {
+      width: 100%;
+      padding: 10px 12px 10px 34px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--surface-muted);
+      font-size: 13px;
+      outline: none;
+    }
+    .search-box input:focus { border-color: var(--teal); }
+    .search-icon {
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .rail-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .rail-tab {
+      border: 1px solid var(--line);
+      background: var(--surface-muted);
+      border-radius: 12px;
+      padding: 9px 6px;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      position: relative;
+    }
+    .rail-tab.active {
+      background: var(--teal-soft);
+      color: var(--teal-on-soft);
+      border-color: var(--teal);
+    }
+    .badge-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 19px;
+      height: 19px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 750;
+      background: var(--teal);
+      color: #fff;
+    }
+    [data-theme="dark"] .badge-count { color: #073b38; }
+
+    .rail-section-title {
+      font-size: 11px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin: 4px 2px 6px;
+    }
+    .channel-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .channel-item {
+      width: 100%;
+      text-align: left;
+      border: 1px solid transparent;
+      background: transparent;
+      border-radius: 14px;
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .channel-item:hover { background: var(--surface-muted); }
+    .channel-item.active {
+      background: var(--teal-soft);
+      border-color: rgba(24, 127, 121, 0.35);
+    }
+    .channel-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .channel-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .channel-preview {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Visibility Pill (Core Transparency Component) */
+    .vis-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.12s, filter 0.12s;
+    }
+    .vis-pill:hover { filter: brightness(0.95); transform: translateY(-0.5px); }
+    .vis-all-staff {
+      background: var(--surface-muted);
+      color: var(--text);
+      border-color: var(--line);
+    }
+    .vis-team {
+      background: var(--teal-soft);
+      color: var(--teal-on-soft);
+      border-color: rgba(24, 127, 121, 0.3);
+    }
+    .vis-class-staff {
+      background: var(--success-bg);
+      color: var(--success-text);
+      border-color: rgba(16, 185, 129, 0.32);
+    }
+    .vis-direct {
+      background: var(--indigo-bg);
+      color: var(--indigo-text);
+      border-color: rgba(67, 85, 185, 0.28);
+    }
+
+    /* Main Content Pane */
+    .main-pane {
+      padding: 20px;
+      min-height: 600px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .pane-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .pane-head h2 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    .pane-head .sub {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .filter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: var(--surface-muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--teal);
+      color: #fff;
+      border-color: var(--teal);
+    }
+    [data-theme="dark"] .chip.active { color: #073b38; }
+
+    /* Notice Cards */
+    .notice-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .notice-card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .notice-card.urgent {
+      border-left: 4px solid var(--danger);
+    }
+    .notice-card.attention {
+      border-left: 4px solid var(--warn);
+    }
+    .notice-card.info {
+      border-left: 4px solid var(--teal);
+    }
+    .notice-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .sev-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .sev-urgent { background: var(--danger-bg); color: var(--danger-text); }
+    .sev-attention { background: var(--warn-bg); color: var(--warn-text); }
+    .sev-info { background: var(--teal-soft); color: var(--teal-on-soft); }
+    .notice-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 750;
+    }
+    .notice-body {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+    .notice-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--line);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Buttons */
+    .btn {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { background: var(--surface-muted); }
+    .btn-primary {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: #fff;
+    }
+    [data-theme="dark"] .btn-primary { color: #073b38; }
+    .btn-primary:hover { filter: brightness(0.95); }
+    .btn-confirmed {
+      background: var(--success-bg);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: var(--success-text);
+    }
+
+    /* Conversation Stream */
+    .class-context-strip {
+      background: var(--teal-soft);
+      color: var(--teal-on-soft);
+      border: 1px solid rgba(24, 127, 121, 0.25);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .message-stream {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+    .msg-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      max-width: 82%;
+    }
+    .msg-row.mine {
+      align-self: flex-end;
+      flex-direction: row-reverse;
+    }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: var(--header-grad);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 750;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .msg-row.mine .avatar {
+      background: var(--teal);
+    }
+    .msg-bubble {
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 11px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .msg-row.mine .msg-bubble {
+      background: var(--teal-soft);
+      border-color: rgba(24, 127, 121, 0.32);
+    }
+    .msg-author {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+    .msg-author strong { font-weight: 750; }
+    .msg-author span { color: var(--text-muted); font-size: 11.5px; }
+    .msg-text {
+      font-size: 13.5px;
+      line-height: 1.5;
+      margin: 0;
+    }
+    .inline-doc-chip {
+      margin-top: 4px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 8px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .inline-doc-chip:hover { border-color: var(--teal); }
+
+    .composer-box {
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .audience-guard {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .quick-replies {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .quick-reply-chip {
+      border: 1px dashed var(--line);
+      background: transparent;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .quick-reply-chip:hover {
+      border-color: var(--teal);
+      color: var(--teal);
+    }
+    .composer-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .composer-row textarea {
+      flex: 1;
+      resize: vertical;
+      min-height: 44px;
+      max-height: 120px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--surface-muted);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .composer-row textarea:focus { border-color: var(--teal); }
+
+    /* Shared Documents Grid */
+    .docs-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .doc-card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 15px 16px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .doc-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+    }
+    .file-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+    .file-pdf { background: var(--danger-bg); color: var(--danger-text); }
+    .file-docx { background: var(--indigo-bg); color: var(--indigo-text); }
+    .file-xlsx { background: var(--success-bg); color: var(--success-text); }
+    .doc-name {
+      font-size: 14px;
+      font-weight: 750;
+      word-break: break-word;
+    }
+    .doc-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .doc-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .class-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 650;
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      color: var(--text-secondary);
+    }
+    .doc-actions {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px dashed var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Class Workspace View (Approved ClassSurface replica + proposed shortcut) */
+    .class-banner {
+      background: var(--header-grad);
+      color: #fff;
+      border-radius: 24px;
+      padding: 22px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow-md);
+    }
+    .class-banner h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+    .class-banner p { margin: 4px 0 0; color: rgba(255, 255, 255, 0.8); font-size: 14px; }
+
+    .shortcut-proposal {
+      margin-top: 18px;
+      background: var(--surface);
+      border: 1.5px solid var(--teal);
+      border-radius: 18px;
+      padding: 16px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .shortcut-proposal-tag {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--teal);
+      margin-bottom: 4px;
+    }
+    .shortcut-proposal h3 { margin: 0; font-size: 16px; }
+    .shortcut-proposal p { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
+
+    .class-tools-heading {
+      margin: 22px 0 12px;
+      font-size: 18px;
+      font-weight: 750;
+    }
+    .tool-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .tool-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      opacity: 0.92;
+    }
+    .tool-card strong { font-size: 15px; }
+    .tool-card span { font-size: 12.5px; color: var(--text-muted); line-height: 1.4; }
+    .preserved-tag {
+      align-self: flex-start;
+      margin-top: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      background: var(--surface-muted);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    /* Floating OS Dock (Visual Parity) */
+    .os-dock {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: var(--shadow-md);
+      z-index: 30;
+    }
+    .dock-item {
+      border: 0;
+      background: transparent;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .dock-item.active {
+      background: var(--teal-soft);
+      color: var(--teal-on-soft);
+    }
+
+    /* Modals (Document Reopen & Audience Inspector) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 19, 31, 0.56);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      width: min(640px, 100%);
+      max-height: 88vh;
+      overflow-y: auto;
+      box-shadow: var(--shadow-md);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 12px;
+    }
+    .modal-head h3 { margin: 0; font-size: 18px; }
+    .modal-close {
+      border: 1px solid var(--line);
+      background: var(--surface-muted);
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .doc-preview-sheet {
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+    .doc-preview-sheet h4 { margin: 0 0 8px; font-size: 15px; }
+    .doc-preview-sheet ul { margin: 6px 0 0; padding-left: 18px; }
+    .boundary-box {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .boundary-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .boundary-yes { color: var(--success-text); font-weight: 700; }
+    .boundary-no { color: var(--danger-text); font-weight: 700; }
+    .member-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .member-chip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .toast {
+      position: fixed;
+      top: 66px;
+      right: 20px;
+      background: var(--ink);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 120;
+    }
+    [data-theme="dark"] .toast {
+      background: var(--teal);
+      color: #073b38;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 920px) {
+      .hub-grid { grid-template-columns: 1fr; }
+      .docs-grid { grid-template-columns: 1fr; }
+      .tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .tool-grid { grid-template-columns: 1fr; }
+      .msg-row { max-width: 96%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="review-bar">
+    <div class="review-bar-inner">
+      <div class="brand-cluster">
+        <div class="brand-mark">IO</div>
+        <div>
+          <div class="brand-title">GradeFlow / InstructOS</div>
+          <div class="brand-sub">Communication Design Preview · Demo Academy (Fictional)</div>
+        </div>
+      </div>
+
+      <div class="surface-switch" role="tablist" aria-label="Preview surface switcher">
+        <button id="btnViewHub" class="active" type="button" onclick="switchSurface('hub')">Communication Hub</button>
+        <button id="btnViewClass" type="button" onclick="switchSurface('class')">Class Workspace: 7B Science</button>
+      </div>
+
+      <div class="review-controls">
+        <span class="preview-pill">Design preview · No Firebase writes</span>
+        <button id="btnTheme" class="icon-btn" type="button" onclick="toggleTheme()">Dark mode</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="walkthrough-bar" aria-label="Design review walkthrough">
+    <div class="walkthrough-card">
+      <span class="walkthrough-label">Review tasks</span>
+      <div class="task-pills">
+        <button id="task-notice" class="task-pill" type="button" onclick="jumpToTask('notice')">○ 1. Find &amp; confirm school notice</button>
+        <button id="task-reply" class="task-pill" type="button" onclick="jumpToTask('reply')">○ 2. Reply to a colleague</button>
+        <button id="task-doc" class="task-pill" type="button" onclick="jumpToTask('doc')">○ 3. Reopen class-shared doc</button>
+        <button id="task-shortcut" class="task-pill" type="button" onclick="jumpToTask('shortcut')">○ 4. Test Class 7B shortcut</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="page-wrap">
+    <!-- VIEW 1: COMMUNICATION HUB -->
+    <section id="viewHub">
+      <div class="hub-header">
+        <div>
+          <h1>Messages &amp; School Notices</h1>
+          <p>Calm staff-only coordination for Demo Academy · Private gradebooks, rosters, and seating never appear here.</p>
+        </div>
+        <div class="header-actions">
+          <button id="btnReturnClass" class="return-chip" type="button" style="display:none" onclick="switchSurface('class')">
+            ← Return to Grade 7 Science · 7B
+          </button>
+          <button class="privacy-summary-chip" type="button" onclick="openAudienceModal('containment')">
+            🔒 Visibility &amp; Firestore boundary
+          </button>
+        </div>
+      </div>
+
+      <div class="hub-grid">
+        <aside class="panel rail" aria-label="Communication channels and filters">
+          <div class="search-box">
+            <span class="search-icon">🔍</span>
+            <input id="globalSearch" type="search" placeholder="Search notices, colleagues, or docs..." oninput="onSearchInput(this.value)" />
+          </div>
+
+          <div class="rail-tabs" role="tablist">
+            <button id="tab-notices" class="rail-tab active" type="button" onclick="selectTab('notices')">
+              <span>Notices</span>
+              <span id="badge-notices" class="badge-count">1</span>
+            </button>
+            <button id="tab-messages" class="rail-tab" type="button" onclick="selectTab('messages')">
+              <span>Colleagues</span>
+              <span id="badge-messages" class="badge-count">2</span>
+            </button>
+            <button id="tab-docs" class="rail-tab" type="button" onclick="selectTab('docs')">
+              <span>Shared Docs</span>
+              <span class="badge-count" style="opacity:.75">4</span>
+            </button>
+          </div>
+
+          <div>
+            <div class="rail-section-title">Direct &amp; team threads</div>
+            <div id="channelList" class="channel-list"></div>
+          </div>
+
+          <div>
+            <div class="rail-section-title">Class-linked staff spaces</div>
+            <div id="classChannelList" class="channel-list"></div>
+          </div>
+        </aside>
+
+        <section id="mainPane" class="panel main-pane" aria-live="polite"></section>
+      </div>
+    </section>
+
+    <!-- VIEW 2: CLASS WORKSPACE (7B SCIENCE) -->
+    <section id="viewClass" style="display:none">
+      <div class="class-banner">
+        <div>
+          <h1>Grade 7 Science · 7B</h1>
+          <p>Science · 2026–2027 Fall · 26 fictional students · Approved Class Workspace preserved</p>
+        </div>
+        <button class="return-chip" type="button" onclick="switchSurface('hub')">View all staff Messages →</button>
+      </div>
+
+      <div class="shortcut-proposal">
+        <div>
+          <div class="shortcut-proposal-tag">Proposed Class Shortcut · Staff Only</div>
+          <h3>7B Science Staff Notes &amp; Shared Documents</h3>
+          <p id="classShortcutSummary">1 unread note from Ms. Mei Lin (Co-teacher) · 2 class-shared staff documents</p>
+          <div style="margin-top:8px">
+            <button class="vis-pill vis-class-staff" type="button" onclick="openAudienceModal('class-7b-staff')">
+              👁 Visible to: 7B Science staff (3) · No students/parents
+            </button>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap">
+          <button id="btnShortcutThread" class="btn btn-primary" type="button" onclick="openFromClassShortcut('thread')">
+            Open 7B staff thread →
+          </button>
+          <button id="btnShortcutDocs" class="btn" type="button" onclick="openFromClassShortcut('docs')">
+            Reopen 7B shared docs (2) →
+          </button>
+        </div>
+      </div>
+
+      <h2 class="class-tools-heading">What do you need for this class?</h2>
+      <div class="tool-grid">
+        <div class="tool-card"><strong>Classroom</strong><span>Room map, student picking and quick scores</span><span class="preserved-tag">Approved · Unchanged</span></div>
+        <div class="tool-card"><strong>Gradebook</strong><span>Assessments, scores and Excel export</span><span class="preserved-tag">Approved · Unchanged</span></div>
+        <div class="tool-card"><strong>Students</strong><span>Roster and student records</span><span class="preserved-tag">Approved · Unchanged</span></div>
+        <div class="tool-card"><strong>Class plan</strong><span>Schedule and syllabus</span><span class="preserved-tag">Approved · Unchanged</span></div>
+        <div class="tool-card"><strong>Exams</strong><span>Review and enter exam scores</span><span class="preserved-tag">Approved · Unchanged</span></div>
+        <div class="tool-card"><strong>Results</strong><span>Review calculated class outcomes</span><span class="preserved-tag">Approved · Unchanged</span></div>
+        <div class="tool-card"><strong>Reports &amp; export</strong><span>Prepare files and printable reports</span><span class="preserved-tag">Approved · Unchanged</span></div>
+        <div class="tool-card"><strong>Grading settings</strong><span>Review categories and weights</span><span class="preserved-tag">Approved · Unchanged</span></div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="os-dock" aria-label="GradeFlow OS dock preview">
+    <button class="dock-item" type="button" onclick="showToast('Approved Home surface is preserved untouched.')">Home</button>
+    <button class="dock-item" type="button" onclick="showToast('Approved Planner surface is preserved untouched.')">Planner</button>
+    <button id="dockClass" class="dock-item" type="button" onclick="switchSurface('class')">Classes (7B)</button>
+    <button id="dockHub" class="dock-item active" type="button" onclick="switchSurface('hub')">Messages</button>
+  </nav>
+
+  <!-- DOCUMENT REOPEN MODAL -->
+  <div id="docModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="docModalTitle" onclick="if(event.target===this) closeDocModal()">
+    <div class="modal" id="docModalContent"></div>
+  </div>
+
+  <!-- AUDIENCE / VISIBILITY INSPECTOR MODAL -->
+  <div id="audienceModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="audienceModalTitle" onclick="if(event.target===this) closeAudienceModal()">
+    <div class="modal" id="audienceModalContent"></div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script>
+    const AUDIENCES = {
+      'all-staff': {
+        badgeClass: 'vis-all-staff',
+        shortLabel: 'All Demo Academy staff (28)',
+        title: 'All Demo Academy Staff',
+        description: 'School-wide staff broadcast or coordination space. Visible only to verified staff accounts in Demo Academy.',
+        members: ['You (Teacher)', 'Principal Grace Wu (Admin)', 'Ms. Mei Lin (Science)', 'Mr. David Chen (Lab Tech)', '+ 24 verified staff'],
+        canPost: 'Admin & School Leadership (read-only for teachers in Notices)',
+      },
+      'science-team': {
+        badgeClass: 'vis-team',
+        shortLabel: 'Science Department staff (7)',
+        title: 'Science Department Team',
+        description: 'Shared only among Science Department teachers and lab support staff.',
+        members: ['You (Teacher)', 'Ms. Mei Lin (Dept Lead)', 'Mr. David Chen (Lab Tech)', 'Mr. Owen Park', 'Ms. Hannah Brooks', '+ 2 Science staff'],
+        canPost: 'All 7 Science Department staff',
+      },
+      'class-7b-staff': {
+        badgeClass: 'vis-class-staff',
+        shortLabel: '7B Science staff (3)',
+        title: 'Grade 7 Science · 7B Teaching Staff',
+        description: 'Scoped to staff assigned to Grade 7 Science · 7B. Keeps cover notes and lesson handouts tied to the class without exposing private gradebooks.',
+        members: ['You (Lead Teacher · 7B)', 'Ms. Mei Lin (Co-teacher · 7B)', 'Mr. David Chen (Lab Support · 7B)'],
+        canPost: 'Assigned 7B Science teaching staff (3)',
+      },
+      'direct-lin': {
+        badgeClass: 'vis-direct',
+        shortLabel: 'Direct · Ms. Mei Lin & You (2)',
+        title: 'Direct Message: Ms. Mei Lin & You',
+        description: 'Private 1:1 staff conversation between you and Ms. Mei Lin.',
+        members: ['You (Teacher)', 'Ms. Mei Lin (Science Co-teacher)'],
+        canPost: 'Ms. Mei Lin and You only',
+      },
+      'direct-chen': {
+        badgeClass: 'vis-direct',
+        shortLabel: 'Direct · Mr. David Chen & You (2)',
+        title: 'Direct Message: Mr. David Chen & You',
+        description: 'Private 1:1 staff conversation between you and Mr. David Chen.',
+        members: ['You (Teacher)', 'Mr. David Chen (Lab Technician)'],
+        canPost: 'Mr. David Chen and You only',
+      },
+      'containment': {
+        badgeClass: 'vis-all-staff',
+        shortLabel: 'Staff-only containment',
+        title: 'GradeFlow Communication Privacy & Rollout Boundary',
+        description: 'This design preview runs completely locally on fictional data. In the live codebase (commit e952e72), firestore.rules keeps /schools/{schoolKey}/communicationChannels denied until school-membership verification and reviewed security rules are approved by the owner.',
+        members: ['Private teacher workspace (/users/{uid}): Strict single-teacher isolation', 'School communication (/schools/{schoolKey}/...): Currently contained (allow read, write: if false)'],
+        canPost: 'No live Firebase writes in this preview',
+      },
+    };
+
+    const state = {
+      surface: 'hub',
+      cameFromClass: false,
+      activeTab: 'notices',
+      noticeFilter: 'all',
+      docClassFilter: 'all',
+      searchQuery: '',
+      activeChannelId: 'dm-lin',
+      tasksDone: { notice: false, reply: false, doc: false, shortcut: false },
+      notices: [
+        {
+          id: 'n-fire-drill',
+          severity: 'urgent',
+          title: 'Fire drill & Period 4 bell shift — Thursday 10:15',
+          body: 'Please escort Period 3 classes to the North Courtyard at 10:15 sharp. Period 4 will begin at 10:40 instead of 10:30. Take your clipboard roll call; no need to bring laptops outside.',
+          author: 'Principal Grace Wu',
+          role: 'School Admin',
+          time: 'Today · 08:15',
+          audienceId: 'all-staff',
+          requiresAck: true,
+          confirmed: false,
+          confirmedCount: 18,
+          totalCount: 28,
+        },
+        {
+          id: 'n-lab-safety',
+          severity: 'attention',
+          title: 'Term 2 lab safety checklist due Friday 16:00',
+          body: 'Science teachers running Week 6 wet labs should review the updated eyewear & spill checklist before Friday afternoon so lab kits can be packed over the weekend.',
+          author: 'Ms. Mei Lin',
+          role: 'Science Dept Lead',
+          time: 'Yesterday · 15:40',
+          audienceId: 'science-team',
+          requiresAck: false,
+          confirmed: true,
+          confirmedCount: 6,
+          totalCount: 7,
+        },
+        {
+          id: 'n-assembly',
+          severity: 'info',
+          title: 'Friday homeroom assembly moved to Auditorium B',
+          body: 'Audio calibration is underway in the main hall, so Friday morning assembly shifts to Auditorium B. Homeroom seating rows remain unchanged.',
+          author: 'Academic Office',
+          role: 'School Admin',
+          time: 'Mon · 11:20',
+          audienceId: 'all-staff',
+          requiresAck: false,
+          confirmed: true,
+          confirmedCount: 24,
+          totalCount: 28,
+        },
+      ],
+      channels: [
+        {
+          id: 'dm-lin',
+          name: 'Ms. Mei Lin',
+          kind: 'direct',
+          subtitle: 'Science Co-teacher · Direct 1:1',
+          audienceId: 'direct-lin',
+          classId: null,
+          unread: 1,
+          quickReplies: [
+            'Yes — I will print 26 copies before Period 3.',
+            'Thanks Mei, see you in Lab B at 10:05!',
+          ],
+          messages: [
+            {
+              id: 'm1',
+              sender: 'Ms. Mei Lin',
+              initials: 'ML',
+              role: 'Science Co-teacher',
+              mine: false,
+              time: '09:12',
+              text: 'Hi! Are we using the updated v2 safety rubric for 7B Period 3 today? I uploaded it to 7B Shared Docs so we stay on the same version.',
+              docId: 'doc-7b-rubric',
+            },
+          ],
+        },
+        {
+          id: 'dm-chen',
+          name: 'Mr. David Chen',
+          kind: 'direct',
+          subtitle: 'Lab Technician · Direct 1:1',
+          audienceId: 'direct-chen',
+          classId: null,
+          unread: 0,
+          quickReplies: [
+            'Six trays is perfect, thank you David!',
+            'Can we add 2 spare beakers just in case?',
+          ],
+          messages: [
+            {
+              id: 'm2',
+              sender: 'Mr. David Chen',
+              initials: 'DC',
+              role: 'Lab Technician',
+              mine: false,
+              time: 'Yesterday · 16:05',
+              text: 'Six microscope trays for Lab B are checked and labelled for Thursday morning.',
+            },
+          ],
+        },
+        {
+          id: 'team-science',
+          name: 'Science Department',
+          kind: 'team',
+          subtitle: 'Department coordination · 7 staff',
+          audienceId: 'science-team',
+          classId: null,
+          unread: 0,
+          quickReplies: [
+            'Added 8A equipment counts to the sheet.',
+            'Works for me — count me in.',
+          ],
+          messages: [
+            {
+              id: 'm3',
+              sender: 'Ms. Mei Lin',
+              initials: 'ML',
+              role: 'Dept Lead',
+              mine: false,
+              time: 'Yesterday · 14:20',
+              text: 'Reminder: please drop any Term 2 practical equipment requests in the shared 8A list by Thursday noon.',
+              docId: 'doc-8a-equip',
+            },
+          ],
+        },
+        {
+          id: 'class-7b',
+          name: 'Grade 7 Science · 7B',
+          kind: 'class',
+          subtitle: 'Class staff notes & handovers · 3 staff',
+          audienceId: 'class-7b-staff',
+          classId: '7B',
+          unread: 1,
+          quickReplies: [
+            'Got it — I will pair groups 3 and 4 near the front bench.',
+            'Rubric reopened and ready for Period 3.',
+          ],
+          messages: [
+            {
+              id: 'm4',
+              sender: 'Ms. Mei Lin',
+              initials: 'ML',
+              role: 'Co-teacher · 7B',
+              mine: false,
+              time: '08:50',
+              text: 'Quick cover note for 7B Period 3: Lab Station 4 microscope lamp was replaced this morning. Both the v2 rubric and differentiation notes are pinned below.',
+              docId: 'doc-7b-rubric',
+            },
+          ],
+        },
+      ],
+      docs: [
+        {
+          id: 'doc-7b-rubric',
+          name: '7B_Lab3_Safety_and_Rubric_v2.pdf',
+          ext: 'PDF',
+          classId: '7B',
+          classLabel: 'Grade 7 Science · 7B',
+          owner: 'Ms. Mei Lin',
+          updated: 'Today · 08:45',
+          lastOpened: 'Yesterday · 16:10',
+          audienceId: 'class-7b-staff',
+          summary: 'Updated 10-point practical safety checklist and observation rubric for 7B Lab 3 (Cell Slides).',
+          previewPoints: [
+            'Pre-lab check (2 pts): goggles on, clean slide edges, power cord clear of sink.',
+            'Focusing steps (4 pts): low-power objective first, coarse then fine adjustment.',
+            'Diagram & exit note (4 pts): labelled sketch with magnification recorded.',
+            'Note for cover/co-teacher: keep spare prepared onion slides in Drawer B2.',
+          ],
+        },
+        {
+          id: 'doc-7b-diff',
+          name: '7B_Term2_Differentiation_Notes.docx',
+          ext: 'DOCX',
+          classId: '7B',
+          classLabel: 'Grade 7 Science · 7B',
+          owner: 'You (Teacher)',
+          updated: 'Mon · 17:05',
+          lastOpened: '2 days ago',
+          audienceId: 'class-7b-staff',
+          summary: 'Bilingual vocabulary scaffolds and bench pairing guidance for 7B Science staff.',
+          previewPoints: [
+            'Provide bilingual slide-labelling cue card (Traditional Chinese + English terms) at front desk.',
+            'Allow 3-minute partner check before writing the conclusion sentence.',
+            'No student grades or personal IDs stored in this shared teaching guide.',
+          ],
+        },
+        {
+          id: 'doc-8a-equip',
+          name: '8A_Midterm_Practical_Equipment_List.xlsx',
+          ext: 'XLSX',
+          classId: '8A',
+          classLabel: 'Grade 8 Science · 8A',
+          owner: 'Mr. David Chen',
+          updated: 'Yesterday · 13:55',
+          lastOpened: 'Not opened yet',
+          audienceId: 'science-team',
+          summary: 'Bench-by-bench equipment count for Grade 8 practical assessment stations.',
+          previewPoints: [
+            'Stations 1–6: digital scale, 250 mL beaker, thermometer, laminated instruction sheet.',
+            'Lab prep check complete; spare batteries in Prep Room cabinet.',
+          ],
+        },
+        {
+          id: 'doc-sub-template',
+          name: 'Demo_Academy_Substitute_Handover_Template.pdf',
+          ext: 'PDF',
+          classId: 'ALL',
+          classLabel: 'All Staff Resource',
+          owner: 'Academic Office',
+          updated: 'Last week',
+          lastOpened: 'Last week',
+          audienceId: 'all-staff',
+          summary: 'One-page school template for emergency cover instructions and dismissal procedures.',
+          previewPoints: [
+            'Room location, bell times, duty handover contact, and emergency assembly point.',
+            'Keep private student records inside GradeFlow private workspace; share only operational lesson steps.',
+          ],
+        },
+      ],
+    };
+
+    function markTaskDone(key) {
+      if (!state.tasksDone[key]) {
+        state.tasksDone[key] = true;
+        renderTasks();
+      }
+    }
+
+    function renderTasks() {
+      const labels = {
+        notice: '1. Find & confirm school notice',
+        reply: '2. Reply to a colleague',
+        doc: '3. Reopen class-shared doc',
+        shortcut: '4. Test Class 7B shortcut',
+      };
+      for (const [k, label] of Object.entries(labels)) {
+        const el = document.getElementById('task-' + k);
+        if (!el) continue;
+        el.classList.toggle('done', state.tasksDone[k]);
+        el.textContent = (state.tasksDone[k] ? '✓ ' : '○ ') + label;
+      }
+    }
+
+    function jumpToTask(task) {
+      if (task === 'notice') {
+        switchSurface('hub');
+        selectTab('notices');
+        state.noticeFilter = 'ack';
+        renderMainPane();
+      } else if (task === 'reply') {
+        switchSurface('hub');
+        openChannel('dm-lin');
+      } else if (task === 'doc') {
+        switchSurface('hub');
+        selectTab('docs');
+        state.docClassFilter = '7B';
+        renderMainPane();
+      } else if (task === 'shortcut') {
+        switchSurface('class');
+      }
+    }
+
+    function switchSurface(surface) {
+      state.surface = surface;
+      document.getElementById('viewHub').style.display = surface === 'hub' ? '' : 'none';
+      document.getElementById('viewClass').style.display = surface === 'class' ? '' : 'none';
+      document.getElementById('btnViewHub').classList.toggle('active', surface === 'hub');
+      document.getElementById('btnViewClass').classList.toggle('active', surface === 'class');
+      document.getElementById('dockHub').classList.toggle('active', surface === 'hub');
+      document.getElementById('dockClass').classList.toggle('active', surface === 'class');
+      if (surface === 'class') {
+        state.cameFromClass = false;
+        updateClassShortcutSummary();
+      }
+      document.getElementById('btnReturnClass').style.display =
+        (surface === 'hub' && state.cameFromClass) ? 'inline-flex' : 'none';
+    }
+
+    function openFromClassShortcut(target) {
+      state.cameFromClass = true;
+      markTaskDone('shortcut');
+      switchSurface('hub');
+      if (target === 'thread') {
+        openChannel('class-7b');
+        showToast('Opened Grade 7 Science · 7B staff thread from Class Workspace.');
+      } else {
+        state.docClassFilter = '7B';
+        selectTab('docs');
+        showToast('Opened shared documents filtered to Grade 7 Science · 7B.');
+      }
+    }
+
+    function selectTab(tab) {
+      state.activeTab = tab;
+      for (const id of ['notices', 'messages', 'docs']) {
+        document.getElementById('tab-' + id).classList.toggle('active', id === tab);
+      }
+      renderRail();
+      renderMainPane();
+    }
+
+    function openChannel(channelId) {
+      state.activeTab = 'messages';
+      state.activeChannelId = channelId;
+      const ch = state.channels.find(c => c.id === channelId);
+      if (ch && ch.unread > 0) {
+        ch.unread = 0;
+      }
+      for (const id of ['notices', 'messages', 'docs']) {
+        document.getElementById('tab-' + id).classList.toggle('active', id === 'messages');
+      }
+      updateBadges();
+      renderRail();
+      renderMainPane();
+    }
+
+    function onSearchInput(val) {
+      state.searchQuery = val.trim().toLowerCase();
+      renderRail();
+      renderMainPane();
+    }
+
+    function updateBadges() {
+      const pendingNotices = state.notices.filter(n => n.requiresAck && !n.confirmed).length;
+      const unreadMsgs = state.channels.reduce((sum, c) => sum + c.unread, 0);
+      const bn = document.getElementById('badge-notices');
+      const bm = document.getElementById('badge-messages');
+      bn.textContent = String(pendingNotices);
+      bn.style.display = pendingNotices > 0 ? 'inline-flex' : 'none';
+      bm.textContent = String(unreadMsgs);
+      bm.style.display = unreadMsgs > 0 ? 'inline-flex' : 'none';
+      updateClassShortcutSummary();
+    }
+
+    function updateClassShortcutSummary() {
+      const ch7b = state.channels.find(c => c.id === 'class-7b');
+      const docs7b = state.docs.filter(d => d.classId === '7B').length;
+      const unreadText = ch7b && ch7b.unread > 0
+        ? `${ch7b.unread} unread note from Ms. Mei Lin (Co-teacher)`
+        : 'All 7B staff notes read';
+      document.getElementById('classShortcutSummary').textContent =
+        `${unreadText} · ${docs7b} class-shared staff documents`;
+    }
+
+    function visPillHtml(audienceId) {
+      const a = AUDIENCES[audienceId];
+      return `<button class="vis-pill ${a.badgeClass}" type="button" onclick="event.stopPropagation(); openAudienceModal('${audienceId}')">👁 ${escapeHtml(a.shortLabel)}</button>`;
+    }
+
+    function renderRail() {
+      const q = state.searchQuery;
+      const directAndTeam = state.channels.filter(c => c.kind !== 'class');
+      const classChannels = state.channels.filter(c => c.kind === 'class');
+
+      const renderItems = (items) => items
+        .filter(c => !q || c.name.toLowerCase().includes(q) || c.messages.some(m => m.text.toLowerCase().includes(q)))
+        .map(c => {
+          const last = c.messages[c.messages.length - 1];
+          const active = state.activeTab === 'messages' && state.activeChannelId === c.id;
+          const icon = c.kind === 'direct' ? '💬' : (c.kind === 'class' ? '📘' : '👥');
+          return `
+            <button class="channel-item ${active ? 'active' : ''}" type="button" onclick="openChannel('${c.id}')">
+              <div class="channel-row-top">
+                <span class="channel-name">${icon} ${escapeHtml(c.name)}</span>
+                ${c.unread > 0 ? `<span class="badge-count">${c.unread}</span>` : ''}
+              </div>
+              <div class="channel-preview">${escapeHtml(last ? `${last.sender}: ${last.text}` : c.subtitle)}</div>
+            </button>
+          `;
+        }).join('') || `<div style="font-size:12px;color:var(--text-muted);padding:6px 8px">No matching threads</div>`;
+
+      document.getElementById('channelList').innerHTML = renderItems(directAndTeam);
+      document.getElementById('classChannelList').innerHTML = renderItems(classChannels);
+    }
+
+    function renderMainPane() {
+      const pane = document.getElementById('mainPane');
+      if (state.activeTab === 'notices') {
+        renderNoticesPane(pane);
+      } else if (state.activeTab === 'messages') {
+        renderMessagesPane(pane);
+      } else {
+        renderDocsPane(pane);
+      }
+    }
+
+    function renderNoticesPane(pane) {
+      const q = state.searchQuery;
+      const items = state.notices.filter(n => {
+        if (state.noticeFilter === 'ack' && !(n.requiresAck && !n.confirmed)) return false;
+        if (state.noticeFilter === 'urgent' && n.severity !== 'urgent') return false;
+        if (q && !(n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q) || n.author.toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div>
+            <h2>School Notices</h2>
+            <p class="sub">Read-only broadcasts from school leadership and department leads — clearly separated from staff chat.</p>
+          </div>
+          <div class="filter-chips">
+            <button class="chip ${state.noticeFilter === 'all' ? 'active' : ''}" type="button" onclick="setNoticeFilter('all')">All notices (${state.notices.length})</button>
+            <button class="chip ${state.noticeFilter === 'ack' ? 'active' : ''}" type="button" onclick="setNoticeFilter('ack')">Needs confirmation</button>
+            <button class="chip ${state.noticeFilter === 'urgent' ? 'active' : ''}" type="button" onclick="setNoticeFilter('urgent')">Urgent</button>
+          </div>
+        </div>
+        <div class="notice-list">
+          ${items.map(n => {
+            const sevLabel = n.severity === 'urgent' ? 'Urgent notice' : (n.severity === 'attention' ? 'Action needed' : 'School update');
+            return `
+              <article class="notice-card ${n.severity}">
+                <div class="notice-meta">
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <span class="sev-tag sev-${n.severity}">${sevLabel}</span>
+                    ${visPillHtml(n.audienceId)}
+                  </div>
+                  <span style="font-size:12px;color:var(--text-muted)">${escapeHtml(n.time)}</span>
+                </div>
+                <h3 class="notice-title">${escapeHtml(n.title)}</h3>
+                <p class="notice-body">${escapeHtml(n.body)}</p>
+                <div class="notice-footer">
+                  <span>Posted by <strong>${escapeHtml(n.author)}</strong> · ${escapeHtml(n.role)} · Read by ${n.confirmedCount}/${n.totalCount} staff</span>
+                  ${n.requiresAck ? `
+                    <button class="btn ${n.confirmed ? 'btn-confirmed' : 'btn-primary'}" type="button" onclick="toggleNoticeConfirm('${n.id}')">
+                      ${n.confirmed ? '✓ Confirmed by you' : 'Confirm I\'ve read this'}
+                    </button>
+                  ` : `<span style="color:var(--text-muted)">Informational · No reply needed</span>`}
+                </div>
+              </article>
+            `;
+          }).join('') || `<div style="padding:28px;text-align:center;color:var(--text-muted)">No notices match the current filter.</div>`}
+        </div>
+      `;
+    }
+
+    function setNoticeFilter(filter) {
+      state.noticeFilter = filter;
+      renderMainPane();
+    }
+
+    function toggleNoticeConfirm(id) {
+      const n = state.notices.find(x => x.id === id);
+      if (!n) return;
+      n.confirmed = !n.confirmed;
+      n.confirmedCount += n.confirmed ? 1 : -1;
+      if (n.confirmed) {
+        markTaskDone('notice');
+        showToast('School notice confirmed (fictional preview state).');
+      }
+      updateBadges();
+      renderMainPane();
+    }
+
+    function renderMessagesPane(pane) {
+      const ch = state.channels.find(c => c.id === state.activeChannelId) || state.channels[0];
+      const aud = AUDIENCES[ch.audienceId];
+      const linkedDocs = ch.classId ? state.docs.filter(d => d.classId === ch.classId) : [];
+
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div>
+            <h2>${escapeHtml(ch.name)}</h2>
+            <p class="sub">${escapeHtml(ch.subtitle)}</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${visPillHtml(ch.audienceId)}
+          </div>
+        </div>
+
+        ${ch.classId ? `
+          <div class="class-context-strip">
+            <span>📘 Linked to <strong>Grade 7 Science · 7B</strong> · ${linkedDocs.length} shared staff docs</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn" type="button" onclick="state.docClassFilter='7B'; selectTab('docs')">View 7B docs</button>
+              <button class="btn" type="button" onclick="switchSurface('class')">Open 7B workspace</button>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="message-stream" id="msgStream">
+          ${ch.messages.map(m => {
+            const attached = m.docId ? state.docs.find(d => d.id === m.docId) : null;
+            return `
+              <div class="msg-row ${m.mine ? 'mine' : ''}">
+                <div class="avatar">${escapeHtml(m.initials)}</div>
+                <div class="msg-bubble">
+                  <div class="msg-author">
+                    <strong>${escapeHtml(m.sender)}</strong>
+                    <span>${escapeHtml(m.role)} · ${escapeHtml(m.time)}</span>
+                  </div>
+                  <p class="msg-text">${escapeHtml(m.text)}</p>
+                  ${attached ? `
+                    <div class="inline-doc-chip" role="button" tabindex="0" onclick="openDocModal('${attached.id}')">
+                      <div>
+                        <div style="font-size:12.5px;font-weight:700">📄 ${escapeHtml(attached.name)}</div>
+                        <div style="font-size:11px;color:var(--text-muted)">${escapeHtml(attached.classLabel)} · ${escapeHtml(AUDIENCES[attached.audienceId].shortLabel)}</div>
+                      </div>
+                      <span class="btn" style="padding:4px 9px;font-size:11.5px">Reopen</span>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="composer-box">
+          <div class="audience-guard">
+            <span>🔒 Sending to: <strong>${escapeHtml(aud.shortLabel)}</strong> · Staff only — never visible to students or parents</span>
+            <button class="vis-pill ${aud.badgeClass}" type="button" onclick="openAudienceModal('${ch.audienceId}')">Who can see this?</button>
+          </div>
+          <div class="quick-replies">
+            ${ch.quickReplies.map(qr => `
+              <button class="quick-reply-chip" type="button" onclick="useQuickReply('${escapeAttr(qr)}')">${escapeHtml(qr)}</button>
+            `).join('')}
+          </div>
+          <div class="composer-row">
+            <textarea id="replyInput" placeholder="Write a staff reply to ${escapeAttr(ch.name)}..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendReply();}"></textarea>
+            <button id="btnSendReply" class="btn btn-primary" type="button" onclick="sendReply()">Send reply</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function useQuickReply(text) {
+      const input = document.getElementById('replyInput');
+      if (!input) return;
+      input.value = text;
+      input.focus();
+    }
+
+    function sendReply() {
+      const input = document.getElementById('replyInput');
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) return;
+      const ch = state.channels.find(c => c.id === state.activeChannelId);
+      if (!ch) return;
+      ch.messages.push({
+        id: 'm-' + Date.now(),
+        sender: 'You',
+        initials: 'YO',
+        role: 'Teacher',
+        mine: true,
+        time: 'Just now',
+        text,
+      });
+      markTaskDone('reply');
+      renderRail();
+      renderMainPane();
+      showToast(`Reply sent to ${ch.name} (${AUDIENCES[ch.audienceId].shortLabel}).`);
+    }
+
+    function renderDocsPane(pane) {
+      const q = state.searchQuery;
+      const items = state.docs.filter(d => {
+        if (state.docClassFilter !== 'all' && d.classId !== state.docClassFilter) return false;
+        if (q && !(d.name.toLowerCase().includes(q) || d.summary.toLowerCase().includes(q) || d.classLabel.toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div>
+            <h2>Shared Staff &amp; Class Documents</h2>
+            <p class="sub">Reopen shared rubrics, lab checklists, and cover guides with clear visibility boundaries. Separate from private Data Inbox imports.</p>
+          </div>
+          <div class="filter-chips">
+            <button class="chip ${state.docClassFilter === 'all' ? 'active' : ''}" type="button" onclick="setDocFilter('all')">All classes (${state.docs.length})</button>
+            <button class="chip ${state.docClassFilter === '7B' ? 'active' : ''}" type="button" onclick="setDocFilter('7B')">Grade 7 Science · 7B</button>
+            <button class="chip ${state.docClassFilter === '8A' ? 'active' : ''}" type="button" onclick="setDocFilter('8A')">Grade 8 Science · 8A</button>
+            <button class="chip ${state.docClassFilter === 'ALL' ? 'active' : ''}" type="button" onclick="setDocFilter('ALL')">All staff</button>
+          </div>
+        </div>
+        <div class="docs-grid">
+          ${items.map(d => {
+            const extClass = d.ext === 'PDF' ? 'file-pdf' : (d.ext === 'DOCX' ? 'file-docx' : 'file-xlsx');
+            return `
+              <article class="doc-card">
+                <div class="doc-top">
+                  <div class="file-badge ${extClass}">${escapeHtml(d.ext)}</div>
+                  <div>
+                    <div class="doc-name">${escapeHtml(d.name)}</div>
+                    <div class="doc-sub">Shared by ${escapeHtml(d.owner)} · Updated ${escapeHtml(d.updated)}</div>
+                  </div>
+                </div>
+                <p class="notice-body">${escapeHtml(d.summary)}</p>
+                <div class="doc-tags">
+                  <span class="class-tag">📘 ${escapeHtml(d.classLabel)}</span>
+                  ${visPillHtml(d.audienceId)}
+                </div>
+                <div class="doc-actions">
+                  <span style="font-size:11.5px;color:var(--text-muted)">Last opened: ${escapeHtml(d.lastOpened)}</span>
+                  <button class="btn btn-primary" type="button" onclick="openDocModal('${d.id}')">Reopen document</button>
+                </div>
+              </article>
+            `;
+          }).join('') || `<div style="padding:28px;text-align:center;color:var(--text-muted)">No shared documents match this filter.</div>`}
+        </div>
+      `;
+    }
+
+    function setDocFilter(filter) {
+      state.docClassFilter = filter;
+      renderMainPane();
+    }
+
+    function openDocModal(docId) {
+      const d = state.docs.find(x => x.id === docId);
+      if (!d) return;
+      d.lastOpened = 'Just now';
+      markTaskDone('doc');
+      const aud = AUDIENCES[d.audienceId];
+      document.getElementById('docModalContent').innerHTML = `
+        <div class="modal-head">
+          <div>
+            <div style="font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:var(--teal)">Reopened Class-Shared Document (Fictional Preview)</div>
+            <h3 id="docModalTitle" style="margin-top:4px">${escapeHtml(d.name)}</h3>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:3px">${escapeHtml(d.classLabel)} · Shared by ${escapeHtml(d.owner)} · Updated ${escapeHtml(d.updated)}</div>
+          </div>
+          <button class="modal-close" type="button" aria-label="Close document preview" onclick="closeDocModal()">✕</button>
+        </div>
+        <div class="doc-preview-sheet">
+          <h4>${escapeHtml(d.summary)}</h4>
+          <ul>
+            ${d.previewPoints.map(p => `<li>${escapeHtml(p)}</li>`).join('')}
+          </ul>
+        </div>
+        <div class="boundary-box">
+          <div style="font-weight:750">Who can see this document: ${escapeHtml(aud.title)}</div>
+          <div class="member-chips">
+            ${aud.members.map(m => `<span class="member-chip">${escapeHtml(m)}</span>`).join('')}
+          </div>
+          <div class="boundary-row"><span>Students &amp; parents</span><span class="boundary-no">Never visible</span></div>
+          <div class="boundary-row"><span>Public / external link</span><span class="boundary-no">Disabled</span></div>
+          <div class="boundary-row"><span>Private gradebook &amp; seating data</span><span class="boundary-yes">Kept completely separate</span></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <button class="btn" type="button" onclick="closeDocModal(); showToast('In integrated mode, PDFs can open in Teaching Studio without copying student data.')">Open in Teaching Studio (preview)</button>
+          <div style="display:flex;gap:8px">
+            ${d.classId === '7B' ? `<button class="btn" type="button" onclick="closeDocModal(); switchSurface('class')">Back to 7B Science</button>` : ''}
+            <button class="btn btn-primary" type="button" onclick="closeDocModal()">Done</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('docModalBackdrop').classList.add('open');
+      if (state.activeTab === 'docs') renderMainPane();
+    }
+
+    function closeDocModal() {
+      document.getElementById('docModalBackdrop').classList.remove('open');
+    }
+
+    function openAudienceModal(audienceId) {
+      const a = AUDIENCES[audienceId];
+      if (!a) return;
+      document.getElementById('audienceModalContent').innerHTML = `
+        <div class="modal-head">
+          <div>
+            <div style="font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:var(--teal)">Visibility &amp; Audience Boundary</div>
+            <h3 id="audienceModalTitle" style="margin-top:4px">${escapeHtml(a.title)}</h3>
+          </div>
+          <button class="modal-close" type="button" aria-label="Close audience inspector" onclick="closeAudienceModal()">✕</button>
+        </div>
+        <p class="notice-body">${escapeHtml(a.description)}</p>
+        <div class="boundary-box">
+          <div style="font-weight:750">Included accounts</div>
+          <div class="member-chips">
+            ${a.members.map(m => `<span class="member-chip">${escapeHtml(m)}</span>`).join('')}
+          </div>
+          <div class="boundary-row"><span>Who can post</span><span class="boundary-yes">${escapeHtml(a.canPost)}</span></div>
+          <div class="boundary-row"><span>Students &amp; parents</span><span class="boundary-no">Never visible</span></div>
+          <div class="boundary-row"><span>Private teacher gradebooks / rosters</span><span class="boundary-yes">Isolated under /users/{uid}</span></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end">
+          <button class="btn btn-primary" type="button" onclick="closeAudienceModal()">Close</button>
+        </div>
+      `;
+      document.getElementById('audienceModalBackdrop').classList.add('open');
+    }
+
+    function closeAudienceModal() {
+      document.getElementById('audienceModalBackdrop').classList.remove('open');
+    }
+
+    function toggleTheme() {
+      const html = document.documentElement;
+      const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+      document.getElementById('btnTheme').textContent = next === 'dark' ? 'Light mode' : 'Dark mode';
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/'/g, "\\'");
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeDocModal();
+        closeAudienceModal();
+      }
+    });
+
+    updateBadges();
+    renderTasks();
+    renderRail();
+    renderMainPane();
+  </script>
+</body>
+</html>
