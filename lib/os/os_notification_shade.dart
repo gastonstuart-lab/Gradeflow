@@ -14,6 +14,7 @@ import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/nav.dart';
 
@@ -28,6 +29,7 @@ class OSNotificationShade extends StatelessWidget {
     final shellCtrl = context.watch<GlobalSystemShellController>();
     final communication = context.watch<CommunicationService>();
     final notices = Provider.of<SchoolNoticeService?>(context);
+    final directMessages = Provider.of<DirectMessageService?>(context);
     final osCtrl = Provider.of<GradeFlowOSController?>(context);
     final teachMode = osCtrl?.activeSurface == OSSurface.teach;
 
@@ -62,6 +64,7 @@ class OSNotificationShade extends StatelessWidget {
           _ShadeNotificationList(
             communication: communication,
             notices: notices,
+            directMessages: directMessages,
             teachMode: teachMode,
             shellCtrl: shellCtrl,
             dark: dark,
@@ -209,6 +212,7 @@ class _ShadeNotificationList extends StatelessWidget {
   const _ShadeNotificationList({
     required this.communication,
     required this.notices,
+    required this.directMessages,
     required this.teachMode,
     required this.shellCtrl,
     required this.dark,
@@ -218,6 +222,7 @@ class _ShadeNotificationList extends StatelessWidget {
 
   final CommunicationService communication;
   final SchoolNoticeService? notices;
+  final DirectMessageService? directMessages;
   final bool teachMode;
   final GlobalSystemShellController shellCtrl;
   final bool dark;
@@ -266,6 +271,34 @@ class _ShadeNotificationList extends StatelessWidget {
               onDismiss();
               context.go(
                 '${AppRoutes.communication}?tab=notices&noticeId=${Uri.encodeQueryComponent(notice.noticeId)}',
+              );
+            },
+          ),
+        );
+      }
+    }
+
+    // Slice B2 Provisioned 1:1 Staff Messages (redacted in Teach Mode; never prints raw body)
+    if (directMessages != null && directMessages!.hasAccess) {
+      final myUid = directMessages!.grant!.uid;
+      final unreadThreads = directMessages!.threads
+          .where((t) => directMessages!.isThreadUnread(t.threadId))
+          .take(2);
+      for (final thread in unreadThreads) {
+        items.add(
+          _ShadeNotificationTile(
+            icon: Icons.mark_chat_unread_outlined,
+            iconColor: OSColors.blue,
+            title: teachMode
+                ? 'New staff message'
+                : 'Message from ${thread.otherParticipantName(myUid)}',
+            subtitle: teachMode
+                ? 'Details hidden in Teach Mode'
+                : 'Private 1:1 · Staff only',
+            onTap: () {
+              onDismiss();
+              context.go(
+                '${AppRoutes.communication}?tab=messages&threadId=${Uri.encodeQueryComponent(thread.threadId)}',
               );
             },
           ),
