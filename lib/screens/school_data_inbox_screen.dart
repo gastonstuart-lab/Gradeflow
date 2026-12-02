@@ -96,8 +96,10 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
     if (!filename.endsWith('.ics')) {
       int? periodCount;
       try {
-        periodCount = HomeWeeklyTimetableService.inspectBytes(
-          filename: file.name, bytes: file.bytes).classes.length;
+        periodCount = HomeWeeklyTimetableService.inspectDraftBytes(
+          filename: file.name,
+          bytes: file.bytes,
+        ).draft.entries.length;
       } on FormatException catch (e) {
         if (detection.type == ImportFileType.timetable) {
           await _showImportProblem(title: 'Timetable needs correction', message: e.message.toString());

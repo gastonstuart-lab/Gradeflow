@@ -196,21 +196,34 @@ class HomeWeeklyTimetableService {
 
   static List<String> timetableSheetNames(String filename, Uint8List bytes) {
     if (!filename.toLowerCase().endsWith('.xlsx') ||
-        bytes.isEmpty || bytes.length > 2 * 1024 * 1024) return const [];
+        bytes.isEmpty ||
+        bytes.length > 2 * 1024 * 1024) {
+      return const [];
+    }
     try {
-      return Excel.decodeBytes(bytes).tables.entries.where((entry) =>
-          entry.value.rows.any((row) =>
-              row.where((cell) => TimetableImportPlan.weekday(
-                  cell?.value?.toString() ?? '') != null).length == 5))
-          .map((entry) => entry.key).toList();
+      return Excel.decodeBytes(bytes).tables.entries.where((entry) {
+        return entry.value.rows.any((row) {
+          final cells =
+              row.map((cell) => cell?.value?.toString().trim() ?? '').toList();
+          if (cells
+                  .where((c) => TimetableImportPlan.weekday(c) != null)
+                  .length ==
+              5) {
+            return true;
+          }
+          final lowered = cells.map((c) => c.toLowerCase()).toSet();
+          return lowered.contains('day') &&
+              lowered.contains('start') &&
+              lowered.contains('end') &&
+              lowered.contains('class');
+        });
+      }).map((entry) => entry.key).toList();
     } on Exception {
       return const [];
     }
   }
 
-  /// Validate a weekly schedule without storing anything. Use this result
-  /// to show a confirmation preview before choosing to save the import.
-  static ({List<List<String>> grid, List<TimeSlotClass> classes}) inspectBytes({
+  static List<List<String>> _extractGrid({
     required String filename,
     required Uint8List bytes,
     String? sheetName,
@@ -221,9 +234,8 @@ class HomeWeeklyTimetableService {
     }
     final extension = filename.split('.').last.toLowerCase();
     final fileService = FileImportService();
-    List<List<String>> grid;
     if (extension == 'docx') {
-      grid = fileService.cleanTimetableGrid(
+      return fileService.cleanTimetableGrid(
         fileService.extractDocxBestTableGrid(bytes),
       );
     } else if (extension == 'csv') {
@@ -238,18 +250,20 @@ class HomeWeeklyTimetableService {
         eol: '\n',
         shouldParseNumbers: false,
       ).convert(text);
-      grid = fileService.cleanTimetableGrid(
+      return fileService.cleanTimetableGrid(
         rows
             .map((row) => row.map((c) => c?.toString().trim() ?? '').toList())
             .toList(),
       );
     } else if (extension == 'xlsx') {
       if (sheetName == null) {
-        grid = fileService.cleanTimetableGrid(fileService.rowsFromAnyBytes(bytes));
+        return fileService.cleanTimetableGrid(fileService.rowsFromAnyBytes(bytes));
       } else {
         final sheet = Excel.decodeBytes(bytes).tables[sheetName];
-        if (sheet == null) throw FormatException('Missing worksheet "$sheetName".');
-        grid = fileService.cleanTimetableGrid([
+        if (sheet == null) {
+          throw FormatException('Missing worksheet "$sheetName".');
+        }
+        return fileService.cleanTimetableGrid([
           for (final row in sheet.rows)
             [for (final cell in row) cell?.value?.toString() ?? ''],
         ]);
@@ -257,6 +271,41 @@ class HomeWeeklyTimetableService {
     } else {
       throw const FormatException('Use an Excel, CSV or Word timetable.');
     }
+  }
+
+  /// Parses a weekly timetable into a non-persisted review draft without
+  /// storing anything. Recoverable time errors are collected on [draft.issues]
+  /// so the review UI can highlight and edit them before confirmation.
+  static ({List<List<String>> grid, TimetableImportDraft draft})
+      inspectDraftBytes({
+    required String filename,
+    required Uint8List bytes,
+    String? sheetName,
+  }) {
+    final grid = _extractGrid(
+      filename: filename,
+      bytes: bytes,
+      sheetName: sheetName,
+    );
+    final draft = TimetableImportPlan.draftFromGrid(
+      grid,
+      scheduleName: sheetName,
+    );
+    return (grid: grid, draft: draft);
+  }
+
+  /// Validate a weekly schedule without storing anything. Use this result
+  /// to show a confirmation preview before choosing to save the import.
+  static ({List<List<String>> grid, List<TimeSlotClass> classes}) inspectBytes({
+    required String filename,
+    required Uint8List bytes,
+    String? sheetName,
+  }) {
+    final grid = _extractGrid(
+      filename: filename,
+      bytes: bytes,
+      sheetName: sheetName,
+    );
     final classes = parseGridToTimeSlots(grid);
     if (classes.isEmpty) {
       throw const FormatException(
@@ -293,12 +342,32 @@ class HomeWeeklyTimetableService {
     String? sheetName,
     Map<String, String> classMatches = const {},
     List<school.Class> availableClasses = const [],
+    List<TimeSlotClass>? validatedLessons,
   }) =>
       _queue(() async {
-        if (userId.trim().isEmpty || userId == 'local')
+        if (userId.trim().isEmpty || userId == 'local') {
           throw StateError('Sign in before saving a timetable.');
-        final parsed = inspectBytes(filename: filename, bytes: bytes, sheetName: sheetName);
-        final lessons = TimetableImportPlan(parsed.classes)
+        }
+        final List<List<String>> grid;
+        final List<TimeSlotClass> rawLessons;
+        if (validatedLessons != null) {
+          grid = _extractGrid(
+            filename: filename,
+            bytes: bytes,
+            sheetName: sheetName,
+          );
+          TimetableImportPlan.validate(validatedLessons);
+          rawLessons = validatedLessons;
+        } else {
+          final parsed = inspectBytes(
+            filename: filename,
+            bytes: bytes,
+            sheetName: sheetName,
+          );
+          grid = parsed.grid;
+          rawLessons = parsed.classes;
+        }
+        final lessons = TimetableImportPlan(rawLessons)
             .confirmMatches(classMatches, availableClasses, userId);
         final previous = await loadVersions(userId);
         final id = const Uuid().v4();
@@ -308,7 +377,7 @@ class HomeWeeklyTimetableService {
           'base64': base64Encode(bytes),
           'mimeType': filename.split('.').last.toLowerCase(),
           'uploadedAt': DateTime.now().toIso8601String(),
-          'grid': parsed.grid,
+          'grid': grid,
           'lessons': lessons.map(lessonToJson).toList(),
         };
         await saveVersions(userId, [...previous, item], id);
