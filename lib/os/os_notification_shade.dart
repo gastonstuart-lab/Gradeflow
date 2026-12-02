@@ -10,9 +10,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/nav.dart';
 
 class OSNotificationShade extends StatelessWidget {
@@ -25,6 +27,9 @@ class OSNotificationShade extends StatelessWidget {
     final dark = context.isDark;
     final shellCtrl = context.watch<GlobalSystemShellController>();
     final communication = context.watch<CommunicationService>();
+    final notices = Provider.of<SchoolNoticeService?>(context);
+    final osCtrl = Provider.of<GradeFlowOSController?>(context);
+    final teachMode = osCtrl?.activeSurface == OSSurface.teach;
 
     final unread = communication.totalUnreadCount;
 
@@ -56,6 +61,8 @@ class OSNotificationShade extends StatelessWidget {
           // Notification list
           _ShadeNotificationList(
             communication: communication,
+            notices: notices,
+            teachMode: teachMode,
             shellCtrl: shellCtrl,
             dark: dark,
             unread: unread,
@@ -201,6 +208,8 @@ class _ShadeDivider extends StatelessWidget {
 class _ShadeNotificationList extends StatelessWidget {
   const _ShadeNotificationList({
     required this.communication,
+    required this.notices,
+    required this.teachMode,
     required this.shellCtrl,
     required this.dark,
     required this.unread,
@@ -208,6 +217,8 @@ class _ShadeNotificationList extends StatelessWidget {
   });
 
   final CommunicationService communication;
+  final SchoolNoticeService? notices;
+  final bool teachMode;
   final GlobalSystemShellController shellCtrl;
   final bool dark;
   final int unread;
@@ -218,33 +229,63 @@ class _ShadeNotificationList extends StatelessWidget {
     final snapshot = shellCtrl.workspaceSnapshot;
     final items = <Widget>[];
 
-    // Messages unread
+    // Slice B1 School Notices (deduplicated; redacted in Teach Mode; deep-links to /communication)
+    if (notices != null && notices!.isProvisioned) {
+      for (final notice in notices!.noticesNeedingConfirmation.take(2)) {
+        items.add(
+          _ShadeNotificationTile(
+            icon: Icons.campaign_outlined,
+            iconColor: OSColors.attention,
+            title: teachMode
+                ? 'School notice requires confirmation'
+                : notice.title,
+            subtitle: teachMode
+                ? 'Details hidden in Teach Mode'
+                : (notice.version > 1
+                    ? 'v${notice.version} correction · Needs confirmation'
+                    : 'Needs confirmation'),
+            onTap: () {
+              onDismiss();
+              context.go(
+                '${AppRoutes.communication}?tab=notices&noticeId=${Uri.encodeQueryComponent(notice.noticeId)}',
+              );
+            },
+          ),
+        );
+      }
+      for (final notice in notices!.unreadOnlyNotices.take(2)) {
+        items.add(
+          _ShadeNotificationTile(
+            icon: Icons.notifications_active_outlined,
+            iconColor: OSColors.blue,
+            title: teachMode ? 'New school notice' : notice.title,
+            subtitle: teachMode
+                ? 'Details hidden in Teach Mode'
+                : 'Unread school notice',
+            onTap: () {
+              onDismiss();
+              context.go(
+                '${AppRoutes.communication}?tab=notices&noticeId=${Uri.encodeQueryComponent(notice.noticeId)}',
+              );
+            },
+          ),
+        );
+      }
+    }
+
+    // Legacy messages unread (redacted — never prints raw body text)
     if (unread > 0) {
       items.add(
         _ShadeNotificationTile(
           icon: Icons.forum_rounded,
           iconColor: OSColors.blue,
           title: '$unread unread message${unread == 1 ? '' : 's'}',
-          subtitle: 'Tap to open your inbox',
+          subtitle: teachMode
+              ? 'Hidden in Teach Mode'
+              : 'Tap to open your inbox',
           onTap: () {
             onDismiss();
-            context.go(AppRoutes.communication);
-          },
-        ),
-      );
-    }
-
-    // Admin alerts
-    for (final alert in communication.adminAlertMessages.take(2)) {
-      items.add(
-        _ShadeNotificationTile(
-          icon: Icons.campaign_outlined,
-          iconColor: OSColors.attention,
-          title: alert.text,
-          subtitle: 'Admin',
-          onTap: () {
-            onDismiss();
-            context.go(AppRoutes.admin);
+            context.go('${AppRoutes.communication}?tab=messages');
           },
         ),
       );

@@ -163,10 +163,10 @@ class OSAppRegistry {
     ),
     OSApp(
       id: OSAppId.messages,
-      name: 'Messages',
+      name: 'Communication',
       icon: Icons.forum_rounded,
       category: OSAppCategory.communication,
-      description: 'Staff and student communication',
+      description: 'School notices & staff communication',
       route: '/communication',
       color: Color(0xFF5C8AFF),
       hideInTeachMode: true,

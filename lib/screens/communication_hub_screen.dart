@@ -2,16 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/command_surface.dart';
+import 'package:gradeflow/components/school_notices_workspace.dart';
 import 'package:gradeflow/components/tool_first_app_surface.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/models/communication_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/theme.dart';
 
 class CommunicationHubScreen extends StatefulWidget {
-  const CommunicationHubScreen({super.key});
+  const CommunicationHubScreen({
+    super.key,
+    this.initialTab,
+    this.initialNoticeId,
+  });
+
+  final String? initialTab;
+  final String? initialNoticeId;
 
   @override
   State<CommunicationHubScreen> createState() => _CommunicationHubScreenState();
@@ -21,13 +30,30 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
   bool _loading = true;
   bool _showConversation = true;
   String? _error;
+  late String _activeTab;
 
   @override
   void initState() {
     super.initState();
+    _activeTab = widget.initialNoticeId != null
+        ? 'notices'
+        : (widget.initialTab == 'messages' ? 'messages' : 'notices');
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _load();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant CommunicationHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialNoticeId != null &&
+        widget.initialNoticeId != oldWidget.initialNoticeId) {
+      setState(() => _activeTab = 'notices');
+    } else if (widget.initialTab != null &&
+        widget.initialTab != oldWidget.initialTab) {
+      setState(() => _activeTab =
+          widget.initialTab == 'messages' ? 'messages' : 'notices');
+    }
   }
 
   Future<void> _load() async {
@@ -231,7 +257,55 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
         activityCount: communicationService.activityCount,
         onRefresh: _load,
       ),
-      workspace: _buildSplitViewWorkspace(context, communicationService),
+      workspace: _buildCommunicationBody(context, communicationService),
+    );
+  }
+
+  Widget _buildCommunicationBody(
+    BuildContext context,
+    CommunicationService communicationService,
+  ) {
+    final noticeService = Provider.of<SchoolNoticeService?>(context);
+    if (noticeService == null) {
+      return _buildSplitViewWorkspace(context, communicationService);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+          child: SegmentedButton<String>(
+            segments: [
+              ButtonSegment<String>(
+                value: 'notices',
+                icon: const Icon(Icons.campaign_outlined, size: 18),
+                label: Text(
+                  noticeService.totalAttentionCount > 0
+                      ? 'School notices (${noticeService.totalAttentionCount})'
+                      : 'School notices',
+                ),
+              ),
+              const ButtonSegment<String>(
+                value: 'messages',
+                icon: Icon(Icons.forum_outlined, size: 18),
+                label: Text('Messages (Deferred)'),
+              ),
+            ],
+            selected: {_activeTab},
+            onSelectionChanged: (sel) {
+              if (sel.isNotEmpty) setState(() => _activeTab = sel.first);
+            },
+          ),
+        ),
+        Expanded(
+          child: _activeTab == 'notices'
+              ? SchoolNoticesWorkspace(
+                  initialNoticeId: widget.initialNoticeId,
+                )
+              : _buildSplitViewWorkspace(context, communicationService),
+        ),
+      ],
     );
   }
 

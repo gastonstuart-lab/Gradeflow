@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Preserve the existing private academic-data ownership boundary.
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Keep legacy shared communicationChannels closed.
+    match /schools/{schoolKey}/communicationChannels/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Server-provisioned staff access grants (read own grant only; never client-writable).
+    match /communicationAccess/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    function accessPath() {
+      return /databases/$(database)/documents/communicationAccess/$(request.auth.uid);
+    }
+
+    function accessDoc() {
+      return get(accessPath());
+    }
+
+    function hasActiveSchoolAccess(schoolKey) {
+      return request.auth != null &&
+        exists(accessPath()) &&
+        accessDoc().data.active == true &&
+        accessDoc().data.schoolKey == schoolKey;
+    }
+
+    function canReadAudience(schoolKey, audienceId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        accessDoc().data.audienceIds is list &&
+        audienceId in accessDoc().data.audienceIds;
+    }
+
+    function canPublishAudience(schoolKey, audienceId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        accessDoc().data.canPublishAudiences is list &&
+        audienceId in accessDoc().data.canPublishAudiences;
+    }
+
+    // Slice B1: School Notices (server-enforced audience & publisher authority).
+    match /schools/{schoolKey}/notices/{noticeId} {
+      allow read: if canReadAudience(schoolKey, resource.data.audienceId);
+
+      allow create: if canPublishAudience(schoolKey, request.resource.data.audienceId) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.publishedByUid == request.auth.uid &&
+        request.resource.data.version == 1 &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.body is string &&
+        request.resource.data.body.size() > 0;
+
+      allow update: if canPublishAudience(schoolKey, resource.data.audienceId) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.audienceId == resource.data.audienceId &&
+        request.resource.data.publishedByUid == resource.data.publishedByUid &&
+        request.resource.data.version >= resource.data.version;
+
+      allow delete: if false;
+
+      // Per-user read & version-specific acknowledgement receipts.
+      match /receipts/{receiptUid} {
+        allow get: if request.auth != null &&
+          (
+            (request.auth.uid == receiptUid &&
+              canReadAudience(schoolKey, get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId)) ||
+            canPublishAudience(schoolKey, get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId)
+          );
+
+        allow list: if canPublishAudience(
+          schoolKey,
+          get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId
+        );
+
+        allow create, update: if request.auth != null &&
+          request.auth.uid == receiptUid &&
+          canReadAudience(
+            schoolKey,
+            get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId
+          ) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.readVersion is int &&
+          request.resource.data.ackedVersion is int;
+
+        allow delete: if false;
+      }
+    }
+  }
+}

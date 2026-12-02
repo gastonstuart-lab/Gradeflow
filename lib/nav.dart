@@ -344,8 +344,13 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.communication,
         name: 'communication',
-        pageBuilder: (context, state) =>
-            _shellPage(state, const CommunicationHubScreen()),
+        pageBuilder: (context, state) => _shellPage(
+          state,
+          CommunicationHubScreen(
+            initialTab: state.uri.queryParameters['tab'],
+            initialNoticeId: state.uri.queryParameters['noticeId'],
+          ),
+        ),
       ),
       GoRoute(
         path: AppRoutes.admin,
