@@ -17,13 +17,21 @@ import 'package:gradeflow/services/student_trash_service.dart';
 import 'package:gradeflow/models/deleted_student_entry.dart';
 import 'package:flutter/services.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/components/roster_import_dialog.dart';
 
 enum _SortBy { studentId, seat, chinese, english }
 
 class StudentListScreen extends StatefulWidget {
   final String classId;
 
-  const StudentListScreen({super.key, required this.classId});
+  const StudentListScreen({
+    super.key,
+    required this.classId,
+    this.openAddOnLoad = false,
+  });
+
+  /// Used by the Classes dashboard's direct Add student action.
+  final bool openAddOnLoad;
 
   @override
   State<StudentListScreen> createState() => _StudentListScreenState();
@@ -37,6 +45,7 @@ class _StudentListScreenState extends State<StudentListScreen> {
   bool _ascending = true;
   bool _selectionMode = false;
   final Set<String> _selectedStudentIds = {};
+  bool _openedAddOnLoad = false;
 
   void _goToClassWorkspace() {
     context.go('${AppRoutes.osClass}/${widget.classId}');
@@ -80,7 +89,13 @@ class _StudentListScreenState extends State<StudentListScreen> {
 
   Future<void> _loadStudents() async {
     await _ensureClassContextLoaded();
+    if (!mounted) return;
     await context.read<StudentService>().loadStudents(widget.classId);
+    if (!mounted) return;
+    if (widget.openAddOnLoad && !_openedAddOnLoad) {
+      _openedAddOnLoad = true;
+      await _showAddStudentDialog();
+    }
   }
 
   Future<void> _showImportDialog() async {
@@ -222,216 +237,67 @@ class _StudentListScreenState extends State<StudentListScreen> {
         return;
       }
 
-      final valid = parsed.where((s) => s.isValid).toList();
-      final invalid = parsed.where((s) => !s.isValid).toList();
+      await _showRosterImportPreview(parsed);
+    }
+  }
 
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              const Text('Import Preview'),
-              const Spacer(),
-              if (valid.isNotEmpty)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${valid.length} ready',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          content: SizedBox(
-            width: 600,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.check_circle,
-                        color: Theme.of(context).colorScheme.primary, size: 20),
-                    const SizedBox(width: 8),
-                    Text('Valid students: ${valid.length}',
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                  ],
-                ),
-                if (invalid.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(Icons.warning,
-                          color: Theme.of(context).colorScheme.error, size: 20),
-                      const SizedBox(width: 8),
-                      Text('Invalid students: ${invalid.length}',
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                              fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                ],
-                if (valid.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  const Divider(),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text('Sample (first 3):',
-                      style: context.textStyles.labelLarge),
-                  const SizedBox(height: 8),
-                  ...valid.take(3).map((s) => Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.person, size: 16),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                "${s.chineseName} (${s.englishFirstName} ${s.englishLastName})${s.seatNo != null ? '  • Seat ${s.seatNo}' : ''}",
-                                style: context.textStyles.bodySmall,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )),
-                ],
-                if (invalid.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  const Divider(),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text('Errors:',
-                      style: context.textStyles.labelLarge?.copyWith(
-                          color: Theme.of(context).colorScheme.error)),
-                  const SizedBox(height: 8),
-                  ...invalid.take(5).map((s) => Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text('• ${s.error}',
-                            style: context.textStyles.bodySmall?.copyWith(
-                                color: Theme.of(context).colorScheme.error)),
-                      )),
-                  if (invalid.length > 5)
-                    Text('... and ${invalid.length - 5} more errors',
-                        style: context.textStyles.bodySmall),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel')),
-            if (valid.isNotEmpty)
-              FilledButton(
-                onPressed: () async {
-                  final nav = Navigator.of(context);
-                  final students =
-                      _importService.convertToStudents(valid, widget.classId);
-                  await context.read<StudentService>().addStudents(students);
-                  if (!mounted) return;
-                  nav.pop();
-                  _showSuccess(
-                      'Imported ${students.length} Student${students.length == 1 ? '' : 's'}');
-                },
-                child: Text(
-                    'Import ${valid.length} Student${valid.length == 1 ? '' : 's'}'),
-              ),
-          ],
+  Future<void> _showRosterImportPreview(List<ImportedStudent> rows) async {
+    final service = context.read<StudentService>();
+    final classId = widget.classId;
+    final count = await showDialog<int>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => RosterImportDialog(
+        rows: rows,
+        onImport: (valid) => service.addStudents(
+          _importService.convertToStudents(valid, classId),
         ),
-      );
+      ),
+    );
+    if (mounted && count != null) {
+      _showSuccess('Imported $count student${count == 1 ? '' : 's'}');
     }
   }
 
   Future<void> _showPasteImportDialog() async {
     final controller = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Paste Roster'),
-        content: SizedBox(
-          width: 600,
-          child: TextField(
-            controller: controller,
-            maxLines: 12,
-            decoration: const InputDecoration(
-              hintText:
-                  'Paste rows here (headers in first row). Use tabs or commas between columns.',
-              border: OutlineInputBorder(),
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Paste Roster'),
+          content: SizedBox(
+            width: 600,
+            child: TextField(
+              controller: controller,
+              maxLines: 12,
+              decoration: const InputDecoration(
+                labelText: 'Roster rows',
+                hintText: 'Paste rows here (headers in first row). Use tabs or commas between columns.',
+                border: OutlineInputBorder(),
+              ),
             ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Preview')),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Preview')),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
+      );
+      if (confirmed != true || !mounted) return;
       final raw = controller.text.trim();
       if (raw.isEmpty) return;
-      // Normalize to CSV string: if tabs present, replace with commas
-      final csvLike = raw.contains('\t') ? raw.replaceAll('\t', ',') : raw;
-      final imported = _importService.parseCSV(csvLike);
+      // The parser detects tabs; replacing them with commas corrupts cells containing commas.
+      final imported = _importService.parseCSV(raw);
       if (imported.isEmpty) {
         _showError('Nothing detected. Make sure the first row has headers.');
         return;
       }
-      final valid = imported.where((s) => s.isValid).toList();
-      final invalid = imported.where((s) => !s.isValid).toList();
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Import Preview'),
-          content: SizedBox(
-            width: 500,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Valid students: ${valid.length}'),
-                Text('Invalid students: ${invalid.length}',
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error)),
-                if (invalid.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  Text('Errors:', style: context.textStyles.titleSmall),
-                  ...invalid.take(3).map((s) => Text('• ${s.error}',
-                      style: context.textStyles.bodySmall)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                final students =
-                    _importService.convertToStudents(valid, widget.classId);
-                await context.read<StudentService>().addStudents(students);
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  _showSuccess('Imported ${students.length} students');
-                }
-              },
-              child: const Text('Import Valid Students'),
-            ),
-          ],
-        ),
-      );
+      await _showRosterImportPreview(imported);
+    } finally {
+      // Dialog transition must finish before disposing its text controller.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      controller.dispose();
     }
   }
 
@@ -441,91 +307,191 @@ class _StudentListScreenState extends State<StudentListScreen> {
     final firstNameController = TextEditingController();
     final lastNameController = TextEditingController();
     final seatNoController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final className = context.read<ClassService>()
+            .getClassById(widget.classId)?.className ?? 'this class';
+    var saving = false;
+    String? saveError;
+    ModalRoute<dynamic>? activeDialogRoute;
 
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add Student'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                  controller: studentIdController,
-                  decoration: const InputDecoration(labelText: 'Student ID *')),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                  controller: chineseNameController,
-                  decoration:
-                      const InputDecoration(labelText: 'Chinese Name *')),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                  controller: firstNameController,
-                  decoration:
-                      const InputDecoration(labelText: 'English First Name *')),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                  controller: lastNameController,
-                  decoration:
-                      const InputDecoration(labelText: 'English Last Name *')),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                  controller: seatNoController,
-                  decoration: const InputDecoration(labelText: 'Seat Number')),
-            ],
+    try {
+      final added = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          activeDialogRoute ??= ModalRoute.of(dialogContext);
+          return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => PopScope(
+            canPop: !saving,
+            child: AlertDialog(
+              key: const ValueKey('add-student-dialog'),
+              title: const Text('Add student'),
+              content: SizedBox(
+                width: 430,
+                child: Form(
+                  key: formKey,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Adding to $className',
+                          style: Theme.of(dialogContext).textTheme.bodyMedium),
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          key: const ValueKey('new-student-id'),
+                          controller: studentIdController,
+                          autofocus: true,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Student ID *',
+                            helperText: 'Use the student\'s official school ID',
+                          ),
+                          validator: (raw) {
+                            final id = (raw ?? '').trim();
+                            if (id.isEmpty) return 'Student ID is required';
+                            if (context.read<StudentService>().students.any(
+                              (student) =>
+                                student.studentId.trim().toLowerCase() ==
+                                id.toLowerCase(),
+                            )) {
+                              return 'That student ID is already in this class';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TextFormField(
+                          key: const ValueKey('new-student-chinese-name'),
+                          controller: chineseNameController,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Chinese name *',
+                          ),
+                          validator: (value) => (value ?? '').trim().isEmpty
+                              ? 'Chinese name is required' : null,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TextFormField(
+                          key: const ValueKey('new-student-first-name'),
+                          controller: firstNameController,
+                          textInputAction: TextInputAction.next,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'English first name *',
+                          ),
+                          validator: (value) => (value ?? '').trim().isEmpty
+                              ? 'First name is required' : null,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TextFormField(
+                          key: const ValueKey('new-student-last-name'),
+                          controller: lastNameController,
+                          textInputAction: TextInputAction.next,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'English last name *',
+                          ),
+                          validator: (value) => (value ?? '').trim().isEmpty
+                              ? 'Last name is required' : null,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TextFormField(
+                          key: const ValueKey('new-student-seat-number'),
+                          controller: seatNoController,
+                          textInputAction: TextInputAction.done,
+                          decoration: const InputDecoration(
+                            labelText: 'Seat number (optional)',
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          'This adds the student to the roster only. Place them in a '
+                          'chair separately using Classroom > Arrange.',
+                          style: Theme.of(dialogContext).textTheme.bodySmall,
+                        ),
+                        if (saveError != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(saveError!,
+                            key: const ValueKey('student-add-error'),
+                            style: TextStyle(
+                              color: Theme.of(dialogContext).colorScheme.error),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null :
+                    () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('save-new-student'),
+                  onPressed: saving ? null : () async {
+                    if (formKey.currentState?.validate() != true) return;
+                    setDialogState(() {
+                      saving = true;
+                      saveError = null;
+                    });
+                    final now = DateTime.now();
+                    final student = Student(
+                      studentId: studentIdController.text.trim(),
+                      chineseName: chineseNameController.text.trim(),
+                      englishFirstName: firstNameController.text.trim(),
+                      englishLastName: lastNameController.text.trim(),
+                      seatNo: seatNoController.text.trim().isEmpty
+                          ? null : seatNoController.text.trim(),
+                      photoBase64: null,
+                      classId: widget.classId,
+                      createdAt: now,
+                      updatedAt: now,
+                    );
+                    try {
+                      await context.read<StudentService>().addStudent(student);
+                      if (dialogContext.mounted) {
+                        Navigator.of(dialogContext).pop(true);
+                      }
+                    } catch (error) {
+                      if (!dialogContext.mounted) return;
+                      setDialogState(() {
+                        saving = false;
+                        saveError = error.toString()
+                            .replaceFirst('Bad state: ', '')
+                            .replaceFirst('Invalid argument(s): ', '');
+                      });
+                    }
+                  },
+                  icon: saving
+                      ? const SizedBox(width: 16, height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                  label: Text(saving ? 'Saving…' : 'Add student'),
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Add')),
-        ],
-      ),
-    );
-
-    if (result == true && mounted) {
-      if (studentIdController.text.isEmpty ||
-          chineseNameController.text.isEmpty ||
-          firstNameController.text.isEmpty ||
-          lastNameController.text.isEmpty) {
-        _showError('Please fill in all required fields');
-        return;
-      }
-
-      final now = DateTime.now();
-      final student = Student(
-        studentId: studentIdController.text,
-        chineseName: chineseNameController.text,
-        englishFirstName: firstNameController.text,
-        englishLastName: lastNameController.text,
-        seatNo: seatNoController.text.isEmpty ? null : seatNoController.text,
-        photoBase64: null,
-        classId: widget.classId,
-        createdAt: now,
-        updatedAt: now,
+          );
+        },
       );
-
-      await context.read<StudentService>().addStudent(student);
-
-      // Default all non-exam grade items to full marks for the new student.
-      final gradeItemSvc = context.read<GradeItemService>();
-      if (gradeItemSvc.gradeItems.isEmpty) {
-        await gradeItemSvc.loadGradeItems(widget.classId);
+      // A popped dialog remains mounted during its exit animation.
+      // Wait for that transition before disposing TextEditingControllers.
+      await activeDialogRoute?.completed;
+      if (added == true && mounted) {
+        // Saving completed; no success message is shown for a failed write.
+        _searchCtrl.clear();
+        setState(() => _query = '');
+        _showSuccess('Student added to $className. Assign a chair in Classroom.');
       }
-      final scoreSvc = context.read<StudentScoreService>();
-      for (final item in gradeItemSvc.gradeItems) {
-        await scoreSvc.ensureDefaultScoresForGradeItem(
-          widget.classId,
-          item.gradeItemId,
-          [student.studentId],
-          item.maxScore,
-        );
-      }
-
-      _showSuccess('Student added successfully');
+    } finally {
+      studentIdController.dispose();
+      chineseNameController.dispose();
+      firstNameController.dispose();
+      lastNameController.dispose();
+      seatNoController.dispose();
     }
   }
 
@@ -857,19 +823,6 @@ class _StudentListScreenState extends State<StudentListScreen> {
     return leftParts.length.compareTo(rightParts.length);
   }
 
-  String _sortLabel() {
-    switch (_sortBy) {
-      case _SortBy.studentId:
-        return 'Student ID';
-      case _SortBy.seat:
-        return 'Seat';
-      case _SortBy.chinese:
-        return 'Chinese';
-      case _SortBy.english:
-        return 'English';
-    }
-  }
-
   Widget _buildContextBar(
     BuildContext context, {
     required String className,
@@ -877,43 +830,14 @@ class _StudentListScreenState extends State<StudentListScreen> {
     required int rosterCount,
     required int visibleCount,
   }) {
-    return WorkspaceContextBar(
-      title: className,
-      subtitle: classContextLine,
-      leading: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          WorkspaceContextPill(
-            icon: Icons.people_alt_outlined,
-            label: 'Roster',
-            value: '$rosterCount students',
-            emphasized: true,
-          ),
-          WorkspaceContextPill(
-            icon: Icons.filter_list_outlined,
-            label: 'Visible',
-            value: '$visibleCount shown',
-          ),
-          WorkspaceContextPill(
-            icon: Icons.sort_outlined,
-            label: 'Sort',
-            value: '${_sortLabel()} ${_ascending ? 'up' : 'down'}',
-          ),
-        ],
-      ),
-      trailing: WorkspaceContextPill(
-        icon: _selectionMode ? Icons.checklist_rtl : Icons.person_add_alt_1,
-        label: _selectionMode ? 'Selection' : 'Mode',
-        value: _selectionMode
-            ? '${_selectedStudentIds.length} selected'
-            : 'Browse',
-        accent: _selectionMode
-            ? const Color(0xFFDAA85E)
-            : Theme.of(context).colorScheme.primary,
-        emphasized: true,
-      ),
-    );
+    return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Row(children: [
+          Expanded(
+              child: Text('$className · $visibleCount of $rosterCount students',
+                  style: Theme.of(context).textTheme.titleSmall)),
+          if (_selectionMode) Text('${_selectedStudentIds.length} selected')
+        ]));
   }
 
   Widget _buildRosterToolbar(BuildContext context) {
@@ -922,12 +846,6 @@ class _StudentListScreenState extends State<StudentListScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const WorkspaceSectionHeader(
-            title: 'Roster controls',
-            subtitle:
-                'Search, sort, and scan the current class roster without leaving the workspace shell.',
-          ),
-          const SizedBox(height: WorkspaceSpacing.md),
           Row(
             children: [
               Expanded(
@@ -992,6 +910,19 @@ class _StudentListScreenState extends State<StudentListScreen> {
               ),
             ],
           ),
+          if (!_selectionMode) ...[
+            const SizedBox(height: WorkspaceSpacing.sm),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                key: const ValueKey('roster-add-student'),
+                onPressed: _showAddStudentDialog,
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                label: const Text('Add student'),
+                style: WorkspaceButtonStyles.filled(context),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1045,23 +976,28 @@ class _StudentListScreenState extends State<StudentListScreen> {
             else
               _StudentAvatar(
                 photoBase64: student.photoBase64,
-                fallbackLetter: student.englishFirstName[0],
+                fallbackLetter: student.englishFirstName.isNotEmpty
+                    ? student.englishFirstName[0]
+                    : student.chineseName.isNotEmpty
+                        ? student.chineseName[0]
+                        : '?',
               ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    student.chineseName,
-                    style: context.textStyles.titleMedium?.semiBold,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    student.englishFullName,
-                    style: WorkspaceTypography.metadata(context),
-                  ),
-                  const SizedBox(height: 6),
+                  Wrap(
+                      spacing: 10,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(student.chineseName,
+                            style: context.textStyles.titleMedium?.semiBold),
+                        Text(student.englishFullName,
+                            style: context.textStyles.bodyMedium),
+                      ]),
+                  const SizedBox(height: 4),
                   Text(
                     metadataParts.join(' / '),
                     style: context.textStyles.labelSmall?.withColor(
@@ -1226,16 +1162,6 @@ class _StudentListScreenState extends State<StudentListScreen> {
                     .push(AppRoutes.osClassStudentsTrash(widget.classId)),
               ),
             ],
-      floatingActionButton:
-          studentService.students.isNotEmpty && !_selectionMode
-              ? Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: FloatingActionButton(
-                    onPressed: _showAddStudentDialog,
-                    child: const Icon(Icons.add),
-                  ),
-                )
-              : null,
       child: studentService.isLoading
           ? const WorkspaceLoadingState(
               title: 'Loading roster',

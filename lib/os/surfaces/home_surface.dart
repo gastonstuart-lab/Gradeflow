@@ -1,9 +1,11 @@
+import 'package:gradeflow/components/timetable_import_dialog.dart';
 // GradeFlow OS — Home Surface
 //
 // The teacher's primary landing surface should read like an actual OS home:
 // a desktop stage, pinned apps, glanceable live signals, and secondary
 // portals tucked off to the side instead of one long dashboard feed.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -13,6 +15,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
+import 'package:gradeflow/widgets/teacher_appearance_studio.dart';
+import 'package:gradeflow/os/os_idle_screen.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
+import 'package:gradeflow/components/home/teacher_home_integration_panel.dart';
+import 'package:gradeflow/components/home/home_teaching_class_context.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_app_model.dart';
@@ -24,6 +31,7 @@ import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
+import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/dashboard_weather_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/instructos_assistant_service.dart';
@@ -41,6 +49,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
   static const String _wallpaperStyleBaseKey = 'os_home_wallpaper_style_v1';
   static const String _wallpaperImageBaseKey = 'os_home_wallpaper_image_v1';
   static const String _readabilityBaseKey = 'os_home_readability_v1';
+  static const String _combinePeriodsBaseKey = 'os_home_combine_periods_v1';
 
   final DashboardPreferencesService _preferences =
       const DashboardPreferencesService();
@@ -53,6 +62,28 @@ class _HomeSurfaceState extends State<HomeSurface> {
   Map<String, int> _classStudentCounts = const {};
   String _studentCountSignature = '';
   bool _loadingStudentCounts = false;
+  bool _showExistingHomeTools = false;
+  String? _selectedHomeClassId;
+  String? _manualScheduleKey;
+  Timer? _teachingClock;
+
+  @override
+  void initState() {
+    super.initState();
+    _teachingClock = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted && _homeTimetable != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _teachingClock?.cancel();
+    super.dispose();
+  }
+  HomeWeeklyTimetable? _homeTimetable;
+  String? _homeTimetableUserId;
+  bool _importingHomeTimetable = false;
+  bool _combineConsecutivePeriods = true;
 
   @override
   void didChangeDependencies() {
@@ -67,7 +98,13 @@ class _HomeSurfaceState extends State<HomeSurface> {
   void _syncWallpaperForUser(String userId) {
     if (_loadedUserId == userId) return;
     _loadedUserId = userId;
+    _selectedHomeClassId = null;
+    _manualScheduleKey = null;
+    _homeTimetable = null;
+    _homeTimetableUserId = null;
+    _combineConsecutivePeriods = true;
     _loadWallpaper(userId);
+    _loadHomeTimetable(userId);
   }
 
   Future<void> _loadWallpaper(String userId) async {
@@ -91,10 +128,17 @@ class _HomeSurfaceState extends State<HomeSurface> {
           userId: userId,
         ),
       );
+      final combinePeriods = await _preferences.readScopedString(
+        scopedKey: _preferences.scopedKey(
+          baseKey: _combinePeriodsBaseKey,
+          userId: userId,
+        ),
+      );
       if (!mounted || _loadedUserId != userId) return;
       setState(() {
         _wallpaperStyle = _HomeWallpaperStyleX.fromId(style);
         _readabilityPreset = _HomeReadabilityPresetX.fromId(readability);
+        _combineConsecutivePeriods = combinePeriods != 'false';
         _wallpaperImageBase64 = image;
         _wallpaperImageBytes = _decodeWallpaperImage(image);
         _loadingWallpaper = false;
@@ -102,6 +146,76 @@ class _HomeSurfaceState extends State<HomeSurface> {
     } catch (_) {
       if (!mounted || _loadedUserId != userId) return;
       setState(() => _loadingWallpaper = false);
+    }
+  }
+
+  Future<void> _setCombineConsecutivePeriods(bool enabled) async {
+    final userId = _homeStorageUserId(context.read<AuthService>());
+    if (userId == null || userId != _loadedUserId) return;
+    setState(() => _combineConsecutivePeriods = enabled);
+    await _preferences.writeString(
+      key: _preferences.scopedKey(
+        baseKey: _combinePeriodsBaseKey,
+        userId: userId,
+      ),
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  Future<void> _loadHomeTimetable(String userId) async {
+    try {
+      final timetable =
+          await const HomeWeeklyTimetableService().loadSelected(userId);
+      if (!mounted || _loadedUserId != userId) return;
+      setState(() {
+        _homeTimetable = timetable;
+        _homeTimetableUserId = userId;
+      });
+    } catch (e) {
+      debugPrint('Could not read the saved timetable: $e');
+      if (!mounted || _loadedUserId != userId) return;
+      setState(() {
+        _homeTimetable = null;
+        _homeTimetableUserId = userId;
+      });
+    }
+  }
+
+  Future<void> _importHomeTimetable() async {
+    if (_importingHomeTimetable) return;
+    final userId = _homeStorageUserId(context.read<AuthService>());
+    if (userId == null) return;
+    setState(() => _importingHomeTimetable = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['xlsx', 'csv', 'docx'],
+        withData: true,
+      );
+      final picked = result?.files.single;
+      if (picked == null) return;
+      final bytes = picked.bytes;
+      if (bytes == null) {
+        throw const FormatException('Could not read the selected file.');
+      }
+      if (!mounted || _homeStorageUserId(context.read<AuthService>()) != userId) return;
+      final timetable = await confirmTimetableImport(context, filename: picked.name, bytes: bytes);
+      if (timetable == null) return;
+      if (!mounted || _loadedUserId != userId) return;
+      setState(() {
+        _homeTimetable = timetable;
+        _homeTimetableUserId = userId;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Timetable ready: ${timetable.classes.length} weekly periods. Review the class labels before using them.'),
+      ));
+    } catch (e) {
+      if (!mounted || _loadedUserId != userId) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Timetable not imported: $e'),
+      ));
+    } finally {
+      if (mounted) setState(() => _importingHomeTimetable = false);
     }
   }
 
@@ -210,14 +324,14 @@ class _HomeSurfaceState extends State<HomeSurface> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Home background',
+                      'Personalise Home',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Choose a built-in wallpaper or add your own image. Dark mode stays available from the moon button.',
+                      'Choose a colour theme or a photo for the main classroom card. Text stays readable with a protective overlay. The older Home tools use these preferences too.',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color:
                                 Theme.of(context).colorScheme.onSurfaceVariant,
@@ -273,6 +387,23 @@ class _HomeSurfaceState extends State<HomeSurface> {
                         ],
                       ],
                     ),
+                    const SizedBox(height: 14),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        showTeacherAppearanceStudio(this.context);
+                      },
+                      icon: const Icon(Icons.palette_outlined),
+                      label: const Text('Personalisation Studio — all pages'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        showScreensaverSettings(this.context);
+                      },
+                      icon: const Icon(Icons.nights_stay_outlined),
+                      label: const Text('Screensaver'),
+                    ),
                     const SizedBox(height: 22),
                     Text(
                       'Readability',
@@ -308,12 +439,33 @@ class _HomeSurfaceState extends State<HomeSurface> {
     );
   }
 
+  List<Color> _approvedHomeHeroColors() {
+    switch (_wallpaperStyle) {
+      case _HomeWallpaperStyle.sky:
+        return const [Color(0xff183855), Color(0xff245b80), Color(0xff247b91)];
+      case _HomeWallpaperStyle.meadow:
+        return const [Color(0xff173c38), Color(0xff225e50), Color(0xff28735b)];
+      case _HomeWallpaperStyle.aurora:
+        return const [Color(0xff282748), Color(0xff45406d), Color(0xff376478)];
+      case _HomeWallpaperStyle.customImage:
+      case _HomeWallpaperStyle.defaultStyle:
+        return const [Color(0xff103553), Color(0xff1a5875), Color(0xff148b88)];
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final shell = context.watch<GlobalSystemShellController>();
-    final snapshot = shell.workspaceSnapshot;
     final auth = context.watch<AuthService>();
-    final user = auth.currentUser ?? snapshot?.user;
+    final signedInTeacherId = auth.currentUser?.userId;
+    final rawSnapshot = shell.workspaceSnapshot;
+    // The OS controller may still hold a previous user's snapshot during
+    // account transitions. Never show that user's classes or reminders.
+    final snapshot = signedInTeacherId != null &&
+            rawSnapshot?.user.userId == signedInTeacherId
+        ? rawSnapshot
+        : null;
+    final user = auth.currentUser;
     final wallpaperUserId = _homeStorageUserId(auth);
     if (wallpaperUserId != null &&
         _loadedUserId != wallpaperUserId &&
@@ -322,7 +474,11 @@ class _HomeSurfaceState extends State<HomeSurface> {
         if (mounted) _syncWallpaperForUser(wallpaperUserId);
       });
     }
-    final serviceClasses = context.watch<ClassService>().activeClasses;
+    final classService = context.watch<ClassService>();
+    final serviceClasses = signedInTeacherId == null
+        ? <Class>[]
+        : classService.activeClasses
+            .where((c) => c.teacherId == signedInTeacherId).toList();
     final classes = serviceClasses.isNotEmpty
         ? serviceClasses
         : (snapshot?.activeClasses ?? const <Class>[]);
@@ -331,20 +487,101 @@ class _HomeSurfaceState extends State<HomeSurface> {
     final totalStudents = snapshot?.totalStudents ?? 0;
     final unread = context.watch<CommunicationService>().totalUnreadCount;
     final now = DateTime.now();
-    final primaryClass = _selectPrimaryClass(snapshot?.activeClasses, classes);
+    final controller = context.watch<GradeFlowOSController>();
+    final timetable = wallpaperUserId != null && _homeTimetableUserId == wallpaperUserId
+        ? _homeTimetable : null;
+    final sequence = timetable == null ? const HomeTeachingSequence() :
+        HomeTeachingSequence.fromSchedule(timetable.classes, now,
+            combineConsecutivePeriods: _combineConsecutivePeriods);
+    final moment = sequence.current ?? sequence.next;
+    final scheduledClass = resolveScheduledTeachingClass(moment, classes, signedInTeacherId);
+    final scheduleKey = moment == null ? null : '${moment.startAt.toIso8601String()}|${moment.classId}| ${moment.title}';
+    final manual = _selectedHomeClassId != null && _manualScheduleKey == scheduleKey;
+    final primaryClass = (!manual ? scheduledClass : null) ?? resolveHomeTeachingClass(
+      loadedClasses: classes,
+      snapshotClasses: snapshot?.activeClasses,
+      signedInTeacherId: signedInTeacherId,
+      selectedClassId: manual ? _selectedHomeClassId : null,
+      lastRoutedClassId: controller.lastSelectedClassId,
+    );
     final primaryReminder = reminders.isNotEmpty ? reminders.first : null;
     final teacherName = _firstName(user?.fullName ?? '');
     final schoolName = _schoolName(user?.schoolName);
-    final controller = context.read<GradeFlowOSController>();
     final themeMode = context.watch<ThemeModeNotifier>().themeMode;
     final toggleTheme = context.read<ThemeModeNotifier>().toggleTheme;
     _scheduleStudentCountSync(classes);
     final resolvedTotalStudents =
         _resolvedTotalStudents(classes: classes, fallback: totalStudents);
 
+    if (!_showExistingHomeTools) {
+      final ambient = context.watch<TeacherAppearanceController?>();
+      final hasAmbient = ambient != null && ambient.enabled &&
+          ambient.background != 'minimal' && ambient.intensity > 0;
+      return Scaffold(
+        // Only the decorative backdrop becomes translucent, never Home cards.
+        backgroundColor: hasAmbient ? Colors.transparent : null,
+        body: SafeArea(
+          child: TeacherHomeIntegrationPanel(
+            approvedAppearance: true,
+            teacherName: teacherName,
+            schoolName: schoolName,
+            primaryClass: primaryClass,
+            classes: classes,
+            primaryReminder: primaryReminder,
+            // The month needs all dated entries, including completed school
+            // events; the weekly summary filters them without editing data.
+            reminders: snapshot?.reminders ??
+                const <TeacherWorkspaceReminderSnapshot>[],
+            remindersAvailable: snapshot != null,
+            studentCounts: _classStudentCounts,
+            loading: !auth.isInitialized ||
+                auth.isLoading ||
+                shell.isWorkspaceLoading ||
+                classService.isLoading,
+            onSelectClass: (id) {
+              controller.rememberSelectedClass(id);
+              setState(() {
+                _selectedHomeClassId = id;
+                _manualScheduleKey = scheduleKey;
+              });
+            },
+            onMoreHomeTools: () =>
+                setState(() => _showExistingHomeTools = true),
+            onToggleTheme: toggleTheme,
+            onAttention: controller.openShade,
+            onAssistant: controller.openAssistant,
+            heroGradientColors: _approvedHomeHeroColors(),
+            heroBackgroundImage:
+                _wallpaperStyle == _HomeWallpaperStyle.customImage &&
+                        _wallpaperImageBytes != null
+                    ? MemoryImage(_wallpaperImageBytes!)
+                    : null,
+            onCustomiseHome: _showWallpaperSheet,
+            timetable: timetable,
+            scheduledClassId: scheduledClass?.classId,
+            onFollowTimetable: scheduledClass == null ? null : () {
+              setState(() {
+                _selectedHomeClassId = null;
+                _manualScheduleKey = null;
+              });
+            },
+            onUploadTimetable: _importHomeTimetable,
+            combineConsecutivePeriods: _combineConsecutivePeriods,
+            onCombineConsecutivePeriodsChanged: (enabled) =>
+                unawaited(_setCombineConsecutivePeriods(enabled)),
+          ),
+        ),
+      );
+    }
+
     return _HomeReadabilityScope(
       preset: _readabilityPreset,
       child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(
+              onPressed: () => setState(() => _showExistingHomeTools = false)),
+          title: const Text('Home tools'),
+        ),
         backgroundColor: OSColors.bg(context.isDark),
         body: SafeArea(
           bottom: false,
@@ -358,7 +595,9 @@ class _HomeSurfaceState extends State<HomeSurface> {
                 horizontalPadding,
                 10,
                 horizontalPadding,
-                24,
+                // Home tools also need clearance once their background can
+                // extend under the floating dock.
+                24 + OSSpacing.dockHeight + OSSpacing.dockBottomMargin,
               );
 
               return Stack(
@@ -429,16 +668,6 @@ class _HomeSurfaceState extends State<HomeSurface> {
         ),
       ),
     );
-  }
-
-  Class? _selectPrimaryClass(
-    List<Class>? snapshotClasses,
-    List<Class> serviceClasses,
-  ) {
-    final candidates = snapshotClasses != null && snapshotClasses.isNotEmpty
-        ? snapshotClasses
-        : serviceClasses;
-    return candidates.isNotEmpty ? candidates.first : null;
   }
 
   void _scheduleStudentCountSync(List<Class> classes) {
@@ -563,6 +792,7 @@ class _HomeDesktopLayoutState extends State<_HomeDesktopLayout> {
   static const String _miniAppTapRegionGroup = 'home-mini-app-desktop';
   _HomeMiniApp? _selectedMiniApp;
   Class? _selectedClassPreview;
+  bool _secondaryToolsOpen = true;
 
   void _closeMiniApp() {
     if (_selectedMiniApp != null) {
@@ -599,15 +829,26 @@ class _HomeDesktopLayoutState extends State<_HomeDesktopLayout> {
     });
   }
 
+  void _toggleSecondaryTools() {
+    setState(() {
+      _secondaryToolsOpen = !_secondaryToolsOpen;
+      if (!_secondaryToolsOpen) {
+        _selectedMiniApp = null;
+        _selectedClassPreview = null;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    const sideRailWidth = 260.0;
+    const identityRailWidth = 238.0;
+    const legacyRailWidth = 238.0;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          width: sideRailWidth,
+          width: identityRailWidth,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -621,120 +862,124 @@ class _HomeDesktopLayoutState extends State<_HomeDesktopLayout> {
                 onThemeTap: widget.onThemeTap,
                 onWallpaperTap: widget.onWallpaperTap,
               ),
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 174,
-                child: _HomeShortcutShelf(
-                  unread: widget.unread,
-                  onLauncherTap: widget.onLauncherTap,
-                  onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
-                  compact: true,
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _toggleSecondaryTools,
+                icon: Icon(
+                  _secondaryToolsOpen
+                      ? Icons.expand_less_rounded
+                      : Icons.tune_rounded,
+                ),
+                label: Text(
+                  _secondaryToolsOpen ? 'Hide Home tools' : 'More Home tools',
                 ),
               ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: _HomeQuickClassesStrip(
-                  classes: widget.classes,
-                  onClassPreview: _openDesktopClassPreview,
+              if (_secondaryToolsOpen) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 170,
+                  child: _HomeShortcutShelf(
+                    unread: widget.unread,
+                    onLauncherTap: widget.onLauncherTap,
+                    onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
+                    compact: true,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: _HomeQuickClassesStrip(
+                    classes: widget.classes,
+                    onClassPreview: _openDesktopClassPreview,
+                  ),
+                ),
+              ] else
+                const Spacer(),
             ],
           ),
         ),
         const SizedBox(width: 16),
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final stageHeight =
-                  (constraints.maxHeight * 0.18).clamp(156.0, 174.0);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: stageHeight,
-                    child: _HomeStagePanel(
-                      teacherName: widget.teacherName,
-                      schoolName: widget.schoolName,
-                      primaryClass: widget.primaryClass,
-                      primaryReminder: widget.primaryReminder,
-                      classCount: widget.classes.length,
-                      totalStudents: widget.totalStudents,
-                      unread: widget.unread,
-                      reminderCount: widget.reminders.length,
-                      now: widget.now,
-                      compact: false,
-                      onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
-                      onPlannerTap: () => _openMiniApp(_HomeMiniApp.agenda),
-                      onClassesTap: () => _openMiniApp(_HomeMiniApp.classes),
-                      onInboxTap: () => context.go(AppRoutes.osInbox),
-                    ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_secondaryToolsOpen) ...[
+                SizedBox(
+                  height: 164,
+                  child: _HomeStagePanel(
+                    teacherName: widget.teacherName,
+                    schoolName: widget.schoolName,
+                    primaryClass: widget.primaryClass,
+                    primaryReminder: widget.primaryReminder,
+                    classCount: widget.classes.length,
+                    totalStudents: widget.totalStudents,
+                    unread: widget.unread,
+                    reminderCount: widget.reminders.length,
+                    now: widget.now,
+                    compact: false,
+                    onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
+                    onPlannerTap: () => _openMiniApp(_HomeMiniApp.agenda),
+                    onClassesTap: () => _openMiniApp(_HomeMiniApp.classes),
+                    onInboxTap: () => context.go(AppRoutes.osInbox),
                   ),
-                  const SizedBox(height: 14),
-                  Align(
-                    alignment: Alignment.center,
-                    child: _HomeWorkspaceFolderStrip(
-                      selected: _folderForMiniApp(_selectedMiniApp),
-                      classCount: widget.classes.length,
-                      reminderCount: widget.reminders.length,
-                      unread: widget.unread,
-                      onSelected: _toggleFolder,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 980),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInOut,
-                          transitionBuilder: _homeFolderTransition,
-                          child: _selectedMiniApp == null
-                              ? const _HomeCalmWorkspaceFloor(
-                                  key: ValueKey('workspace-closed'),
-                                )
-                              : TapRegion(
-                                  groupId: _miniAppTapRegionGroup,
-                                  onTapOutside: (_) => _closeMiniApp(),
-                                  child: _HomeMiniAppWindow(
-                                    key: ValueKey(_selectedMiniApp),
-                                    app: _selectedMiniApp!,
-                                    primaryClass: widget.primaryClass,
-                                    classes: widget.classes,
-                                    reminders: widget.reminders,
-                                    unread: widget.unread,
-                                    totalStudents: widget.totalStudents,
-                                    classStudentCounts:
-                                        widget.classStudentCounts,
-                                    now: widget.now,
-                                    selectedClass: _selectedClassPreview,
-                                    onClose: _closeMiniApp,
-                                  ),
-                                ),
+                ),
+                const SizedBox(height: 10),
+                _HomeWorkspaceFolderStrip(
+                  selected: _folderForMiniApp(_selectedMiniApp),
+                  classCount: widget.classes.length,
+                  reminderCount: widget.reminders.length,
+                  unread: widget.unread,
+                  onSelected: _toggleFolder,
+                ),
+                const SizedBox(height: 10),
+              ],
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInOut,
+                  transitionBuilder: _homeFolderTransition,
+                  child: _selectedMiniApp == null
+                      ? TeacherHomeIntegrationPanel(
+                          key: const ValueKey('workspace-closed'),
+                          primaryClass: widget.primaryClass,
+                          classes: widget.classes,
+                          primaryReminder: widget.primaryReminder,
+                        )
+                      : TapRegion(
+                          groupId: _miniAppTapRegionGroup,
+                          onTapOutside: (_) => _closeMiniApp(),
+                          child: _HomeMiniAppWindow(
+                            key: ValueKey(_selectedMiniApp),
+                            app: _selectedMiniApp!,
+                            primaryClass: widget.primaryClass,
+                            classes: widget.classes,
+                            reminders: widget.reminders,
+                            unread: widget.unread,
+                            totalStudents: widget.totalStudents,
+                            classStudentCounts: widget.classStudentCounts,
+                            now: widget.now,
+                            selectedClass: _selectedClassPreview,
+                            onClose: _closeMiniApp,
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 16),
-        SizedBox(
-          width: sideRailWidth,
-          child: _HomeUtilityRail(
-            unread: widget.unread,
-            reminders: widget.reminders,
-            reminderCount: widget.reminders.length,
-            onAudioTap: () => _openMiniApp(_HomeMiniApp.audio),
-            onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
-            onAgendaTap: () => _openMiniApp(_HomeMiniApp.agenda),
-            onWeatherTap: () => _openMiniApp(_HomeMiniApp.weather),
+        if (_secondaryToolsOpen) ...[
+          const SizedBox(width: 16),
+          SizedBox(
+            width: legacyRailWidth,
+            child: _HomeUtilityRail(
+              unread: widget.unread,
+              reminders: widget.reminders,
+              reminderCount: widget.reminders.length,
+              onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
+              onAgendaTap: () => _openMiniApp(_HomeMiniApp.agenda),
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -784,19 +1029,15 @@ class _HomeUtilityRail extends StatelessWidget {
     required this.unread,
     required this.reminders,
     required this.reminderCount,
-    required this.onAudioTap,
     required this.onMessagesTap,
     required this.onAgendaTap,
-    required this.onWeatherTap,
   });
 
   final int unread;
   final List<TeacherWorkspaceReminderSnapshot> reminders;
   final int reminderCount;
-  final VoidCallback onAudioTap;
   final VoidCallback onMessagesTap;
   final VoidCallback onAgendaTap;
-  final VoidCallback onWeatherTap;
 
   @override
   Widget build(BuildContext context) {
@@ -857,12 +1098,12 @@ class _HomeUtilityRail extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          _HomeWeatherPanel(embedded: true, onTap: onWeatherTap),
-          const SizedBox(height: 8),
-          _HomeAudioPanel(
+          _HomeAgendaPanel(
+            reminders: reminders,
+            scrollable: false,
             embedded: true,
             compact: true,
-            onTap: onAudioTap,
+            onTap: onAgendaTap,
           ),
           const SizedBox(height: 8),
           _RailSection(
@@ -871,14 +1112,6 @@ class _HomeUtilityRail extends StatelessWidget {
               onTap: onMessagesTap,
               compact: true,
             ),
-          ),
-          const SizedBox(height: 8),
-          _HomeAgendaPanel(
-            reminders: reminders,
-            scrollable: false,
-            embedded: true,
-            compact: true,
-            onTap: onAgendaTap,
           ),
         ],
       ),
@@ -1072,7 +1305,7 @@ class _HomeQuickClassesStrip extends StatelessWidget {
           const SizedBox(height: 12),
           if (visible.isEmpty)
             _HomeQuickClassEmptyCard(
-              onTap: () => context.go(AppRoutes.classes),
+              onTap: () => context.go(AppRoutes.osClasses),
             )
           else
             Expanded(
@@ -1656,189 +1889,6 @@ class _HomeWorkspaceFolderChip extends StatelessWidget {
   }
 }
 
-class _HomeCalmWorkspaceFloor extends StatelessWidget {
-  const _HomeCalmWorkspaceFloor({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 560;
-        return SizedBox(
-          height: narrow ? 176 : 224,
-          child: Stack(
-            alignment: Alignment.topCenter,
-            children: [
-              Positioned(
-                top: 4,
-                left: narrow ? 40 : 56,
-                right: narrow ? 40 : 56,
-                child: IgnorePointer(
-                  child: Container(
-                    height: 42,
-                    decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.vertical(
-                        bottom: Radius.circular(40),
-                      ),
-                      gradient: LinearGradient(
-                        colors: [
-                          OSColors.blue.withValues(alpha: dark ? 0.12 : 0.16),
-                          Colors.white.withValues(alpha: dark ? 0.016 : 0.14),
-                          OSColors.cyan.withValues(alpha: dark ? 0.07 : 0.10),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: -12,
-                right: -12,
-                top: 24,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(-0.20, -0.55),
-                        radius: 0.86,
-                        colors: [
-                          OSColors.blue.withValues(alpha: dark ? 0.10 : 0.13),
-                          OSColors.cyan.withValues(alpha: dark ? 0.036 : 0.060),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: narrow ? 34 : 52,
-                right: narrow ? 34 : 52,
-                top: narrow ? 58 : 72,
-                child: IgnorePointer(
-                  child: Container(
-                    height: 1,
-                    decoration: BoxDecoration(
-                      borderRadius: OSRadius.pillBr,
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.transparent,
-                          Colors.white.withValues(alpha: dark ? 0.10 : 0.34),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                right: narrow ? 18 : 38,
-                top: narrow ? 28 : 42,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 112,
-                    height: 112,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          OSColors.indigo.withValues(alpha: dark ? 0.07 : 0.09),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: narrow ? 22 : 92,
-                left: narrow ? 22 : 96,
-                right: narrow ? 22 : 96,
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: narrow ? 12 : 18,
-                    vertical: narrow ? 11 : 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: dark
-                        ? Colors.white.withValues(alpha: 0.042)
-                        : Colors.white.withValues(alpha: 0.62),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: dark
-                          ? Colors.white.withValues(alpha: 0.070)
-                          : Colors.white.withValues(alpha: 0.76),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color:
-                            Colors.black.withValues(alpha: dark ? 0.18 : 0.06),
-                        blurRadius: 22,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: narrow ? 30 : 34,
-                        height: narrow ? 30 : 34,
-                        decoration: BoxDecoration(
-                          color: OSColors.indigo.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        child: const Icon(
-                          Icons.route_rounded,
-                          color: OSColors.indigo,
-                          size: 18,
-                        ),
-                      ),
-                      SizedBox(width: narrow ? 9 : 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Today\'s command path',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: narrow ? 12.5 : 13,
-                                fontWeight: FontWeight.w900,
-                                color: OSColors.text(dark),
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'Open a folder above, or jump to Classes, Planner, Knowledge Hub, or Ask InstructOS.',
-                              maxLines: narrow ? 1 : 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: narrow ? 10.5 : 11.5,
-                                height: 1.3,
-                                color: OSColors.textSecondary(dark),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _HomeMiniAppWindow extends StatelessWidget {
   const _HomeMiniAppWindow({
     super.key,
@@ -2103,7 +2153,7 @@ String? _miniAppFullRoute(_HomeMiniApp app) {
     _HomeMiniApp.today ||
     _HomeMiniApp.tasks =>
       AppRoutes.osPlanner,
-    _HomeMiniApp.classes || _HomeMiniApp.insights => AppRoutes.classes,
+    _HomeMiniApp.classes || _HomeMiniApp.insights => AppRoutes.osClasses,
     _HomeMiniApp.weather || _HomeMiniApp.audio || _HomeMiniApp.ask => null,
   };
 }
@@ -3098,137 +3148,38 @@ class _WeatherDetailGrid extends StatelessWidget {
 
 class _MessagesMiniAppContent extends StatelessWidget {
   const _MessagesMiniAppContent({required this.unread});
-
   final int unread;
-
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDark;
-    final conversations = [
-      (
-        sender: unread == 0 ? 'Staff room' : 'Unread channels',
-        snippet: unread == 0
-            ? 'Recent class and staff threads are ready.'
-            : '$unread conversation${unread == 1 ? '' : 's'} waiting for review.',
-        status: unread == 0 ? 'quiet' : 'now',
-        accent: OSColors.cyan,
-        unread: unread > 0,
-      ),
-      (
-        sender: 'Class channels',
-        snippet: 'Families, students, and staff threads.',
-        status: 'live',
-        accent: OSColors.blue,
-        unread: false,
-      ),
-      (
-        sender: 'Announcements',
-        snippet: 'School-wide updates and broadcast notes.',
-        status: 'school',
-        accent: OSColors.indigo,
-        unread: false,
-      ),
-    ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth > 560;
-        final list = Column(
-          children: [
-            _MiniSearchField(label: 'Search conversations'),
-            const SizedBox(height: 10),
-            for (int index = 0; index < conversations.length; index++) ...[
-              _FolderMessagePreview(
-                sender: conversations[index].sender,
-                snippet: conversations[index].snippet,
-                status: conversations[index].status,
-                unread: conversations[index].unread,
-                accent: conversations[index].accent,
-                onTap: () {},
-              ),
-              if (index != conversations.length - 1) const SizedBox(height: 8),
-            ],
-          ],
-        );
-
-        final thread = Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: dark
-                ? Colors.white.withValues(alpha: 0.032)
-                : Colors.white.withValues(alpha: 0.58),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: dark
-                  ? Colors.white.withValues(alpha: 0.055)
-                  : Colors.white.withValues(alpha: 0.68),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  _MiniAvatar(label: unread == 0 ? 'S' : 'U'),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      unread == 0 ? 'Staff room' : 'Unread channels',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        color: OSColors.text(dark),
-                      ),
-                    ),
-                  ),
-                  _StatusPill(
-                    label: unread == 0 ? 'quiet' : '$unread unread',
-                    accent: unread == 0 ? OSColors.green : OSColors.urgent,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              _MessageBubble(
-                text: unread == 0
-                    ? 'No urgent messages are waiting right now.'
-                    : 'There are updates waiting for review before your next handoff.',
-                incoming: true,
-              ),
-              const SizedBox(height: 8),
-              const _MessageBubble(
-                text: 'Class channels are ready for a quick scan from Home.',
-                incoming: true,
-              ),
-              const SizedBox(height: 8),
-              const _MessageBubble(
-                text:
-                    'Open full messages when you need to reply or manage channels.',
-                incoming: false,
-              ),
-              const SizedBox(height: 8),
-              const _MessageBubble(
-                text: 'This quick view keeps the lesson surface open.',
-                incoming: true,
-              ),
-              const SizedBox(height: 12),
-              _MiniInputBar(label: 'Reply from full Messages'),
-            ],
-          ),
-        );
-
-        if (!wide) {
-          return Column(children: [list, const SizedBox(height: 12), thread]);
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 250, child: list),
-            const SizedBox(width: 12),
-            Expanded(child: thread),
-          ],
-        );
-      },
-    );
+    final service = context.watch<CommunicationService>();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('$unread unread updates',
+          style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 12),
+      if (service.isLoading)
+        const LinearProgressIndicator()
+      else if (service.channels.isEmpty)
+        const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Text('No message channels are available in this workspace.'))
+      else
+        for (final channel in service.channels.take(5))
+          ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(channel.name),
+              subtitle: Text(channel.lastMessagePreview ?? channel.description,
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                service.selectChannel(channel.channelId);
+                context.go(AppRoutes.communication);
+              }),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+          onPressed: () => context.go(AppRoutes.communication),
+          icon: const Icon(Icons.forum_outlined),
+          label: const Text('Open Messages')),
+    ]);
   }
 }
 
@@ -3421,73 +3372,6 @@ class _FocusAudioMiniAppContent extends StatelessWidget {
   }
 }
 
-class _MiniSearchField extends StatelessWidget {
-  const _MiniSearchField({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: dark
-            ? Colors.white.withValues(alpha: 0.035)
-            : Colors.white.withValues(alpha: 0.62),
-        borderRadius: OSRadius.pillBr,
-        border: Border.all(
-          color: dark
-              ? Colors.white.withValues(alpha: 0.055)
-              : Colors.white.withValues(alpha: 0.72),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.search_rounded, size: 16, color: OSColors.textMuted(dark)),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: OSColors.textMuted(dark)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniAvatar extends StatelessWidget {
-  const _MiniAvatar({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 34,
-      height: 34,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: [
-            OSColors.cyan.withValues(alpha: 0.44),
-            OSColors.indigo.withValues(alpha: 0.24),
-          ],
-        ),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w900,
-          color: Colors.white,
-        ),
-      ),
-    );
-  }
-}
-
 class _StatusPill extends StatelessWidget {
   const _StatusPill({required this.label, required this.accent});
 
@@ -3511,48 +3395,6 @@ class _StatusPill extends StatelessWidget {
           fontSize: 10.5,
           fontWeight: FontWeight.w900,
           color: accent,
-        ),
-      ),
-    );
-  }
-}
-
-class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.text, required this.incoming});
-
-  final String text;
-  final bool incoming;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    return Align(
-      alignment: incoming ? Alignment.centerLeft : Alignment.centerRight,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 420),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: incoming
-              ? (dark
-                  ? Colors.white.withValues(alpha: 0.050)
-                  : Colors.white.withValues(alpha: 0.72))
-              : OSColors.cyan.withValues(alpha: dark ? 0.18 : 0.12),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: incoming
-                ? (dark
-                    ? Colors.white.withValues(alpha: 0.060)
-                    : Colors.white.withValues(alpha: 0.80))
-                : OSColors.cyan.withValues(alpha: 0.20),
-          ),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.35,
-            color: OSColors.text(dark),
-          ),
         ),
       ),
     );
@@ -3808,12 +3650,12 @@ class _ClassesFolderContent extends StatelessWidget {
       actionIcon: Icons.class_rounded,
       onAction: () => context.go(
         classes.isEmpty
-            ? AppRoutes.classes
+            ? AppRoutes.osClasses
             : AppRoutes.osClassWorkspace(classes.first.classId),
       ),
       secondaryLabel: classes.length > 1 ? 'View all' : null,
       onSecondary:
-          classes.length > 1 ? () => context.go(AppRoutes.classes) : null,
+          classes.length > 1 ? () => context.go(AppRoutes.osClasses) : null,
       child: Column(
         children: [
           if (visible.isEmpty)
@@ -4105,7 +3947,7 @@ class _InsightsFolderContent extends StatelessWidget {
       subtitle: 'Compact load, attention, and class health indicators.',
       actionLabel: 'Open Classes',
       actionIcon: Icons.class_rounded,
-      onAction: () => context.go(AppRoutes.classes),
+      onAction: () => context.go(AppRoutes.osClasses),
       child: Wrap(
         spacing: 10,
         runSpacing: 10,
@@ -4114,13 +3956,13 @@ class _InsightsFolderContent extends StatelessWidget {
             label: 'Classes',
             value: '$classCount',
             accent: OSColors.green,
-            onTap: () => context.go(AppRoutes.classes),
+            onTap: () => context.go(AppRoutes.osClasses),
           ),
           _FolderMetric(
             label: 'Students',
             value: '$totalStudents',
             accent: OSColors.cyan,
-            onTap: () => context.go(AppRoutes.classes),
+            onTap: () => context.go(AppRoutes.osClasses),
           ),
           _FolderMetric(
             label: 'Messages',
@@ -4618,6 +4460,7 @@ class _HomeStackedLayoutState extends State<_HomeStackedLayout> {
   static const String _miniAppTapRegionGroup = 'home-mini-app-stacked';
   _HomeMiniApp? _selectedMiniApp;
   Class? _selectedClassPreview;
+  bool _secondaryToolsOpen = true;
 
   void _closeMiniApp() {
     if (_selectedMiniApp != null) {
@@ -4656,6 +4499,16 @@ class _HomeStackedLayoutState extends State<_HomeStackedLayout> {
     });
   }
 
+  void _toggleSecondaryTools() {
+    setState(() {
+      _secondaryToolsOpen = !_secondaryToolsOpen;
+      if (!_secondaryToolsOpen) {
+        _selectedMiniApp = null;
+        _selectedClassPreview = null;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final stageHeight = widget.width < 700 ? 404.0 : 448.0;
@@ -4674,82 +4527,91 @@ class _HomeStackedLayoutState extends State<_HomeStackedLayout> {
           onThemeTap: widget.onThemeTap,
           onWallpaperTap: widget.onWallpaperTap,
         ),
-        const SizedBox(height: 18),
-        SizedBox(
-          height: stageHeight,
-          child: _HomeStagePanel(
-            teacherName: widget.teacherName,
-            schoolName: widget.schoolName,
-            primaryClass: widget.primaryClass,
-            primaryReminder: widget.primaryReminder,
-            classCount: widget.classes.length,
-            totalStudents: widget.totalStudents,
-            unread: widget.unread,
-            reminderCount: widget.reminders.length,
-            now: widget.now,
-            compact: true,
-            onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
-            onPlannerTap: () => _openMiniApp(_HomeMiniApp.agenda),
-            onClassesTap: () => _openMiniApp(_HomeMiniApp.classes),
-            onInboxTap: () => context.go(AppRoutes.osInbox),
+        const SizedBox(height: 14),
+        TeacherHomeIntegrationPanel(
+          primaryClass: widget.primaryClass,
+          classes: widget.classes,
+          primaryReminder: widget.primaryReminder,
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: _toggleSecondaryTools,
+            icon: Icon(
+              _secondaryToolsOpen
+                  ? Icons.expand_less_rounded
+                  : Icons.tune_rounded,
+            ),
+            label: Text(
+              _secondaryToolsOpen ? 'Hide Home tools' : 'More Home tools',
+            ),
           ),
         ),
-        const SizedBox(height: 14),
-        _HomeWorkspaceFolderStrip(
-          selected: _folderForMiniApp(_selectedMiniApp),
-          classCount: widget.classes.length,
-          reminderCount: widget.reminders.length,
-          unread: widget.unread,
-          onSelected: _toggleFolder,
-        ),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInOut,
-          transitionBuilder: _homeFolderTransition,
-          child: _selectedMiniApp == null
-              ? const Padding(
-                  key: ValueKey('workspace-closed'),
-                  padding: EdgeInsets.only(top: 14),
-                  child: _HomeCalmWorkspaceFloor(),
-                )
-              : TapRegion(
-                  groupId: _miniAppTapRegionGroup,
-                  onTapOutside: (_) => _closeMiniApp(),
-                  child: Padding(
-                    key: ValueKey(_selectedMiniApp),
-                    padding: const EdgeInsets.only(top: 14),
-                    child: _HomeMiniAppWindow(
-                      app: _selectedMiniApp!,
-                      primaryClass: widget.primaryClass,
-                      classes: widget.classes,
-                      reminders: widget.reminders,
-                      unread: widget.unread,
-                      totalStudents: widget.totalStudents,
-                      classStudentCounts: widget.classStudentCounts,
-                      now: widget.now,
-                      selectedClass: _selectedClassPreview,
-                      onClose: _closeMiniApp,
-                    ),
-                  ),
-                ),
-        ),
-        const SizedBox(height: 16),
-        _HomeShortcutShelf(
-          unread: widget.unread,
-          onLauncherTap: widget.onLauncherTap,
-          onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
-        ),
-        const SizedBox(height: 16),
-        _HomeUtilityRail(
-          unread: widget.unread,
-          reminders: widget.reminders,
-          reminderCount: widget.reminders.length,
-          onAudioTap: () => _openMiniApp(_HomeMiniApp.audio),
-          onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
-          onAgendaTap: () => _openMiniApp(_HomeMiniApp.agenda),
-          onWeatherTap: () => _openMiniApp(_HomeMiniApp.weather),
-        ),
+        if (_secondaryToolsOpen) ...[
+          const SizedBox(height: 14),
+          SizedBox(
+            height: stageHeight,
+            child: _HomeStagePanel(
+              teacherName: widget.teacherName,
+              schoolName: widget.schoolName,
+              primaryClass: widget.primaryClass,
+              primaryReminder: widget.primaryReminder,
+              classCount: widget.classes.length,
+              totalStudents: widget.totalStudents,
+              unread: widget.unread,
+              reminderCount: widget.reminders.length,
+              now: widget.now,
+              compact: true,
+              onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
+              onPlannerTap: () => _openMiniApp(_HomeMiniApp.agenda),
+              onClassesTap: () => _openMiniApp(_HomeMiniApp.classes),
+              onInboxTap: () => context.go(AppRoutes.osInbox),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _HomeWorkspaceFolderStrip(
+            selected: _folderForMiniApp(_selectedMiniApp),
+            classCount: widget.classes.length,
+            reminderCount: widget.reminders.length,
+            unread: widget.unread,
+            onSelected: _toggleFolder,
+          ),
+          if (_selectedMiniApp != null) ...[
+            const SizedBox(height: 14),
+            TapRegion(
+              groupId: _miniAppTapRegionGroup,
+              onTapOutside: (_) => _closeMiniApp(),
+              child: _HomeMiniAppWindow(
+                key: ValueKey(_selectedMiniApp),
+                app: _selectedMiniApp!,
+                primaryClass: widget.primaryClass,
+                classes: widget.classes,
+                reminders: widget.reminders,
+                unread: widget.unread,
+                totalStudents: widget.totalStudents,
+                classStudentCounts: widget.classStudentCounts,
+                now: widget.now,
+                selectedClass: _selectedClassPreview,
+                onClose: _closeMiniApp,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          _HomeShortcutShelf(
+            unread: widget.unread,
+            onLauncherTap: widget.onLauncherTap,
+            onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
+          ),
+          const SizedBox(height: 16),
+          _HomeUtilityRail(
+            unread: widget.unread,
+            reminders: widget.reminders,
+            reminderCount: widget.reminders.length,
+            onMessagesTap: () => _openMiniApp(_HomeMiniApp.messages),
+            onAgendaTap: () => _openMiniApp(_HomeMiniApp.agenda),
+          ),
+        ],
         const SizedBox(height: 112),
       ],
     );
@@ -5897,7 +5759,7 @@ class _HomeStagePanel extends StatelessWidget {
                   Column(
                     children: [
                       _StageSpotlightTile(
-                        title: 'Next class',
+                        title: 'Teaching context',
                         icon: Icons.class_rounded,
                         accent: OSColors.green,
                         headline: primaryClass?.className ?? 'No class ready',
@@ -6275,11 +6137,15 @@ class _HomeShortcutShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     final showLauncher = MediaQuery.sizeOf(context).width < 560;
     final shortcuts = <_HomeShortcutData>[
+      _shortcutFromApp(
+        OSAppId.whiteboard,
+        onTap: () => context.push(AppRoutes.whiteboard),
+      ),
       _shortcutFromApp(OSAppId.teach,
           onTap: () => context.go(AppRoutes.osTeach)),
       _shortcutFromApp(
         OSAppId.classes,
-        onTap: () => context.go(AppRoutes.classes),
+        onTap: () => context.go(AppRoutes.osClasses),
       ),
       _shortcutFromApp(
         OSAppId.planner,
@@ -6294,10 +6160,7 @@ class _HomeShortcutShelf extends StatelessWidget {
         onTap: onMessagesTap,
         badge: unread > 0 ? '$unread' : null,
       ),
-      _shortcutFromApp(
-        OSAppId.whiteboard,
-        onTap: () => context.push(AppRoutes.whiteboard),
-      ),
+
       if (showLauncher)
         _HomeShortcutData(
           label: 'Launcher',
@@ -6499,166 +6362,6 @@ class _HomeShortcutIcon extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _HomeWeatherPanel extends StatefulWidget {
-  const _HomeWeatherPanel({this.embedded = false, this.onTap});
-
-  final bool embedded;
-  final VoidCallback? onTap;
-
-  @override
-  State<_HomeWeatherPanel> createState() => _HomeWeatherPanelState();
-}
-
-class _HomeWeatherPanelState extends State<_HomeWeatherPanel> {
-  late final DashboardWeatherService _service = DashboardWeatherService();
-  late final Future<DashboardWeatherSnapshot> _weather =
-      _service.fetchForecast();
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-
-    return FutureBuilder<DashboardWeatherSnapshot>(
-      future: _weather,
-      builder: (context, snapshot) {
-        final data = snapshot.data;
-        final loading = snapshot.connectionState == ConnectionState.waiting;
-        final hasError = snapshot.hasError && data == null;
-        final forecast =
-            data?.forecast.take(2).toList() ?? const <DashboardForecastDay>[];
-        final mood = _weatherMood(data?.weatherCode, DateTime.now(), dark);
-        final textOnWeather = _weatherTextColor(mood, dark);
-        final mutedOnWeather = _weatherMutedTextColor(mood, dark);
-        final iconOnWeather = _weatherAccentColor(mood, dark);
-
-        final tempLabel = hasError
-            ? '--'
-            : loading
-                ? '--'
-                : '${data!.temperatureC.round()} C';
-        final conditionLabel = hasError
-            ? 'Forecast unavailable'
-            : loading
-                ? 'Checking forecast'
-                : _weatherLabel(data!.weatherCode);
-        final locationLabel = hasError
-            ? 'Forecast is unavailable. Check your connection.'
-            : loading
-                ? 'Taichung City'
-                : '${data!.locationName} / feels like ${data.apparentTempC.round()} C';
-
-        final gap = widget.embedded ? 10.0 : 18.0;
-        final tempSize = widget.embedded ? 38.0 : 46.0;
-        final content = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Local conditions'.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: WorkspaceTypography.eyebrow(context)?.copyWith(
-                      color: textOnWeather.withValues(alpha: 0.72),
-                    ),
-                  ),
-                ),
-                Icon(
-                  data == null
-                      ? Icons.cloud_queue_rounded
-                      : _weatherIcon(data.weatherCode),
-                  color: iconOnWeather.withValues(alpha: 0.96),
-                  size: 24,
-                ),
-              ],
-            ),
-            SizedBox(height: gap),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  tempLabel,
-                  style: TextStyle(
-                    fontSize: tempSize,
-                    height: 0.92,
-                    fontWeight: FontWeight.w900,
-                    color: textOnWeather,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          conditionLabel,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 17,
-                            height: 1.08,
-                            fontWeight: FontWeight.w900,
-                            color: textOnWeather,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          locationLabel,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.25,
-                            fontWeight: FontWeight.w600,
-                            color: mutedOnWeather,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (forecast.isNotEmpty) ...[
-              SizedBox(height: widget.embedded ? 12 : 18),
-              Row(
-                children: [
-                  for (int index = 0; index < forecast.length; index++) ...[
-                    if (index > 0) const SizedBox(width: 8),
-                    Expanded(
-                      child: _WeatherForecastTile(
-                        day: forecast[index],
-                        textColor: textOnWeather,
-                        mutedColor: mutedOnWeather,
-                        iconColor: iconOnWeather,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ],
-        );
-        final frame = _WeatherWidgetFrame(
-          mood: mood,
-          embedded: widget.embedded,
-          child: content,
-        );
-        if (widget.onTap == null) return frame;
-        return OSTouchFeedback(
-          onTap: widget.onTap!,
-          borderRadius: BorderRadius.circular(widget.embedded ? 24 : 28),
-          minSize: Size(180, widget.embedded ? 166 : 220),
-          child: frame,
-        );
-      },
     );
   }
 }
@@ -6902,133 +6605,6 @@ class _WeatherForecastTile extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _HomeAudioPanel extends StatelessWidget {
-  const _HomeAudioPanel({
-    required this.onTap,
-    this.embedded = false,
-    this.compact = false,
-  });
-
-  final VoidCallback onTap;
-  final bool embedded;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    final content = Container(
-      padding: EdgeInsets.all(compact ? 11 : 13),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          colors: dark
-              ? const [Color(0xFF1B2137), Color(0xFF101827)]
-              : const [Color(0xFFFFFFFF), Color(0xFFEAF4FF)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(
-          color: dark
-              ? Colors.white.withValues(alpha: 0.075)
-              : Colors.white.withValues(alpha: 0.80),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (!compact) ...[
-                const _AudioArtwork(),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const _PanelEyebrow(label: 'Focus Audio Preview'),
-                    const SizedBox(height: 5),
-                    Text(
-                      'Sound cues',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: OSColors.text(dark),
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Preview only: playback is coming soon.',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.35,
-                        color: OSColors.textSecondary(dark),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              _RoundPlayButton(size: compact ? 32 : 34),
-            ],
-          ),
-          SizedBox(height: compact ? 9 : 12),
-          ClipRRect(
-            borderRadius: OSRadius.pillBr,
-            child: LinearProgressIndicator(
-              minHeight: 4,
-              value: 0.58,
-              backgroundColor:
-                  Colors.white.withValues(alpha: dark ? 0.08 : 0.46),
-              valueColor: AlwaysStoppedAnimation<Color>(
-                OSColors.cyan.withValues(alpha: dark ? 0.92 : 0.82),
-              ),
-            ),
-          ),
-          SizedBox(height: compact ? 8 : 10),
-          Row(
-            children: [
-              const Expanded(child: _MiniEqualizer()),
-              const SizedBox(width: 12),
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: dark ? 0.055 : 0.58),
-                ),
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: OSColors.textMuted(dark),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-
-    return OSTouchFeedback(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(28),
-      minSize: Size(180, compact ? 92 : 118),
-      child: embedded
-          ? _RailSection(child: content)
-          : _GlassPanel(
-              tone: _HomePanelTone.whisper,
-              radius: 28,
-              padding: const EdgeInsets.all(16),
-              child: content,
-            ),
     );
   }
 }
@@ -7862,7 +7438,7 @@ String _weatherLabel(int code) {
 
 String _stageHeadline(String teacherName, Class? primaryClass) {
   if (primaryClass != null) {
-    return 'Ready for ${primaryClass.className}';
+    return 'Teaching context · ${primaryClass.className}';
   }
   if (teacherName.isNotEmpty && teacherName != 'Teacher') {
     return 'Welcome back, $teacherName';
@@ -7885,7 +7461,7 @@ String _stageSupportLine({
     return '$unread unread conversation${unread == 1 ? '' : 's'} waiting in Messages. Keep the day moving from this quiet command center.';
   }
   if (primaryClass != null) {
-    return '${primaryClass.subject} is ready as your lead classroom. $classCount class workspace${classCount == 1 ? '' : 's'} available from $schoolName.';
+    return '${primaryClass.subject} workspace ready. $classCount active class${classCount == 1 ? '' : 'es'} available from $schoolName.';
   }
   return 'Open a class workspace or start Teach when the room is ready.';
 }

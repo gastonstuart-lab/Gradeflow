@@ -8,10 +8,14 @@ import 'package:gradeflow/services/firebase_service.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
 import 'package:gradeflow/services/migration_service.dart';
+import 'package:gradeflow/config/planner_v2_staging_safety.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 
 class AuthService extends ChangeNotifier {
   static const String _currentUserKey = 'current_user';
   static const String _usersKey = 'users';
+
+  static const bool demoLoginAvailable = GradeFlowExistingProjectPreview.enabled;
   User? _currentUser;
   bool _isLoading = false;
   bool _initialized = false;
@@ -41,17 +45,15 @@ class AuthService extends ChangeNotifier {
         if (u != null) {
           _currentUser = _userFromFirebase(u);
           await RepositoryFactory.initialize(userId: u.uid);
-          await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+          if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+            await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+          }
           return;
         }
       }
 
-      final prefs = await SharedPreferences.getInstance();
-      final userJson = prefs.getString(_currentUserKey);
-      if (userJson != null) {
-        _currentUser =
-            User.fromJson(json.decode(userJson) as Map<String, dynamic>);
-      }
+      // A remembered profile is not proof of Firebase authentication.
+      // Preserve the cache for recovery, but require sign-in to restore access.
     } catch (e) {
       debugPrint('Failed to load current user: $e');
     } finally {
@@ -116,7 +118,9 @@ class AuthService extends ChangeNotifier {
 
         _currentUser = _userFromFirebase(u);
         await RepositoryFactory.initialize(userId: u.uid);
-        await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+        if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+          await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+        }
 
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(
@@ -159,7 +163,9 @@ class AuthService extends ChangeNotifier {
 
       _currentUser = _userFromFirebase(u);
       await RepositoryFactory.initialize(userId: u.uid);
-      await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+      if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+        await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+      }
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
@@ -181,8 +187,20 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Prefer Firebase Auth when available (production).
-      if (FirebaseService.isAvailable) {
+      // The only local login allowed in an existing-project preview is the
+      // explicitly requested synthetic demo teacher. It NEVER uses Firestore
+      // and cannot be used to bypass Firebase for real teacher accounts.
+      final previewDemo = GradeFlowExistingProjectPreview.isSyntheticDemoLogin(
+        email: email,
+        password: password,
+      );
+      if (previewDemo && FirebaseService.isAvailable &&
+          fb.FirebaseAuth.instance.currentUser != null) {
+        await fb.FirebaseAuth.instance.signOut();
+      }
+
+      // Prefer Firebase Auth for all real teachers, including on previews.
+      if (FirebaseService.isAvailable && !previewDemo) {
         try {
           final cred = await fb.FirebaseAuth.instance
               .signInWithEmailAndPassword(
@@ -191,7 +209,9 @@ class AuthService extends ChangeNotifier {
           if (u != null) {
             _currentUser = _userFromFirebase(u);
             await RepositoryFactory.initialize(userId: u.uid);
-            await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+            if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+              await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+            }
 
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString(
@@ -202,9 +222,17 @@ class AuthService extends ChangeNotifier {
             return true;
           }
         } catch (e) {
-          // Fall back to local login (demo/offline) if Firebase login fails.
-          debugPrint('Firebase email/password login failed (falling back): $e');
+          // Authentication failures must never authorize a cached local profile.
+          debugPrint('Firebase email/password login failed: $e');
         }
+      }
+
+      // Local profiles have no password verifier. Only the explicit preview
+      // demo credentials can authorize a local session.
+      if (!previewDemo) {
+        _isLoading = false;
+        notifyListeners();
+        return false;
       }
 
       // Local-only account login (demo/offline mode).
@@ -216,7 +244,8 @@ class AuthService extends ChangeNotifier {
       if (usersJson != null) {
         final List<dynamic> usersList = json.decode(usersJson) as List;
         final userMap = usersList.firstWhere(
-          (u) => (u as Map<String, dynamic>)['email'] == email,
+          (u) => (u as Map<String, dynamic>)['email'] == 'teacher@demo.com' &&
+              u['userId'] == 'demo-teacher-1',
           orElse: () => null,
         );
 
@@ -243,6 +272,9 @@ class AuthService extends ChangeNotifier {
 
   Future<bool> register(
       String email, String fullName, String? schoolName) async {
+    // The local-only registration screen is not allowed to create demo users
+    // in the authenticated staging deployment.
+    if (PlannerV2StagingSafety.authenticatedV2Mode) return false;
     _isLoading = true;
     notifyListeners();
 
@@ -349,11 +381,18 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> seedDemoUser() async {
+    if (!demoLoginAvailable) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final usersJson = prefs.getString(_usersKey);
 
-      if (usersJson == null) {
+      final users = usersJson == null
+          ? <dynamic>[]
+          : json.decode(usersJson) as List<dynamic>;
+      final hasDemo = users.any((entry) =>
+          entry is Map && entry['userId'] == 'demo-teacher-1' &&
+          entry['email'] == 'teacher@demo.com');
+      if (!hasDemo) {
         final demoUser = User(
           userId: 'demo-teacher-1',
           email: 'teacher@demo.com',
@@ -363,7 +402,7 @@ class AuthService extends ChangeNotifier {
           updatedAt: DateTime.now(),
         );
 
-        await prefs.setString(_usersKey, json.encode([demoUser.toJson()]));
+        await prefs.setString(_usersKey, json.encode([...users, demoUser.toJson()]));
         debugPrint('Demo user seeded successfully');
       }
     } catch (e) {

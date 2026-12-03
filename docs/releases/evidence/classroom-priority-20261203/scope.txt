@@ -1,0 +1,3 @@
+PASS: seven reviewed application blobs; all other application code matches live.
+PASS: academic writers, participation boundary, assets, dependencies and Studio match live.
+PASS: main communication containment, Functions and release controls retained exactly.

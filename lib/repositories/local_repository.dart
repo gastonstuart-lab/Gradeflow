@@ -36,39 +36,52 @@ class LocalRepository implements DataRepository {
   static const String _seatingAssignedRoomPrefix = 'seating_room_setup_';
   static const String _roomSetupsKey = 'room_setups';
 
-  // Write queue to serialize SharedPreferences operations
-  final List<Future<void> Function()> _writeQueue = [];
-  final Set<Future<void>> _pendingWrites = {};
+  // Every write must wait for the preceding write to finish. The previous
+  // queue removed the in-flight operation before awaiting it, so a second
+  // enqueue could start a concurrent processor and even report completion
+  // while the first write was still pending.
+  Future<void> _writeTail = Future<void>.value();
+  int _outstandingWrites = 0;
 
-  Future<void> _enqueueWrite(Future<void> Function() operation) async {
-    _writeQueue.add(operation);
-    if (_writeQueue.length == 1) {
-      await _processQueue();
-    }
+  Future<void> _enqueueWrite(Future<void> Function() operation) {
+    // An idle queue starts immediately, as the original repository did.
+    // Deferring even the first operation via Future.then can deadlock
+    // Flutter's fake-async widget tests before their first pump.
+    final wasIdle = _outstandingWrites == 0;
+    _outstandingWrites++;
+    final Future<void> write = wasIdle
+        ? Future<void>.sync(operation)
+        : _writeTail.then((_) => operation());
+
+    // Keep the serialization chain alive after a rejected write, while the
+    // *individual caller* still receives that write's original exception.
+    _writeTail = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return write.whenComplete(() {
+      _outstandingWrites--;
+    });
   }
 
-  Future<void> _processQueue() async {
-    while (_writeQueue.isNotEmpty) {
-      final operation = _writeQueue.removeAt(0);
-      final future = operation();
-      _pendingWrites.add(future);
-      try {
-        await future;
-      } finally {
-        _pendingWrites.remove(future);
+  @override
+  Future<bool> hasPendingWrites() async => _outstandingWrites > 0;
+
+  @override
+  Future<void> flushPendingWrites() => _writeTail;
+
+  // A failed SharedPreferences write may already have changed its cache.
+  // Reload it before exposing failure so a retry cannot mistake cached data
+  // for a durably saved score.
+  Future<void> _saveAcademicString(SharedPreferences prefs, String key, String value, {String failureMessage = 'Gradebook storage rejected the write.'}) async {
+    try {
+      if (!await prefs.setString(key, value)) {
+        throw StateError(failureMessage);
       }
+    } catch (_) {
+      try { await prefs.reload(); } catch (_) { /* Preserve the write error. */ }
+      rethrow;
     }
-  }
-
-  @override
-  Future<bool> hasPendingWrites() async {
-    return _pendingWrites.isNotEmpty || _writeQueue.isNotEmpty;
-  }
-
-  @override
-  Future<void> flushPendingWrites() async {
-    await _processQueue();
-    await Future.wait(_pendingWrites.toList());
   }
 
   // Students
@@ -96,7 +109,8 @@ class LocalRepository implements DataRepository {
     await _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
       final String data = json.encode(students.map((s) => s.toJson()).toList());
-      await prefs.setString('$_studentsKeyPrefix$classId', data);
+      await _saveAcademicString(prefs, '$_studentsKeyPrefix$classId', data,
+          failureMessage: 'Roster storage rejected the write.');
     });
   }
 
@@ -122,7 +136,8 @@ class LocalRepository implements DataRepository {
     await _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
       final String data = json.encode(classes.map((c) => c.toJson()).toList());
-      await prefs.setString(_classesKey, data);
+      await _saveAcademicString(prefs, _classesKey, data,
+          failureMessage: 'Class storage rejected the write.');
     });
   }
 
@@ -173,7 +188,7 @@ class LocalRepository implements DataRepository {
     await _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
       final String data = json.encode(items.map((i) => i.toJson()).toList());
-      await prefs.setString('$_gradeItemsKeyPrefix$classId', data);
+      await _saveAcademicString(prefs, '$_gradeItemsKeyPrefix$classId', data);
     });
   }
 
@@ -212,7 +227,7 @@ class LocalRepository implements DataRepository {
     await _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
       final String data = json.encode(scores.map((s) => s.toJson()).toList());
-      await prefs.setString('$_scoresKeyPrefix${classId}_$gradeItemId', data);
+      await _saveAcademicString(prefs, '$_scoresKeyPrefix${classId}_$gradeItemId', data);
     });
   }
 
@@ -259,7 +274,7 @@ class LocalRepository implements DataRepository {
       if (list.length > maxEntries) {
         list = list.sublist(list.length - maxEntries);
       }
-      await prefs.setString(key, json.encode(list));
+      await _saveAcademicString(prefs, key, json.encode(list));
     });
   }
 
@@ -273,7 +288,7 @@ class LocalRepository implements DataRepository {
       List<Map<String, dynamic>> list =
           (json.decode(existing) as List).cast<Map<String, dynamic>>();
       list.removeWhere((e) => e['changeId'] == changeId);
-      await prefs.setString(key, json.encode(list));
+      await _saveAcademicString(prefs, key, json.encode(list));
     });
   }
 
@@ -306,7 +321,7 @@ class LocalRepository implements DataRepository {
     await _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
       final String data = json.encode(exams.map((e) => e.toJson()).toList());
-      await prefs.setString('$_examsKeyPrefix$classId', data);
+      await _saveAcademicString(prefs, '$_examsKeyPrefix$classId', data);
     });
   }
 
@@ -337,7 +352,7 @@ class LocalRepository implements DataRepository {
       final prefs = await SharedPreferences.getInstance();
       final String data =
           json.encode(categories.map((c) => c.toJson()).toList());
-      await prefs.setString('$_categoriesKeyPrefix$classId', data);
+      await _saveAcademicString(prefs, '$_categoriesKeyPrefix$classId', data);
     });
   }
 
@@ -379,7 +394,16 @@ class LocalRepository implements DataRepository {
     await _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
       final String data = json.encode(layouts.map((l) => l.toJson()).toList());
-      await prefs.setString('$_seatingLayoutsKeyPrefix$classId', data);
+      try {
+        if (!await prefs.setString('$_seatingLayoutsKeyPrefix$classId', data)) {
+          throw StateError('Room storage rejected the write.');
+        }
+      } catch (_) {
+        // SharedPreferences updates its cache before the platform write.
+        // Restore that cache too, so reopening cannot display an unsaved move.
+        try { await prefs.reload(); } catch (_) { /* Keep original error. */ }
+        rethrow;
+      }
     });
   }
 
@@ -411,7 +435,7 @@ class LocalRepository implements DataRepository {
       String classId, String layoutId) async {
     await _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('$_seatingActiveLayoutPrefix$classId', layoutId);
+      await _saveAcademicString(prefs, '$_seatingActiveLayoutPrefix$classId', layoutId, failureMessage: 'Room selection storage rejected the write.');
     });
   }
 
@@ -428,9 +452,14 @@ class LocalRepository implements DataRepository {
       final prefs = await SharedPreferences.getInstance();
       final key = '$_seatingAssignedRoomPrefix$classId';
       if (roomSetupId == null || roomSetupId.isEmpty) {
-        await prefs.remove(key);
+        try {
+          if (!await prefs.remove(key)) throw StateError('Room link storage rejected the write.');
+        } catch (_) {
+          try { await prefs.reload(); } catch (_) {}
+          rethrow;
+        }
       } else {
-        await prefs.setString(key, roomSetupId);
+        await _saveAcademicString(prefs, key, roomSetupId, failureMessage: 'Room link storage rejected the write.');
       }
     });
   }
@@ -452,7 +481,7 @@ class LocalRepository implements DataRepository {
       final prefs = await SharedPreferences.getInstance();
       final String data =
           json.encode(roomSetups.map((setup) => setup.toJson()).toList());
-      await prefs.setString(_roomSetupsKey, data);
+      await _saveAcademicString(prefs, _roomSetupsKey, data, failureMessage: 'Shared room storage rejected the write.');
     });
   }
 
@@ -469,7 +498,8 @@ class LocalRepository implements DataRepository {
         ..removeWhere((setup) => setup.roomSetupId == roomSetupId);
       final String updated =
           json.encode(roomSetups.map((setup) => setup.toJson()).toList());
-      await prefs.setString(_roomSetupsKey, updated);
+        await _saveAcademicString(prefs, _roomSetupsKey, updated,
+            failureMessage: 'Shared room cleanup rejected the write.');
     });
   }
 
