@@ -1,5 +1,16 @@
 # GradeFlow / InstructOS handover
 
+## Checkpoint — 3 December 2026 · Independent Work review preserved
+
+- Verified remote security/integration checkpoint: `review/comm-rc-7bba624` @ `728d6c352c070571fbbf0d56eb09cc26e81bda77`, based on candidate `7bba624e3947f8a38b1f8c8ae1f52ffedd99feeb`. Original candidate branch remains unchanged; no merge/deployment/cloud provisioning occurred.
+- Completed repairs: missing attendance/DM existence reads; shared attendance field injection and immutable identity; transactional attendance corrections clearing stale Office handling; Office/Documents tab routing; explicitly cleared private notes and safe note hydration; stale PDF/private-note results after account change; Storage exact canonical object + staff-role binding; corrected staging flags/config instructions and next-request PDF revocation wording. Already delivered bytes cannot be recalled.
+- Independently reproduced: original 72 Flutter tests; patched 74 tests; full analysis clean; 10 Functions unit tests and TypeScript checks; 31 B1–D emulator groups plus strengthened unified 12 groups. Main release compilation passed. Evidence and corrected checklist: [independent review](https://github.com/gastonstuart-lab/Gradeflow/blob/728d6c352c070571fbbf0d56eb09cc26e81bda77/docs/releases/communication-rc-independent-review-20261203.md).
+- Actual main-app browser rehearsal reproduced teacher attendance/private-note save → independent Office live update/reply/handled → Present correction with private sentinel absent from shared records. Two independent authenticated Chromium contexts, synthetic loopback-only accounts.
+- Messaging P0 runtime cause established: a newly created parent thread entered the local thread snapshot before server commit; its child message listener failed `permission-denied`, leaving the conversation pane empty while persisted bodies/sidebar previews worked. A targeted local change waits for commit acknowledgement before exposing new threads; fresh strict body-in-both-panes/reload checks passed. This follow-up is still being verified and is NOT included in `728d6c3`.
+- Continue from the same workspace. Follow [owner's reconciliation comment](https://github.com/gastonstuart-lab/Gradeflow/issues/198#issuecomment-7365985033). Remaining: simultaneous first creation, replies/unread, interrupted-send retry without duplicates, account/thread switching, revocation/confidentiality, department/class conversations, final real-app screenshots and staging acceptance gates. Do not duplicate patches in Antigravity.
+
+---
+
 Shared checkpoint for ChatGPT, Work, Codex and Antigravity. Sessions with access to the private repo can read this file. Sessions with write access can update it after a verified checkpoint.
 
 ## Checkpoint — 3 December 2026 (Taiwan · Surface Pro · Integrated Release Candidate, Consolidated Security Rules, Cloud Function PDF Delivery & Attendance → Office Integration)
