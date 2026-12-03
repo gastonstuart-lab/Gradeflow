@@ -1,5 +1,33 @@
-# GradeFlow / InstructOS handover
+﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — 3 December 2026 (Night) · Steps 2–5 Verified Complete Release Candidate (`f4ee868`)
+
+- **Candidate branch advanced & pushed:** `release/instructos-live-candidate-20261203` @ `f4ee8683c3fc57cb947861712cc09225d3f7ede5` (checkpoints `3c91d3a` → `da66f08` → `f4ee868`). Preserved `review/comm-rc-7bba624` (`391622b`), `#199` (`a7dfa0b`), `#190` (`a5f927f`), `main` (`5ebcaa9`), and live Hosting `9cf9151`. Zero production deploys, rules changes, or real-data modifications were performed.
+- **Step 2 closing gates (`3c91d3a`):**
+  - Extended `staging-tests/grading-periods-participation-emulator.test.mjs` and verified in isolated Auth + Firestore Rules + Functions emulators: **PASS 1..7 including PASS 6b** (lesson 2..7+ dynamic overflow creating `participation:lesson-7` & score `90`) and **PASS 6c** (full JSON backup of live class + `gradingPeriodBooks` + `periods` + `operations` → wipe → 404 verify → full restore → 100% field parity + idempotent `rolloverGradingPeriod` replay returning `replayed: true`).
+  - Added `test/grading_period_test.dart` historical Excel parity check (`HistoricalGradeExportAdapter.generateXlsx` vs `ExportService.generateXlsx` cell-for-cell on adopted legacy-v1 and `40%/60%` native-v2 headers): **25/25 PASS**.
+- **Step 3 sync, auth, Node 20 & Communication readiness (`3c91d3a`):**
+  - Added `staging-tests/timetable-sync-cloud-emulator.test.mjs`: verified email signup UID isolation and `/users/{uid}/teacherTimetableSync/current` round-trip reload + unauthenticated/cross-teacher `403` denials (**3/3 PASS**).
+  - Re-verified `staging-tests/communication-unified-emulator.test.mjs` against updated `firestore.staging.rules` + `storage.staging.rules` (**13/13 checks PASS**, incl. `getAuthorizedStaffDocumentPdf` & instant revocation).
+  - Audited `functions/src/*.ts` (`engines.node: "20"`, `es2022` CommonJS, zero Node 22/24-only APIs) + `npm test` in `functions`: **13/13 PASS**.
+  - Added safe dry-run-by-default CLI `scripts/provision-communication-staff.mjs` (`--apply --project <id> --confirm <id>` gate, Windows UTF-8 BOM handling, dry-run verified) and `docs/releases/communication-production-provisioning-runbook.md`.
+- **Step 4 independent Amber/Green improvements (`da66f08`):**
+  - **P06** (`lib/services/behaviour_policy_preferences.dart`, `PeriodParticipationDialog`, `ParticipationTeacherPanel`): persisted teacher customization of behaviour button labels and deduction points (`1–100`) without altering historical snapshotted events.
+  - **C08** (`lib/services/planner_quick_add_service.dart`, `UnifiedMessagesWorkspace`, `SchoolNoticesWorkspace`): added **To Planner** / **Add to Planner** review dialogs saving linked tasks into scoped `dashboard_reminders_v1:<uid>`.
+  - **C09** (`UnifiedMessagesWorkspace`): scoped search now also filters loaded message bodies inside active 1:1 threads and staff spaces with match count indicator (`dm-search-matches-pill`).
+  - **`dart analyze`** (0 issues on all 7 modified/test Dart files) & `test/step4_improvements_test.dart`: **3/3 PASS**.
+  - **W04/W05/W06** (`teacher-tools-preview/src/main.tsx`, `src/stickers.ts`, `src/style.css`, `scripts/vendor.mjs`): added class-scoped local draft auto-save & restore/dismiss banner (`W04`), persistent toolbar Pin / Auto-hide toggle (`W05`), and offline bundled educational SVG sticker search + local image upload insertion (`W06`, `npm run build` / `tsc --noEmit` **PASS**, Windows `vendor.mjs` unzip fallback added). Note: external third-party stock/GIF web search remains disabled pending API/cost/filtering approval.
+- **Step 5 protected release controls & combined build verification (`f4ee868`):**
+  - Reconciled `origin/main` release guards (`check-communication-containment.yml`, `verify-hosting-release-control.yml`, `publish-reviewed-classroom-20261130.yml`, `firebase.communication-containment.json`, `scripts/test-communication-containment.cjs`, `scripts/verify-hosting-release.sh`, `scripts/verify-hosting-release.test.mjs`) — `verify-hosting-release.test.mjs` **4/4 PASS**.
+  - Added `.github/workflows/publish-instructos-live-candidate-20261203.yml` (PR runs read-only checks; `workflow_dispatch` on `main` requires `action=deploy`, `confirmation=REPLACE`, `database_backup_verified=true`, WIF identity for `gradeflow-20260113`, clones `live` → `before-instructos-$GITHUB_RUN_ID`, deploys **Hosting only**, byte-verifies 10 endpoints).
+  - Built release Flutter Web (`GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=false`, `131.5s`) + Teaching Studio `dist/` → `build/web/teaching-studio`: **823 SHA-256 files verified** with all 8 core Flutter/Studio files present.
+- **52-row ledger summary & Red/Black owner approvals still required:**
+  - **Actually live on `gradeflow-20260113` (`9cf9151`):** `W01–W03`, `W04` manual export/PNG, `W07–W10`, `T04` baseline, `S03–S05` baseline.
+  - **Verified on `f4ee868` ready for protected Hosting cutover (`main` PR + manual `workflow_dispatch`):** `T01–T09` (home/timetable cloud sync & email signup), `C08–C09` (UI search & Planner add), `W04–W06` (draft recovery, bar pin, offline stickers & local image insert), `P06` preferences UI, `S01–S02`/`S07` protected workflow.
+  - **Verified on `f4ee868`, gated on Red/Black owner approval (`firestore.rules` + `storage.rules` + Cloud Functions + provisioning + `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true`):** `G01–G06` (period rollover, immutable score vault, backup/restore, historical XLSX), `P01–P05`/`P07`/`P08` (server participation & flag flip), `C01–C06`/`C11–C12` (Communication Centre live backend & staff provisioning via `scripts/provision-communication-staff.mjs`).
+  - **Genuinely unfinished / externally blocked:** `C07` conversation local file attachments, `C10` AI catch-up/deadline/draft reply, external third-party image/GIF search APIs (`W06` web API portion), and `S06` external compliance/pen-test sign-off.
+
+---
 ## Checkpoint — 3 December 2026 (Night) · Step 2 Grading Periods, Score Vault & Participation Trusted Backend (`6a67b57`)
 
 - **Candidate branch advanced:** `release/instructos-live-candidate-20261203` @ `6a67b57dec78cbbeb0b4e44e822555e37e11d058` (builds on `28be49f`). Preserved `review/comm-rc-7bba624` (`391622b`), `#199` (`a7dfa0b`), `main` (`5ebcaa9`), and live Hosting `9cf9151`. Production `firestore.rules` untouched; `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION` stays `false`; zero live merges, deployments, or real-data migrations performed.
