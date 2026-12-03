@@ -2,6 +2,34 @@
 
 Shared checkpoint for ChatGPT, Work, Codex and Antigravity. Sessions with access to the private repo can read this file. Sessions with write access can update it after a verified checkpoint.
 
+## Checkpoint — 3 December 2026 (Taiwan · Surface Pro · A3 Design Fidelity, Shared `CommunicationCentreView`, Real PDF Renderer & Teacher↔Office Replies Verified)
+
+- Implementation baseline branch: `commercial-basic/teacher-journey-parity` @ `e952e723e8c092d046bc9e6fd4070b6ace739a17` (**untouched**)
+- **New isolated feature branch pushed & verified:** `origin/feat/comm-a3-design-fidelity` @ `eed7547b953d978fdd7f50f9e5ac5d2f0d60d29c` (branched from `feat/comm-slice-d-attendance-office` @ `c287c7a2a42bd8975cc551eeb570567ff3a59f3f`; zero merges, zero force-pushes, zero `pubspec.yaml`/`pubspec.lock` changes, zero live Firebase/production rule changes).
+- **Classroom Display Phase 1A POC:** `origin/feat/classroom-display-phase1a-poc` @ `1f1b602ff6e27a4c61ddc0f0bef8c2a200b544a7` (**preserved untouched**).
+- **What changed (`eed7547`):**
+  1. **Shared `CommunicationCentreView` architecture (`lib/components/communication/`):** Both production `CommunicationHubScreen` (`lib/screens/communication_hub_screen.dart`) and the interactive review build (`lib/communication_demo_main.dart`) now render the **exact same** `CommunicationCentreView`, `CommPalette` (mapped 1:1 to `InstructOSDesign` Light/Dark tokens `#173b63`/`#187f79`/`#f0f5fa`/`#102332`), and InstructOS `lightTheme`/`darkTheme`. Legacy `Create group` button and stale `CommunicationService` bar are retired when provisioned B1–D services are active (legacy fallback preserved for existing legacy tests).
+  2. **Faithful A3 layout & visual hierarchy:** 3 equal gradient-pill tabs (`Notices`, `Messages`, `Documents`) + quiet `🔒 Attendance follow-ups` / `Office View` pill + `🔒 Staff only` badge; unified `Messages` sidebar grouping `1:1 COLLEAGUES & CONFIDENTIAL ADMIN` (teal & purple left accents), `DEPARTMENT SPACES` (with `Discussion` & `Resources` sub-tabs), and `CLASS STAFF SPACES`; upgraded `SchoolNoticesWorkspace` (search, `Urgent` filter, PDF attachments, `Version & provenance log`), `StaffDocumentsWorkspace` (search, scope filters, rich PDF cards), and `AttendanceOfficeWorkspace` (Office gradient banner, 3 KPI cards, `All/Open/Handled` filters, 2-pane detail with structured metadata card, neutral `Mark as handled`, and Teacher↔Office reply thread).
+  3. **Genuine backend gap closures (not visual simulation):**
+     - **Teacher ↔ Office follow-up conversations:** Added `AttendanceFollowUpMessage`, `watchMessages` & `sendFollowUpMessage` to `AttendanceFollowUpRepository` (both `FirestoreAttendanceFollowUpRepository` & `InMemoryAttendanceFollowUpRepository`), `AttendanceFollowUpService`, and isolated Slice D emulator rules (`test/emulator/communication_d/firestore.d.rules` `match /messages/{messageId}` — strictly scoped to reporting teacher + Office/Admin, immutable, private teacher notes remain isolated under `/users/{uid}`).
+     - **Actual PDF rendering & download:** Added `loadDocumentPdfBytes` on `StaffSpaceRepository`/`StaffSpaceService` + `buildCanonicalStaffPdfBytes` (generates genuine `%PDF-1.4` bytes via bundled `pdf` package for in-memory/demo) and wired `showCanonicalDocumentReaderModal` to existing `PdfWebViewer` (`<iframe src="blob:..." type="application/pdf">`) + `downloadBrowserBytes`.
+     - **Explicit remaining backend dependency (reported honestly):** `pubspec.yaml` does not yet include `firebase_storage` (left untouched per lockfile policy). `FirestoreStaffSpaceRepository` accepts a typed `StaffDocumentPdfBytesLoader` hook so once `firebase_storage` (or signed URL delivery) is approved in a dedicated Red-risk PR, live Firebase Storage PDF bytes flow into the exact same `PdfWebViewer` + `Download PDF` pipeline with zero UI rewrite.
+  4. **Slice D notifications:** Updated `OSNotificationShade` (`lib/os/os_notification_shade.dart`) to surface redacted attendance follow-up updates (`"Attendance follow-up update (<className>)"`, zero student names/statuses, fully redacted in Teach Mode).
+- **Surface Pro Verification Evidence (`Flutter 3.38.9`, Dart `3.10.8`, Node `v24.16.0`, OpenJDK `21.0.11`, Firebase CLI `15.5.1`):**
+  - `flutter analyze --no-pub` across all 16 modified/new Dart files: **0 issues**.
+  - Flutter unit, widget, responsive & shell tests: **24/24** communication + A3 fidelity tests passed (`test/communication_a3_design_fidelity_test.dart`, Slice D/C/B2/B1, `communication_layout_test.dart`, `communication_service_test.dart`, `os_app_registry_test.dart` — verified Light & Dark across `1440×900`, `1280×800`, `390×844`) + **12/12** `test/os_shell_surfaces_test.dart` passed (**36/36 total**).
+  - Real local Firebase Auth + Firestore + Storage Emulator suites (all 4 suites re-verified on Surface Pro):
+    - Slice B1 Notices: **10/10 passed**
+    - Slice B2 Direct Messages: **9/9 passed**
+    - Slice C Spaces & Docs: **6/6 passed**
+    - Slice D Attendance + Immutable Teacher↔Office Replies + File-Level Storage PDF bytes & revocation: **6/6 passed** (**31/31 total emulator checks**)
+  - Compiled Flutter Web bundle (`flutter build web --no-wasm-dry-run --pwa-strategy=none -t lib/communication_demo_main.dart -o build/web-comm-demo`): built cleanly (`75.5s`), verified in real headless Chrome across Desktop Light/Dark (`1440×900`), Live PDF Renderer (`PDF_IFRAME_PRESENT: true`), Notices, Attendance Office View, Surface (`1280×800`), and Mobile (`390×844`) with **0 console/runtime errors**.
+- **Next Recommended Task (after owner side-by-side visual sign-off):**
+  1. Owner & ChatGPT side-by-side visual approval of `feat/comm-a3-design-fidelity` (`eed7547`) vs. `preview/communication-review-antigravity-20261202` (`1798b71`).
+  2. When ready to proceed toward pilot integration: open scoped Red-risk approval packet for (a) consolidating verified B1–D emulator Firestore & Storage rules into staging rules, (b) approving `firebase_storage` (or signed URL Cloud Function) for live Storage PDF byte fetch in `FirestoreStaffSpaceRepository`, and (c) wiring compact Class 7B shortcut + attendance follow-up entry on `ClassSurface`.
+
+---
+
 ## Checkpoint — 3 December 2026 (Taiwan · Surface Pro Continuation Ready — All Overnight Branches Pushed & Verified)
 
 - Implementation branch: `commercial-basic/teacher-journey-parity` (unchanged)
