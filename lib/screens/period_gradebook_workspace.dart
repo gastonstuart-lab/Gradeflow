@@ -18,14 +18,18 @@ import 'gradebook_screen.dart';
 class PeriodGradebookWorkspace extends StatefulWidget {
   final GradingPeriodUiController session;
   final Class classRecord;
+  final AuthService? authService;
   final VoidCallback? onParticipation;
+  final VoidCallback? onClose;
   final Future<void> Function(Uint8List bytes, String name) export;
   const PeriodGradebookWorkspace(
       {super.key,
       required this.session,
       required this.classRecord,
       required this.export,
-      this.onParticipation});
+      this.authService,
+      this.onParticipation,
+      this.onClose});
   @override
   State<PeriodGradebookWorkspace> createState() => _WorkspaceState();
 }
@@ -38,7 +42,9 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
   late final categories = GradingCategoryService(repository: adapter);
   late final scores = StudentScoreService(repository: adapter);
   late final classes = _PreviewClasses(widget.classRecord);
-  late final auth = _PreviewAuth(widget.classRecord.teacherId);
+  late final AuthService? _ownedAuth =
+      widget.authService == null ? _PreviewAuth(widget.classRecord.teacherId) : null;
+  AuthService get auth => widget.authService ?? _ownedAuth!;
   @override
   void dispose() {
     for (final service in [
@@ -47,7 +53,7 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
       categories,
       scores,
       classes,
-      auth
+      if (_ownedAuth != null) _ownedAuth,
     ]) {
       service.dispose();
     }
@@ -130,17 +136,20 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
                     )),
                 if (!session.selected.isSealed)
                   OutlinedButton.icon(
+                      key: const ValueKey('period-new-btn'),
                       onPressed: session.locked ? null : _start,
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('New grading period')),
                 if (!session.selected.isSealed &&
                     widget.onParticipation != null)
                   OutlinedButton.icon(
+                      key: const ValueKey('period-participation-btn'),
                       onPressed: session.locked ? null : widget.onParticipation,
                       icon: const Icon(Icons.fact_check_outlined),
                       label: const Text('Private participation')),
                 if (session.selected.isSealed)
                   OutlinedButton.icon(
+                      key: const ValueKey('period-export-historical-btn'),
                       onPressed: session.busy
                           ? null
                           : () async {
@@ -262,7 +271,7 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
                 editingLocked: session.locked,
                 historicalWorkspace:
                     session.selected.isSealed ? _history() : null,
-                onLeave: () {}));
+                onLeave: widget.onClose ?? () {}));
       });
 }
 

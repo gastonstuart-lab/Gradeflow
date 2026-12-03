@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import '../models/grading_period.dart';
@@ -9,18 +10,26 @@ import '../services/historical_grade_export_adapter.dart';
 import 'grading_period_repository.dart';
 import 'grading_period_storage.dart';
 
-/// Durable reference implementation restricted to a loopback demo emulator.
-/// Never registered in RepositoryFactory; production configuration is rejected.
+/// Durable grading-period repository supporting both the loopback emulator
+/// coordinator and authenticated Cloud Functions (`allow write: if false`).
 class FirestoreGradingPeriodRepository
     implements GradingPeriodRepository, TrustedGradingRolloverRepository {
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
   final Uri _coordinator;
+  final FirebaseFunctions? _functions;
+  final bool isCloud;
   @override
   final String ownerId;
 
   FirestoreGradingPeriodRepository._(
-      this._db, this._auth, this.ownerId, this._coordinator);
+    this._db,
+    this._auth,
+    this.ownerId,
+    this._coordinator, {
+    FirebaseFunctions? functions,
+    this.isCloud = false,
+  }) : _functions = functions;
 
   factory FirestoreGradingPeriodRepository.emulator({
     required FirebaseFirestore firestore,
@@ -51,11 +60,12 @@ class FirestoreGradingPeriodRepository
         firestore, auth, auth.currentUser!.uid, coordinator);
   }
 
-  /// Cloud-backed repository for staging or production builds when explicitly
-  /// opted in via `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true`.
+  /// Cloud-backed repository backed by authenticated Cloud Functions so
+  /// `gradingPeriodBooks/**` stays `allow write: if false` in Firestore rules.
   factory FirestoreGradingPeriodRepository.cloud({
     required FirebaseFirestore firestore,
     required FirebaseAuth auth,
+    FirebaseFunctions? functions,
   }) {
     if (firestore.app.name != auth.app.name || auth.currentUser == null) {
       throw ArgumentError('A signed-in Firebase account is required');
@@ -65,7 +75,45 @@ class FirestoreGradingPeriodRepository
       auth,
       auth.currentUser!.uid,
       Uri.parse('https://invalid.local/rollover-disabled'),
+      functions: functions ?? FirebaseFunctions.instanceFor(region: 'us-central1'),
+      isCloud: true,
     );
+  }
+
+  FirebaseFunctions get _callableClient =>
+      _functions ?? FirebaseFunctions.instanceFor(region: 'us-central1');
+
+  /// Bootstraps revision 0 (adopting existing class records or seeding 20
+  /// defaults) via trusted server transaction without touching legacy docs.
+  Future<GradingPeriodBook> ensurePeriod(
+    String classId, {
+    String? label,
+  }) async {
+    _check();
+    _id(classId);
+    if (!isCloud) {
+      final existing = await load(classId);
+      if (existing != null) return existing;
+      throw StateError('Grading period bootstrap requires cloud mode');
+    }
+    final callable = _callableClient.httpsCallable(
+      'ensureClassroomParticipationPeriod',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 35)),
+    );
+    final result = await callable.call<dynamic>({
+      'classId': classId,
+      if (label != null && label.trim().isNotEmpty) 'label': label.trim(),
+      'at': DateTime.now().toUtc().toIso8601String(),
+    });
+    _check();
+    final body = Map<String, dynamic>.from(result.data as Map);
+    final book = GradingPeriodBook.fromJson(
+      Map<String, dynamic>.from(body['book'] as Map),
+    );
+    if (book.ownerId != ownerId || book.classId != classId) {
+      throw StateError('Response scope mismatch');
+    }
+    return book;
   }
 
   @override
@@ -73,6 +121,22 @@ class FirestoreGradingPeriodRepository
       GradingRolloverRequest request) async {
     _check();
     if (request.ownerId != ownerId) throw StateError('Account mismatch');
+    if (isCloud) {
+      final callable = _callableClient.httpsCallable(
+        'rolloverGradingPeriod',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 35)),
+      );
+      final result = await callable.call<dynamic>(request.toJson());
+      _check();
+      final body = Map<String, dynamic>.from(result.data as Map);
+      final book = GradingPeriodBook.fromJson(
+        Map<String, dynamic>.from(body['book'] as Map),
+      );
+      if (book.ownerId != ownerId || book.classId != request.classId) {
+        throw StateError('Response scope mismatch');
+      }
+      return book;
+    }
     final token = await _auth.currentUser!.getIdToken();
     final response = await http
         .post(_coordinator,
@@ -160,6 +224,24 @@ class FirestoreGradingPeriodRepository
         next.periods.length > 50 ||
         utf8.encode(jsonEncode(next.toJson())).length > 6000000) {
       throw ArgumentError('Invalid account or bounded storage size');
+    }
+    if (isCloud) {
+      if (expectedRevision == null) {
+        await ensurePeriod(next.classId, label: next.active.label);
+        return;
+      }
+      final callable = _callableClient.httpsCallable(
+        'updateActiveGradingPeriod',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 35)),
+      );
+      await callable.call<dynamic>({
+        'classId': next.classId,
+        'periodId': next.activePeriodId,
+        'expectedRevision': expectedRevision,
+        'datasetJson': jsonEncode(next.active.dataset.toJson()),
+      });
+      _check();
+      return;
     }
     final ref = _book(next.classId);
     final encoded = {for (final p in next.periods) p.periodId: _encode(p)};

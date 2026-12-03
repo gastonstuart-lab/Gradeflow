@@ -103,6 +103,19 @@ service cloud.firestore {
       allow read, write: if isSignedIn() && request.auth.uid == teacherUid;
     }
 
+    // Owner-scoped read-only access for grading periods & classroom participation.
+    // All writes to books, periods, operations, rollovers, and receipts stay
+    // server-only via authenticated Cloud Functions.
+    match /gradingPeriodBooks/{uid}/classes/{classId} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+
+      match /periods/{periodId} {
+        allow get: if isSignedIn() && request.auth.uid == uid;
+        allow list, write: if false;
+      }
+    }
+
     // Legacy shared communicationChannels remain strictly denied.
     match /schools/{schoolKey}/communicationChannels/{document=**} {
       allow read, write: if false;

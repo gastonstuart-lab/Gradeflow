@@ -96,7 +96,11 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Set up participation'),
-            content: const Text('Create a grading period for this fictional classroom to save lesson participation.'),
+            content: Text(
+              repository.isCloud
+                  ? 'Initialize or adopt a grading period for this class to save lesson participation.'
+                  : 'Create a grading period for this fictional classroom to save lesson participation.',
+            ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
               FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create grading period')),
@@ -104,23 +108,59 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
           ),
         );
         if (!stillCurrent() || create != true) return;
-        book = await GradingPeriodService(repository).create(
-          context: GradebookDataset.fromLegacy(
-            classRecord: classroom,
-            courseworkWeightPercent: classroom.courseworkWeightPercent,
-            students: roster,
-            categories: const [],
-            assessments: const [],
-            scores: const [],
-            exams: const [],
-          ),
-          periodId: const Uuid().v4(),
-          label: 'Classroom participation',
-          at: DateTime.now().toUtc(),
-        );
+        if (repository.isCloud) {
+          book = await repository.ensurePeriod(classId);
+        } else {
+          book = await GradingPeriodService(repository).create(
+            context: GradebookDataset.fromLegacy(
+              classRecord: classroom,
+              courseworkWeightPercent: classroom.courseworkWeightPercent,
+              students: roster,
+              categories: const [],
+              assessments: const [],
+              scores: const [],
+              exams: const [],
+            ),
+            periodId: const Uuid().v4(),
+            label: 'Classroom participation',
+            at: DateTime.now().toUtc(),
+          );
+        }
         if (!stillCurrent()) return;
       }
       final periodId = book.activePeriodId;
+      final activePeriod = book.active;
+      final hasNativeParticipation =
+          activePeriod.policyVersion == GradingPeriod.nativeCalculationVersion &&
+              activePeriod.dataset.categories.any(
+                (c) => c.categoryId == '$periodId:participation' && c.isActive,
+              );
+      if (!hasNativeParticipation) {
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Start a new grading period first'),
+            content: const Text(
+              'Your existing scores were adopted into Current period. Start a new grading period in Gradebook → Grading periods to vault previous marks read-only before recording saved lesson participation.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  context.go(AppRoutes.osClassGradebook(classId));
+                },
+                child: const Text('Open Gradebook'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       final store = GradingPeriodParticipationStore(
         repository,
         classId: classId,

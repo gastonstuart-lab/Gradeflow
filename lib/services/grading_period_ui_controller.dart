@@ -11,6 +11,7 @@ import 'grading_period_service.dart';
 class GradingPeriodUiController extends ChangeNotifier {
   final GradingPeriodRepository repository;
   final String classId;
+  final Future<GradingPeriodBook?> Function()? ensureInitial;
   GradingPeriodBook? book;
   String? selectedId;
   GradingRolloverRequest? pending;
@@ -19,7 +20,11 @@ class GradingPeriodUiController extends ChangeNotifier {
   int _saving = 0;
   int viewEpoch = 0;
   Future<void> _writes = Future.value();
-  GradingPeriodUiController(this.repository, this.classId);
+  GradingPeriodUiController(
+    this.repository,
+    this.classId, {
+    this.ensureInitial,
+  });
   bool get busy => _saving > 0;
   bool get locked => busy || pending != null || error != null;
   GradingPeriod get selected =>
@@ -39,7 +44,10 @@ class GradingPeriodUiController extends ChangeNotifier {
           throw StateError('Wrong pending context');
         pending = intent;
       }
-      final loaded = await repository.load(classId);
+      var loaded = await repository.load(classId);
+      if (loaded == null && ensureInitial != null) {
+        loaded = await ensureInitial!();
+      }
       if (loaded == null ||
           loaded.ownerId != repository.ownerId ||
           loaded.classId != classId)

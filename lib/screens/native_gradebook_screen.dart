@@ -16,7 +16,10 @@ import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/components/native_period_review_dialog.dart';
 import 'package:gradeflow/components/gradebook_participation_dialog.dart';
+import 'package:gradeflow/screens/period_gradebook_workspace.dart';
 import 'package:gradeflow/services/emulator_classroom_participation.dart';
+import 'package:gradeflow/services/firebase_service.dart';
+import 'package:gradeflow/services/grading_period_ui_controller.dart';
 import 'package:gradeflow/services/native_period_snapshot.dart';
 import 'package:gradeflow/services/gradebook_export_projection.dart';
 import 'package:gradeflow/services/gradebook_import_plan.dart';
@@ -92,7 +95,8 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       return;
     }
     try {
-      final repository = EmulatorClassroomParticipation.repositoryFor(owner);
+      final repository =
+          EmulatorClassroomParticipation.periodRepositoryFor(owner);
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => ListenableBuilder(
@@ -1058,6 +1062,94 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
     finally {if (mounted) setState(() => working = false);}
   }
 
+  Future<void> _openGradingPeriods() async {
+    if (!book.loaded ||
+        !FirebaseService.isAvailable ||
+        GradeFlowExistingProjectPreview.syntheticOnly) {
+      return;
+    }
+    if (working ||
+        dirty.isNotEmpty ||
+        _savingFields.isNotEmpty ||
+        _pendingSteps.isNotEmpty ||
+        book.saveState == GradebookSaveState.saving) {
+      message('Save or correct your unfinished entries first.');
+      return;
+    }
+    final auth = context.read<AuthService>();
+    final owner = auth.currentUser?.userId;
+    final classId = widget.classId;
+    final record = context.read<ClassService>().getClassById(classId);
+    if (owner == null || record == null || record.teacherId != owner) {
+      message('Sign in as this class owner to manage grading periods.');
+      return;
+    }
+
+    setState(() => working = true);
+    try {
+      final repository =
+          EmulatorClassroomParticipation.periodRepositoryFor(owner);
+      final session = GradingPeriodUiController(
+        repository,
+        classId,
+        ensureInitial: () => repository.ensurePeriod(classId),
+      );
+      await session.initialize();
+      if (!mounted) {
+        session.dispose();
+        return;
+      }
+      if (session.book == null) {
+        final err = session.error ?? 'Could not open grading periods.';
+        session.dispose();
+        message(err);
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (routeContext) => ListenableBuilder(
+            listenable: auth,
+            builder: (_, __) => mounted &&
+                    widget.classId == classId &&
+                    auth.currentUser?.userId == owner
+                ? PeriodGradebookWorkspace(
+                    session: session,
+                    classRecord: record,
+                    authService: auth,
+                    onParticipation: EmulatorClassroomParticipation.enabled
+                        ? _showSavedParticipation
+                        : null,
+                    onClose: () => Navigator.of(routeContext).pop(),
+                    export: (bytes, name) async {
+                      if (!await downloadBrowserBytes(
+                        bytes,
+                        name,
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                      )) {
+                        throw StateError('Download unavailable');
+                      }
+                    },
+                  )
+                : AlertDialog(
+                    content: const Text('Classroom or account changed.'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(routeContext).pop(),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      );
+      session.dispose();
+    } catch (e) {
+      if (mounted) message('Could not open grading periods: $e');
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
   Future<void> export() async {
     if (dirty.isNotEmpty) {
       message('Save or correct unfinished entries before exporting.');
@@ -1298,7 +1390,13 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                                       OutlinedButton.icon(
                                         onPressed: working || !book.loaded ? null : _reviewGradingPeriods,
                                         icon: const Icon(Icons.history),
-                                        label: const Text('Grading periods demo')),
+                                        label: const Text('Grading periods demo'))
+                                    else if (EmulatorClassroomParticipation.periodsAvailable)
+                                      OutlinedButton.icon(
+                                        key: const ValueKey('gradebook-periods-btn'),
+                                        onPressed: working || !book.loaded ? null : _openGradingPeriods,
+                                        icon: const Icon(Icons.history),
+                                        label: const Text('Grading periods')),
                                     OutlinedButton.icon(
                                         onPressed:
                                             working ? null : importBackup,

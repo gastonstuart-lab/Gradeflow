@@ -135,4 +135,42 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('ensureInitial bootstraps missing book and onClose handles leave',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = InMemoryGradingPeriodRepository(ownerId: 'owner');
+    final service = GradingPeriodService(repo);
+    var closed = false;
+    final session = GradingPeriodUiController(
+      repo,
+      'class',
+      ensureInitial: () => service.adoptLegacy(
+        dataset: fixture.legacy(),
+        periodId: 'initial',
+        label: 'Current period',
+        at: fixture.at,
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.initialize();
+    expect(session.book?.activePeriodId, 'initial');
+    await tester.pumpWidget(MaterialApp(
+      home: PeriodGradebookWorkspace(
+        session: session,
+        classRecord: fixture.classRecord(),
+        onClose: () => closed = true,
+        export: (bytes, filename) async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('period-new-btn')), findsOneWidget);
+    await tester.tap(find.byTooltip('Back to class workspace'));
+    await tester.pumpAndSettle();
+    expect(closed, isTrue);
+  });
 }

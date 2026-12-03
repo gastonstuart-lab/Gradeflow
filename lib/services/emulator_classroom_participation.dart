@@ -41,6 +41,27 @@ abstract final class EmulatorClassroomParticipation {
 
   static bool get enabled => emulatorEnabled || cloudEnabled;
 
+  /// Trusted server-backed grading-period & vault repository (via Cloud
+  /// Functions in both Firebase emulator and live/staging environments).
+  static bool get periodsAvailable =>
+      FirebaseService.isAvailable && FirebaseAuth.instance.currentUser != null;
+
+  static FirestoreGradingPeriodRepository periodRepositoryFor(String ownerId) {
+    if (emulatorEnabled) {
+      return repositoryFor(ownerId);
+    }
+    final auth = FirebaseAuth.instance;
+    final database = FirebaseFirestore.instance;
+    if (!FirebaseService.isAvailable || auth.currentUser?.uid != ownerId) {
+      throw StateError('A signed-in Firebase account is required.');
+    }
+    return FirestoreGradingPeriodRepository.cloud(
+      firestore: database,
+      auth: auth,
+      functions: FirebaseFunctions.instanceFor(region: 'us-central1'),
+    );
+  }
+
   static FirestoreGradingPeriodRepository repositoryFor(String ownerId) {
     if (!enabled) {
       throw StateError(
