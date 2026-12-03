@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/student.dart';
+import '../services/behaviour_policy_preferences.dart';
 import '../services/lesson_participation_ledger.dart';
 import '../services/participation_period_transaction.dart';
 import 'participation_teacher_panel.dart';
@@ -32,11 +33,162 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
   bool _saving = false;
   bool _unconfirmed = false;
   String? _error;
+  BehaviourPolicyConfig _policyConfig = BehaviourPolicyConfig.defaults();
+  String? _policyLoadedOwnerId;
 
   @override
   void initState() {
     super.initState();
-    _initial = widget.transaction.store.load();
+    _initial = widget.transaction.store.load().then((snap) async {
+      await _loadPolicyForOwner(snap.ownerId);
+      return snap;
+    });
+  }
+
+  Future<void> _loadPolicyForOwner(String ownerId) async {
+    if (_policyLoadedOwnerId == ownerId) return;
+    _policyLoadedOwnerId = ownerId;
+    final loaded = await BehaviourPolicyPreferences(ownerId: ownerId).load();
+    if (!mounted) return;
+    setState(() => _policyConfig = loaded);
+  }
+
+  Future<void> _customizePolicy(String ownerId) async {
+    final labelCtrls = <BehaviourReason, TextEditingController>{
+      for (final reason in BehaviourReason.values)
+        reason: TextEditingController(text: _policyConfig.labelFor(reason)),
+    };
+    final pointCtrls = <BehaviourReason, TextEditingController>{
+      for (final reason in BehaviourReason.values)
+        reason: TextEditingController(
+          text: '${_policyConfig.policy.points[reason] ?? 10}',
+        ),
+    };
+    String? validationError;
+
+    final nextConfig = await showDialog<BehaviourPolicyConfig>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          title: const Text('Customize behaviour buttons'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Changes apply only to new deductions. Existing lesson history keeps its original points.',
+                  ),
+                  const SizedBox(height: 12),
+                  for (final reason in BehaviourReason.values) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: TextField(
+                              key: ValueKey('policy-label-${reason.name}'),
+                              controller: labelCtrls[reason],
+                              decoration: InputDecoration(
+                                labelText: reason.label,
+                                isDense: true,
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 88,
+                            child: TextField(
+                              key: ValueKey('policy-points-${reason.name}'),
+                              controller: pointCtrls[reason],
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Pts',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (validationError != null)
+                    Text(
+                      validationError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final reset =
+                    await BehaviourPolicyPreferences(ownerId: ownerId).reset();
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop(reset);
+                }
+              },
+              child: const Text('Reset defaults'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('policy-save-btn'),
+              onPressed: () {
+                final overrides = <BehaviourReason, int>{};
+                final customLabels = <BehaviourReason, String>{};
+                for (final reason in BehaviourReason.values) {
+                  final pts = int.tryParse(pointCtrls[reason]!.text.trim());
+                  if (pts == null || pts < 1 || pts > 100) {
+                    setModalState(
+                      () => validationError =
+                          'Points for ${reason.label} must be between 1 and 100.',
+                    );
+                    return;
+                  }
+                  overrides[reason] = pts;
+                  final label = labelCtrls[reason]!.text.trim();
+                  if (label.isNotEmpty && label != reason.label) {
+                    customLabels[reason] = label;
+                  }
+                }
+                Navigator.of(dialogContext).pop(
+                  BehaviourPolicyConfig(
+                    policy: BehaviourPolicy(overrides: overrides),
+                    customLabels: customLabels,
+                  ),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    for (final c in labelCtrls.values) {
+      c.dispose();
+    }
+    for (final c in pointCtrls.values) {
+      c.dispose();
+    }
+
+    if (nextConfig == null || !mounted) return;
+    await BehaviourPolicyPreferences(ownerId: ownerId).save(nextConfig);
+    if (mounted) {
+      setState(() => _policyConfig = nextConfig);
+    }
   }
 
   @override
@@ -181,18 +333,30 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                           ? 'Could not open the participation gradebook.'
                           : 'Loading saved lessons…'),
                     if (snapshot != null) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton(
-                          onPressed: _saving ||
-                                  _unconfirmed ||
-                                  snapshot.sealed ||
-                                  widget.students.isEmpty ||
-                                  _error != null
-                              ? null
-                              : () => _start(snapshot),
-                          child: const Text('Start lesson'),
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton(
+                            onPressed: _saving ||
+                                    _unconfirmed ||
+                                    snapshot.sealed ||
+                                    widget.students.isEmpty ||
+                                    _error != null
+                                ? null
+                                : () => _start(snapshot),
+                            child: const Text('Start lesson'),
+                          ),
+                          if (!snapshot.sealed)
+                            OutlinedButton.icon(
+                              key: const ValueKey('customize-behaviour-policy-btn'),
+                              onPressed: _saving
+                                  ? null
+                                  : () => _customizePolicy(snapshot.ownerId),
+                              icon: const Icon(Icons.tune_rounded, size: 16),
+                              label: const Text('Customize buttons'),
+                            ),
+                        ],
                       ),
                       if (lessons.isNotEmpty)
                         Semantics(
@@ -259,7 +423,8 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                               ledger: _ledger!,
                               studentId: student.studentId,
                               studentLabel: student.englishFullName,
-                              policy: BehaviourPolicy(),
+                              policy: _policyConfig.policy,
+                              customLabels: _policyConfig.customLabels,
                               newOperationId: () => const Uuid().v4(),
                               clock: () => DateTime.now().toUtc(),
                               onSubmit: (event) => _record(

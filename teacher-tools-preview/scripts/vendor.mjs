@@ -19,9 +19,23 @@ if (!installed) {
   const bytes = Buffer.from(await response.arrayBuffer());
   if (createHash('sha256').update(bytes).digest('hex') !== expected) throw Error('PDF.js archive checksum mismatch');
   const zip = join(tmpdir(), `gradeflow-pdfjs-${process.pid}.zip`);
+  const pdfjsDir = join(root, 'pdfjs');
   await writeFile(zip, bytes);
-  try { execFileSync('unzip', ['-q', '-o', zip, '-d', join(root, 'pdfjs')]); }
-  finally { await rm(zip, { force: true }); }
+  try {
+    if (process.platform === 'win32') {
+      await mkdir(pdfjsDir, { recursive: true });
+      execFileSync('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `Expand-Archive -LiteralPath '${zip.replace(/'/g, "''")}' -DestinationPath '${pdfjsDir.replace(/'/g, "''")}' -Force`,
+      ]);
+    } else {
+      execFileSync('unzip', ['-q', '-o', zip, '-d', pdfjsDir]);
+    }
+  } finally {
+    await rm(zip, { force: true });
+  }
   await writeFile(join(root, 'pdfjs-version.txt'), `${version} ${expected}\n`);
 }
 // Excalidraw 0.18.1 adds a CDN font fallback even when the local asset path

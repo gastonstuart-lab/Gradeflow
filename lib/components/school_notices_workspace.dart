@@ -4,6 +4,7 @@ import 'package:gradeflow/components/communication/canonical_pdf_modal.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
 import 'package:gradeflow/models/staff_space_models.dart';
+import 'package:gradeflow/services/planner_quick_add_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
 
@@ -1099,6 +1100,25 @@ class _SchoolNoticesWorkspaceState extends State<SchoolNoticesWorkspace> {
                     icon: const Icon(Icons.edit_note_rounded, size: 18),
                     label: Text('Issue v${notice.version + 1} correction'),
                   ),
+                OutlinedButton.icon(
+                  key: const ValueKey('notice-add-planner-btn'),
+                  onPressed: () => showAddToPlannerDialog(
+                    context,
+                    userId: service.accessGrant?.uid,
+                    suggestedTitle: notice.title,
+                    sourceLabel:
+                        'Notice · ${notice.noticeId.toUpperCase()} v${notice.version}',
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: p.lineStrong),
+                    foregroundColor: p.text,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  icon: const Icon(Icons.event_note_outlined, size: 18),
+                  label: const Text('Add to Planner'),
+                ),
               ],
             ),
           ),

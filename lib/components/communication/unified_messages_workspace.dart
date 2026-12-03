@@ -7,6 +7,7 @@ import 'package:gradeflow/models/direct_message_models.dart';
 import 'package:gradeflow/models/staff_space_models.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
+import 'package:gradeflow/services/planner_quick_add_service.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
 
 enum _SelectionKind { directThread, staffSpace }
@@ -458,9 +459,20 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
     final myUid = dm?.grant?.uid ?? spaces?.grant?.uid ?? '';
     final q = _searchQuery.trim().toLowerCase();
 
+    final selectedDmMessages = dm?.selectedMessages ?? const <DirectMessageItem>[];
+    final selectedSpaceMessages =
+        spaces?.selectedMessages ?? const <StaffSpaceMessage>[];
+
     final threads = (dm?.threads ?? const <DirectMessageThread>[]).where((t) {
       if (q.isEmpty) return true;
-      return t.otherParticipantName(myUid).toLowerCase().contains(q) ||
+      final loadedMatch = dm?.selectedThreadId == t.threadId &&
+          selectedDmMessages.any(
+            (m) =>
+                m.body.toLowerCase().contains(q) ||
+                m.senderName.toLowerCase().contains(q),
+          );
+      return loadedMatch ||
+          t.otherParticipantName(myUid).toLowerCase().contains(q) ||
           t.otherParticipantRole(myUid).toLowerCase().contains(q) ||
           t.lastMessagePreview.toLowerCase().contains(q);
     }).toList();
@@ -469,7 +481,14 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
         .where((s) => s.kind == StaffSpaceKind.department)
         .where((s) {
       if (q.isEmpty) return true;
-      return s.name.toLowerCase().contains(q) ||
+      final loadedMatch = spaces?.selectedSpaceId == s.spaceId &&
+          selectedSpaceMessages.any(
+            (m) =>
+                m.body.toLowerCase().contains(q) ||
+                m.senderName.toLowerCase().contains(q),
+          );
+      return loadedMatch ||
+          s.name.toLowerCase().contains(q) ||
           s.description.toLowerCase().contains(q) ||
           s.lastMessagePreview.toLowerCase().contains(q);
     }).toList();
@@ -478,7 +497,14 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
         .where((s) => s.kind == StaffSpaceKind.classSpace)
         .where((s) {
       if (q.isEmpty) return true;
-      return s.name.toLowerCase().contains(q) ||
+      final loadedMatch = spaces?.selectedSpaceId == s.spaceId &&
+          selectedSpaceMessages.any(
+            (m) =>
+                m.body.toLowerCase().contains(q) ||
+                m.senderName.toLowerCase().contains(q),
+          );
+      return loadedMatch ||
+          s.name.toLowerCase().contains(q) ||
           s.description.toLowerCase().contains(q) ||
           s.lastMessagePreview.toLowerCase().contains(q);
     }).toList();
@@ -494,6 +520,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                 Expanded(
                   child: Text(
                     'Messages',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -967,6 +995,36 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                           style: TextStyle(fontSize: 12.5),
                         ),
                       ),
+                      OutlinedButton.icon(
+                        key: const ValueKey('dm-add-planner-btn'),
+                        onPressed: () {
+                          final lastBody = messages.isNotEmpty
+                              ? messages.last.body
+                              : thread.lastMessagePreview;
+                          showAddToPlannerDialog(
+                            context,
+                            userId: myUid.isEmpty ? null : myUid,
+                            suggestedTitle: lastBody.isNotEmpty
+                                ? lastBody
+                                : 'Follow up with $recipientName',
+                            sourceLabel: 'DM · $recipientName',
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          side: BorderSide(color: p.lineStrong),
+                          foregroundColor: p.text,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.event_note_outlined, size: 15),
+                        label: const Text(
+                          'To Planner',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -978,19 +1036,55 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
             child: ListView(
               padding: const EdgeInsets.all(18),
               children: [
-                for (var i = 0; i < messages.length; i++) ...[
-                  _buildMessageBubble(
-                    context,
-                    p,
-                    senderName: messages[i].senderName,
-                    roleLabel:
-                        messages[i].senderUid == myUid ? 'You' : recipientRole,
-                    timestamp: formatCommTimestamp(messages[i].createdAt),
-                    body: messages[i].body,
-                    isMe: messages[i].senderUid == myUid,
-                    attachments: i == 0 ? threadDocs : const [],
+                if (_searchQuery.trim().isNotEmpty) ...[
+                  Builder(
+                    builder: (context) {
+                      final q = _searchQuery.trim().toLowerCase();
+                      final hits = messages
+                          .where(
+                            (m) =>
+                                m.body.toLowerCase().contains(q) ||
+                                m.senderName.toLowerCase().contains(q),
+                          )
+                          .length;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: CommPill(
+                          key: const ValueKey('dm-search-matches-pill'),
+                          label:
+                              '$hits matching message(s) in this conversation',
+                          icon: Icons.search_rounded,
+                          background: p.tealSoft,
+                          foreground: p.tealOnSoft,
+                        ),
+                      );
+                    },
                   ),
-                  const SizedBox(height: 12),
+                ],
+                for (var i = 0; i < messages.length; i++) ...[
+                  if (_searchQuery.trim().isEmpty ||
+                      messages[i]
+                          .body
+                          .toLowerCase()
+                          .contains(_searchQuery.trim().toLowerCase()) ||
+                      messages[i]
+                          .senderName
+                          .toLowerCase()
+                          .contains(_searchQuery.trim().toLowerCase())) ...[
+                    _buildMessageBubble(
+                      context,
+                      p,
+                      senderName: messages[i].senderName,
+                      roleLabel: messages[i].senderUid == myUid
+                          ? 'You'
+                          : recipientRole,
+                      timestamp: formatCommTimestamp(messages[i].createdAt),
+                      body: messages[i].body,
+                      isMe: messages[i].senderUid == myUid,
+                      attachments: i == 0 ? threadDocs : const [],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                 ],
                 if (messages.isEmpty && threadDocs.isNotEmpty) ...[
                   for (final doc in threadDocs) ...[
@@ -1150,6 +1244,42 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                               style: TextStyle(fontSize: 12.5),
                             ),
                           ),
+                          OutlinedButton.icon(
+                            key: const ValueKey('space-add-planner-btn'),
+                            onPressed: () {
+                              final lastBody = messages.isNotEmpty
+                                  ? messages.last.body
+                                  : space.lastMessagePreview;
+                              showAddToPlannerDialog(
+                                context,
+                                userId: myUid.isEmpty ? null : myUid,
+                                suggestedTitle: lastBody.isNotEmpty
+                                    ? lastBody
+                                    : 'Follow up: ${space.name}',
+                                sourceLabel: 'Space · ${space.name}',
+                                classIds: space.classId != null &&
+                                        space.classId!.trim().isNotEmpty
+                                    ? [space.classId!]
+                                    : const [],
+                              );
+                            },
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(44, 34),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                              side: BorderSide(color: p.lineStrong),
+                              foregroundColor: p.text,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon:
+                                const Icon(Icons.event_note_outlined, size: 15),
+                            label: const Text(
+                              'To Planner',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1234,16 +1364,25 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                         )
                       else
                         for (final msg in messages) ...[
-                          _buildMessageBubble(
-                            context,
-                            p,
-                            senderName: msg.senderName,
-                            roleLabel: msg.senderUid == myUid ? 'You' : 'Staff',
-                            timestamp: formatCommTimestamp(msg.createdAt),
-                            body: msg.body,
-                            isMe: msg.senderUid == myUid,
-                          ),
-                          const SizedBox(height: 12),
+                          if (_searchQuery.trim().isEmpty ||
+                              msg.body
+                                  .toLowerCase()
+                                  .contains(_searchQuery.trim().toLowerCase()) ||
+                              msg.senderName
+                                  .toLowerCase()
+                                  .contains(_searchQuery.trim().toLowerCase())) ...[
+                            _buildMessageBubble(
+                              context,
+                              p,
+                              senderName: msg.senderName,
+                              roleLabel:
+                                  msg.senderUid == myUid ? 'You' : 'Staff',
+                              timestamp: formatCommTimestamp(msg.createdAt),
+                              body: msg.body,
+                              isMe: msg.senderUid == myUid,
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                         ],
                     ],
                   ),

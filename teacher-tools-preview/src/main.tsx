@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Excalidraw, MainMenu, exportToBlob, loadFromBlob, serializeAsJSON } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
+import { CLASSROOM_STICKERS, ClassroomSticker, stickerToDataUrl } from './stickers';
 import './style.css';
 
 type BoardAPI = Parameters<NonNullable<React.ComponentProps<typeof Excalidraw>['excalidrawAPI']>>[0];
@@ -9,6 +10,30 @@ type Mode = 'board' | 'pdf';
 const assetBase = location.pathname.startsWith('/teaching-studio/') ? '/teaching-studio/' : '/';
 const classId = new URLSearchParams(location.search).get('classId');
 const classRoute = classId ? '/os/class/' + encodeURIComponent(classId) : '/os/classes';
+const draftStorageKey = `gradeflow_studio_draft_v1:${classId || 'default'}`;
+const pinStorageKey = 'gradeflow_studio_bar_pinned_v1';
+
+interface SavedDraft {
+  savedAt: string;
+  payload: string;
+}
+
+function readLocalDraft(): SavedDraft | null {
+  try {
+    const raw = localStorage.getItem(draftStorageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedDraft;
+    if (!parsed || typeof parsed.payload !== 'string') return null;
+    const scene = JSON.parse(parsed.payload);
+    const activeElements = Array.isArray(scene?.elements)
+      ? scene.elements.filter((el: { isDeleted?: boolean }) => !el?.isDeleted)
+      : [];
+    if (activeElements.length === 0) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 function AppNavigation() {
   return <nav className="app-navigation" aria-label="GradeFlow navigation">
     {[['Home', '/os/home'], ['Planner', '/os/planner'], ['Classroom', classId ? classRoute + '/classroom' : classRoute], ['Gradebook', classId ? classRoute + '/gradebook' : classRoute]].map(([label, href]) =>
@@ -61,14 +86,22 @@ function App() {
   const [focus, setFocus] = useState(false);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [barPinned, setBarPinned] = useState(() => {
+    try { return localStorage.getItem(pinStorageKey) !== 'false'; } catch { return true; }
+  });
+  const [stickersOpen, setStickersOpen] = useState(false);
+  const [stickerQuery, setStickerQuery] = useState('');
+  const [pendingDraft, setPendingDraft] = useState<SavedDraft | null>(() => readLocalDraft());
   const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState('Session only — save your work before closing.');
+  const [status, setStatus] = useState('Local auto-save enabled — download a board file for permanent archive.');
   const [pdf, setPdf] = useState<{ url: string; name: string } | null>(null);
   const api = useRef<BoardAPI | null>(null);
   const boardInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const pdfInput = useRef<HTMLInputElement>(null);
   const dirty = useRef(false);
   const sceneVersion = useRef('');
+  const saveTimer = useRef<number | null>(null);
   const connect = useCallback((value: BoardAPI) => { api.current = value; setReady(true); }, []);
   useEffect(() => {
     const changed = () => {
@@ -150,6 +183,145 @@ function App() {
       download(blob, 'GradeFlow-lesson.png'); setStatus('PNG download started. Save a board file too if you want to edit it later.');
     } catch { setStatus('Could not export an image. Add something to the board and try again.'); }
   }
+  useEffect(() => () => { if (saveTimer.current) window.clearTimeout(saveTimer.current); }, []);
+  useEffect(() => {
+    try { localStorage.setItem(pinStorageKey, barPinned ? 'true' : 'false'); } catch { /* ignore storage errors */ }
+  }, [barPinned]);
+
+  function scheduleDraftSave() {
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      if (!api.current) return;
+      try {
+        const elements = api.current.getSceneElements();
+        const activeCount = elements.filter(e => !e.isDeleted).length;
+        if (activeCount === 0) {
+          localStorage.removeItem(draftStorageKey);
+          return;
+        }
+        const payload = serializeAsJSON(elements, api.current.getAppState(), api.current.getFiles(), 'local');
+        const savedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        localStorage.setItem(draftStorageKey, JSON.stringify({ savedAt, payload }));
+        setPendingDraft(null);
+        setStatus(`Draft saved locally at ${savedAt}.`);
+      } catch {
+        setStatus('Local draft storage full — export a board file to keep your changes.');
+      }
+    }, 800);
+  }
+
+  function restoreLocalDraft() {
+    if (!pendingDraft || !api.current) return;
+    try {
+      const scene = JSON.parse(pendingDraft.payload);
+      api.current.resetScene();
+      if (scene.files) api.current.addFiles(Object.values(scene.files));
+      api.current.updateScene({
+        elements: Array.isArray(scene.elements) ? scene.elements : [],
+        appState: { ...(scene.appState || {}), theme: dark ? 'dark' : 'light' },
+      });
+      api.current.scrollToContent();
+      dirty.current = false;
+      setPendingDraft(null);
+      setStatus(`Restored local draft from ${pendingDraft.savedAt}.`);
+    } catch {
+      localStorage.removeItem(draftStorageKey);
+      setPendingDraft(null);
+      setStatus('Saved draft could not be restored cleanly.');
+    }
+  }
+
+  function dismissLocalDraft() {
+    try { localStorage.removeItem(draftStorageKey); } catch { /* ignore */ }
+    setPendingDraft(null);
+    setStatus('Previous local draft dismissed.');
+  }
+
+  async function insertImageFromDataUrl(dataUrl: string, mimeType: string, label: string, defaultWidth = 220, defaultHeight = 180) {
+    if (!api.current) return;
+    const dimensions = await new Promise<{ width: number; height: number }>(resolve => {
+      const img = new Image();
+      img.onload = () => resolve({
+        width: img.naturalWidth > 0 ? Math.min(img.naturalWidth, 420) : defaultWidth,
+        height: img.naturalHeight > 0 ? Math.min(img.naturalHeight, 420) : defaultHeight,
+      });
+      img.onerror = () => resolve({ width: defaultWidth, height: defaultHeight });
+      img.src = dataUrl;
+    });
+    const fileId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` as never;
+    const appState = api.current.getAppState();
+    const centerX = (-appState.scrollX + window.innerWidth * 0.45) - dimensions.width / 2;
+    const centerY = (-appState.scrollY + window.innerHeight * 0.35) - dimensions.height / 2;
+    api.current.addFiles([{
+      id: fileId,
+      dataURL: dataUrl as never,
+      mimeType: mimeType as never,
+      created: Date.now(),
+    }]);
+    const imageElement = {
+      type: 'image',
+      id: `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      x: Math.round(centerX),
+      y: Math.round(centerY),
+      width: dimensions.width,
+      height: dimensions.height,
+      angle: 0,
+      strokeColor: 'transparent',
+      backgroundColor: 'transparent',
+      fillStyle: 'solid',
+      strokeWidth: 1,
+      strokeStyle: 'solid',
+      roughness: 0,
+      opacity: 100,
+      groupIds: [],
+      frameId: null,
+      roundness: null,
+      seed: Math.floor(Math.random() * 100000),
+      version: 1,
+      versionNonce: Math.floor(Math.random() * 100000),
+      isDeleted: false,
+      boundElements: null,
+      updated: Date.now(),
+      link: null,
+      locked: false,
+      status: 'saved',
+      fileId,
+      scale: [1, 1],
+    } as never;
+    api.current.updateScene({
+      elements: [...api.current.getSceneElements(), imageElement],
+    });
+    dirty.current = true;
+    scheduleDraftSave();
+    setStatus(`Inserted ${label} onto canvas.`);
+  }
+
+  function insertLocalImageFile(file?: File) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setStatus('Choose an image smaller than 10 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        void insertImageFromDataUrl(reader.result, file.type || 'image/png', file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function insertSticker(sticker: ClassroomSticker) {
+    setStickersOpen(false);
+    void insertImageFromDataUrl(
+      stickerToDataUrl(sticker.svg),
+      'image/svg+xml',
+      sticker.label,
+      sticker.width,
+      sticker.height,
+    );
+  }
+
   function openPdf(file?: File) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf') || file.size > 50 * 1024 * 1024) { setStatus('Choose a PDF smaller than 50 MB. Save Word or PowerPoint documents as PDF first.'); return; }
@@ -163,6 +335,7 @@ function App() {
       <div className="brand"><span className="brand-mark">G</span><div><h1>Teaching Studio</h1><p>GradeFlow · Teaching Studio</p></div></div>
       <div className="header-actions">
         <button onClick={() => setTools(!tools)} aria-pressed={tools}>Teaching tools</button>
+        <button onClick={() => setBarPinned(v => !v)} aria-pressed={barPinned} title="Keep top bar anchored or auto-hide when drawing">{barPinned ? 'Bar pinned' : 'Auto-hide bar'}</button>
         <button onClick={() => setDark(!dark)}>{dark ? 'Light theme' : 'Dark theme'}</button>
         <button onClick={toggleFocus}>{focus ? 'Leave focus mode' : 'Hide controls'}</button>
         <button onClick={() => { void fullscreen(); }} aria-pressed={nativeFullscreen}>{nativeFullscreen ? 'Exit full screen' : 'Full screen'}</button>
@@ -177,22 +350,60 @@ function App() {
         <button disabled={!ready} onClick={() => boardInput.current?.click()}>Open board</button>
         <button disabled={!ready} onClick={saveBoard}>Save board</button>
         <button disabled={!ready} onClick={savePng}>Export PNG</button>
+        <button disabled={!ready} onClick={() => imageInput.current?.click()}>Insert image</button>
+        <button disabled={!ready} aria-pressed={stickersOpen} onClick={() => setStickersOpen(v => !v)}>Stickers</button>
       </div>
       <div className="document-actions" hidden={mode !== 'pdf'}>
         <button className="primary" onClick={() => pdfInput.current?.click()}>Open PDF</button>
         <span className="filename" title={pdf?.name}>{pdf?.name ?? 'PDFs stay in your browser'}</span>
       </div>
     </div>
+    {pendingDraft && ready && mode === 'board' && (
+      <div className="draft-banner" role="region" aria-label="Local draft recovery">
+        <span>Unsaved board draft available ({pendingDraft.savedAt}).</span>
+        <div className="draft-actions">
+          <button className="primary" onClick={restoreLocalDraft}>Restore draft</button>
+          <button onClick={dismissLocalDraft}>Dismiss</button>
+        </div>
+      </div>
+    )}
+    {stickersOpen && mode === 'board' && (
+      <div className="sticker-popover" role="dialog" aria-label="Classroom stickers and math templates">
+        <div className="sticker-popover-header">
+          <input
+            type="search"
+            value={stickerQuery}
+            onChange={e => setStickerQuery(e.target.value)}
+            placeholder="Filter stamps (grid, fraction, star...)"
+            aria-label="Filter classroom stickers"
+          />
+          <button onClick={() => setStickersOpen(false)}>Close</button>
+        </div>
+        <div className="sticker-grid">
+          {CLASSROOM_STICKERS.filter(s => {
+            const q = stickerQuery.trim().toLowerCase();
+            return !q || s.label.toLowerCase().includes(q) || s.keywords.toLowerCase().includes(q);
+          }).map(sticker => (
+            <button key={sticker.id} className="sticker-item" onClick={() => insertSticker(sticker)}>
+              <img src={stickerToDataUrl(sticker.svg)} alt="" />
+              <span>{sticker.label}</span>
+            </button>
+          ))}
+        </div>
+        <small className="sticker-note">Offline classroom stamps &amp; local image insert · External web GIF/stock search is disabled without API approval.</small>
+      </div>
+    )}
     <input ref={boardInput} data-testid="board-file" type="file" accept=".excalidraw,application/json" hidden onChange={e => { void openBoard(e.target.files?.[0]); e.target.value = ''; }} />
+    <input ref={imageInput} data-testid="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={e => { insertLocalImageFile(e.target.files?.[0]); e.target.value = ''; }} />
     <input ref={pdfInput} data-testid="pdf-file" type="file" accept="application/pdf,.pdf" hidden onChange={e => { openPdf(e.target.files?.[0]); e.target.value = ''; }} />
     <div hidden={!tools}><TeachingTools /></div>
     </div>
     {focus && <button className="controls-tab" aria-controls="studio-controls" aria-expanded={controlsOpen} onClick={() => setControlsOpen(!controlsOpen)}>{controlsOpen ? 'Hide controls ▴' : 'Show controls ▾'}</button>}
-    <main className="editors">
+    <main className="editors" onPointerDown={() => { setStickersOpen(false); if (!barPinned && !focus) { setFocus(true); setControlsOpen(false); } }}>
       <section className={`editor-layer ${mode === 'board' ? '' : 'inactive'}`} aria-label="Whiteboard editor" aria-hidden={mode !== 'board'}>
         <Excalidraw excalidrawAPI={connect} theme={dark ? 'dark' : 'light'} name="GradeFlow lesson"
           initialData={{ appState: { penMode: true, currentItemRoughness: 0, currentItemFontFamily: 2, viewBackgroundColor: '#fffef8' } }}
-          onChange={elements => { const version = elements.map(element => `${element.id}:${element.version}:${element.isDeleted}`).join('|'); if (version !== sceneVersion.current) { sceneVersion.current = version; dirty.current = true; } }}
+          onChange={elements => { const version = elements.map(element => `${element.id}:${element.version}:${element.isDeleted}`).join('|'); if (version !== sceneVersion.current) { sceneVersion.current = version; dirty.current = true; scheduleDraftSave(); } }}
           validateEmbeddable={() => false}>
           <MainMenu><MainMenu.DefaultItems.ClearCanvas /></MainMenu>
         </Excalidraw>

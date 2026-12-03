@@ -19,6 +19,7 @@ class ParticipationTeacherPanel extends StatefulWidget {
     required this.newOperationId,
     required this.clock,
     required this.onSubmit,
+    this.customLabels = const <BehaviourReason, String>{},
   });
 
   final bool teacherPrivate;
@@ -29,6 +30,7 @@ class ParticipationTeacherPanel extends StatefulWidget {
   final String Function() newOperationId;
   final DateTime Function() clock;
   final Future<void> Function(ParticipationEvent event) onSubmit;
+  final Map<BehaviourReason, String> customLabels;
 
   @override
   State<ParticipationTeacherPanel> createState() => _PanelState();
@@ -123,9 +125,15 @@ class _PanelState extends State<ParticipationTeacherPanel> {
     ));
   }
 
+  String _labelFor(BehaviourReason reason) {
+    final custom = widget.customLabels[reason]?.trim();
+    if (custom != null && custom.isNotEmpty) return custom;
+    return reason.label;
+  }
+
   String _description(ParticipationEvent event) => switch (event.kind) {
     ParticipationEventKind.deduction =>
-      '${event.reason!.label} (−${event.points})',
+      '${_labelFor(event.reason!)} (−${event.points})',
     ParticipationEventKind.overrideScore =>
       'Set score to ${event.points}: ${event.note}',
     ParticipationEventKind.undo => 'Undo ${event.targetOperationId}',
@@ -175,7 +183,7 @@ class _PanelState extends State<ParticipationTeacherPanel> {
                     OutlinedButton(
                       key: ValueKey('incident-${reason.name}'),
                       onPressed: _locked ? null : () => _deduct(reason),
-                      child: Text('${reason.label}  −${widget.policy.points[reason]}'),
+                      child: Text('${_labelFor(reason)}  −${widget.policy.points[reason]}'),
                     ),
                 ],
               ),
