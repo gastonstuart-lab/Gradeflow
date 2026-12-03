@@ -1,0 +1,88 @@
+00:00 +0: loading C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/native_teaching_card_schedule_test.dart
+00:00 +0: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/native_teaching_card_schedule_test.dart: current and next preserve explicit class links and ownership
+00:00 +1: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/native_teaching_card_schedule_test.dart: unlinked duplicate names do not select a random roster
+00:00 +2: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/native_teaching_card_schedule_test.dart: combined periods preserve a single roster link and end time
+00:00 +3: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: School XLSX reads the third row as a room and flags backwards times
+XLSX bytes length: 4937
+Excel tables detected: Sheet1
+Using sheet: Sheet1 rows=5 cols=7
+XLSX bytes length: 4948
+Excel tables detected: Sheet1
+Using sheet: Sheet1 rows=5 cols=7
+00:01 +4: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/home_teaching_class_context_test.dart: Home restores the last routed class after navigating back
+00:01 +5: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: Choose a teacher tab and read inline class and room lines
+00:01 +6: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: Choose a teacher tab and read inline class and room lines
+00:01 +7: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: Choose a teacher tab and read inline class and room lines
+00:01 +8: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: Choose a teacher tab and read inline class and room lines
+00:01 +9: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: Choose a teacher tab and read inline class and room lines
+00:01 +10: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: Choose a teacher tab and read inline class and room lines
+00:01 +11: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: Choose a teacher tab and read inline class and room lines
+00:01 +12: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +13: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +13: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: CSV, XLSX and DOCX preserve 24 individual periods and eight groups
+XLSX bytes length: 5311
+Excel tables detected: Sheet1
+Using sheet: Sheet1 rows=11 cols=7
+XLSX bytes length: 5578
+Excel tables detected: Sheet1
+Using sheet: Sheet1 rows=19 cols=7
+00:01 +14: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +15: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +16: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +17: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +18: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +19: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:01 +20: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +21: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +22: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +23: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +24: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +25: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +25: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/timetable_reliability_test.dart: corrected Day Start End Class ID format uses explicit Excel time cells
+XLSX bytes length: 4847
+Excel tables detected: Sheet1
+Using sheet: Sheet1 rows=2 cols=5
+00:02 +26: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +27: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +28: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +29: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:02 +30: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.light
+00:03 +31: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/shared_control_legibility_test.dart: Shared control labels retain bundled font in Brightness.dark
+00:16 +32: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +33: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +34: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +35: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +36: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +37: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +38: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +39: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +40: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +41: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:17 +42: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +43: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +44: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +45: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +46: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +47: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +48: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +49: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +50: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +51: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +52: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +53: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +54: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +55: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +56: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +57: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:18 +58: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=false
+00:19 +59: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/teacher_home_integration_panel_test.dart: Teacher Home routes class work through existing InstructOS destinations
+00:20 +60: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1280.0, 900.0) with dark=true
+00:20 +61: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/teacher_home_integration_panel_test.dart: Teacher Home exposes IED and Science without fake Science progress
+00:20 +62: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1440.0, 1000.0) with dark=false
+00:20 +63: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home opens Studio at Size(1440.0, 1000.0) with dark=true
+00:21 +64: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home sends the selected existing class to each class destination
+00:24 +65: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home uses actual context without unsupported lesson placeholders
+00:24 +66: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: approved Home displays supplied reminders read-only and distinguishes loading
+00:25 +67: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: Home calendar opens Planner on the day the teacher selected
+00:25 +68: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an-2/work/classroom-release/test/approved_teacher_home_bindings_test.dart: Home carousel arrows, swipe and dropdown share class selection
+00:26 +69: All tests passed!
