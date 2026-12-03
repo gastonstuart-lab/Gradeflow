@@ -1,0 +1,341 @@
+# GradeFlow/InstructOS — Classroom Experience V2
+
+## Project leadership and authority
+
+You are responsible for the technical leadership, project management, quality assurance and release coordination of GradeFlow/InstructOS.
+
+Repository: `gastonstuart-lab/Gradeflow`
+
+Existing production application:
+https://gradeflow-20260113.web.app/os/home
+
+The application is now being used regularly in a real classroom. The following requirements arise directly from practical teaching experience.
+
+Your objective is to improve classroom functionality, usability, reliability and presentation without introducing regressions or unnecessary redesigns.
+
+Take operational leadership of this development programme. Make routine technical decisions independently and involve me only when genuine product, security, cost or release decisions require my approval.
+
+## 1. Grading periods and assessment templates
+
+Implement a reliable grading-period management system.
+
+- Allow teachers to archive completed grading periods, such as the period before midterms.
+- Retain all historical grades, assessments and grading weightings.
+- Allow historical grades to be viewed and exported to Excel.
+- Start new grading periods without recreating classes or student rosters.
+- Preserve seating arrangements, timetables and class settings.
+- Prevent accidental overwriting or deletion of archived grades.
+
+Each new grading period should automatically include the following default assessment template:
+
+- 2 quizzes
+- 6 classwork assessments
+- 6 homework assessments
+- 6 participation assessments
+
+Teachers must be able to add, rename and delete assessments as required.
+
+Existing grading calculations, weightings and Excel export functionality must continue working correctly.
+
+Inspect the current database structure before proposing any migration. Establish backup and recovery procedures before modifying existing grading data.
+
+## 2. Classroom behaviour and automatic participation deductions
+
+Integrate behaviour management directly into the existing classroom seating system.
+
+Clicking a student's chair should provide a quick-access behaviour menu.
+
+Every student starts each lesson with 100 participation points by default.
+
+The following ten behaviours deduct 10 points per occurrence:
+
+1. Talking after being asked to stop.
+2. Eating in class.
+3. Sleeping.
+4. Leaving their seat and walking around without permission.
+5. Not completing assigned work.
+6. Arriving late at the start of class.
+7. Returning late from breaktime.
+8. Taking more than one toilet break.
+9. Doing homework for another subject.
+10. Using bad language.
+
+Requirements:
+
+- Selecting a behaviour immediately records the deduction.
+- Repeated occurrences result in repeated deductions.
+- The minimum participation score is zero.
+- Record the student, class, grading period, lesson date, time, behaviour and deduction.
+- Automatically synchronise the resulting score with the correct participation assessment in the gradebook.
+- Provide undo and correction controls.
+- Prevent duplicate deductions caused by accidental double-clicks or synchronisation retries.
+- Allow teachers to customise behaviour categories and deduction values.
+- Provide individual student behaviour histories.
+- Support reasonable exceptions and teacher overrides.
+- Keep behaviour information private by default, especially when displaying seating plans on a classroom projector.
+- Support reliable saving, recovery and synchronisation.
+
+This must be extremely quick and practical during a live lesson. Avoid unnecessary confirmation dialogs and navigation.
+
+Establish how lesson dates map to participation assessments, including lessons beyond the six default entries.
+
+## 3. Screensaver replacement
+
+The current screensaver is visually poor, partially enters from the left side of the screen and lacks adequate teacher controls.
+
+Replace it with a professionally designed, full-screen classroom ambient display.
+
+Potential modes:
+
+- Modern digital clock.
+- Animated ambient backgrounds.
+- Nature and calming scenes.
+- Classroom information display.
+- Teacher-selected custom backgrounds.
+
+Teacher settings should include:
+
+- Enable or disable.
+- Activation delay.
+- Theme selection.
+- Clock and date visibility.
+- Background selection.
+- Animation intensity.
+- Reduced-motion options.
+- Full-screen preview.
+
+The screensaver must activate and dismiss smoothly, cover the complete display, work on classroom projectors and never cause loss of unsaved teaching work.
+
+It must not activate unexpectedly during presentations, active timers, video playback or whiteboard use.
+
+Use efficient animations suitable for Surface Pro devices.
+
+## 4. Intelligent Home screen teaching card
+
+The teaching card on the existing Home screen must automatically identify the teacher's current or next scheduled class.
+
+Use the teacher's existing imported timetable as the authoritative scheduling source.
+
+The card should distinguish between:
+
+- Current class in progress.
+- Upcoming class.
+- Breaktime.
+- Teaching completed for the day.
+- No scheduled classes.
+- Missing or unavailable timetable.
+
+Display relevant class information, subject, lesson time and useful quick actions.
+
+Quick actions should provide access to the appropriate seating plan, gradebook and teaching tools.
+
+Retain manual class selection as an override, with a clear way to return to automatic scheduling.
+
+Account for temporary timetable adjustments and substitute lessons where supported.
+
+Investigate and resolve the previous problem where imported timetables were available in Chrome but not in the installed desktop application.
+
+Do not redesign the approved Home screen unnecessarily.
+
+## 5. PDF annotation improvements
+
+Improve the existing PDF annotation system so that it feels consistent with the whiteboard.
+
+Requirements:
+
+- Immediately accessible pen colours.
+- One-click colour selection.
+- Easy pen thickness adjustment.
+- Highlighter.
+- Individual-stroke eraser.
+- Undo and redo.
+- True full-screen mode.
+- Collapsible or floating toolbar.
+- Remembered teacher pen preferences.
+- Reliable annotation saving and recovery.
+- Preservation of the original PDF.
+- Reliable annotation alignment during zooming, scrolling and page navigation.
+
+Pay particular attention to Surface Pro 11, Surface Pen, Microsoft Edge and the installed application.
+
+Investigate whether existing whiteboard ink components can be reused safely rather than maintaining two inconsistent annotation systems.
+
+Test responsiveness, palm rejection where supported, erasing and writing accuracy.
+
+## 6. Whiteboard usability and media search
+
+Improve the existing whiteboard without unnecessarily replacing its core functionality.
+
+### Toolbar
+
+The left-hand toolbar currently remains open after selecting tools and obstructs the available writing area.
+
+Implement:
+
+- Manual open and close controls.
+- Optional automatic collapse after tool selection.
+- Option to pin the toolbar open.
+- Smooth, unobtrusive transitions.
+- Full access to the writing area when collapsed.
+- Reliable pen operation near all canvas edges.
+
+### Integrated media library
+
+Allow teachers to search for and insert media directly into the whiteboard.
+
+Media categories:
+
+- Images.
+- Animated GIFs.
+- Stickers.
+- Icons.
+- Educational illustrations.
+
+Teachers should be able to insert, resize, reposition, rotate, layer and delete media.
+
+Investigate suitable free or affordable media providers. Consider Openverse, Wikimedia Commons and appropriate GIF and sticker libraries.
+
+Evaluate licensing, attribution, API restrictions, costs, content filtering and classroom suitability before choosing providers.
+
+Do not introduce paid subscriptions or uncontrolled API costs without approval.
+
+## 7. Presentation timer
+
+Replace the small, visually uninspiring presentation timer in the classroom seating system with a proper classroom timer.
+
+Requirements:
+
+- Arbitrary teacher-defined duration.
+- Minutes and seconds controls.
+- Quick duration presets.
+- Start, pause, resume and restart.
+- Add or subtract time.
+- Full-screen mode always available.
+- Clear, large countdown display.
+- Animated progress indicator.
+- Optional audible alerts.
+- Visual warnings as time expires.
+- Reliable countdown when switching application views.
+- Optional presentation or group name.
+
+Provide several visually distinct styles, potentially including:
+
+- Professional digital countdown.
+- Neon countdown.
+- Arcade or game-inspired countdown.
+- Animated hourglass.
+- Minimal examination timer.
+
+The timer should be enjoyable for students while remaining suitable for serious classroom activities.
+
+## Development programme
+
+Use the following initial release structure:
+
+### Release 1 — Academic data protection
+
+- Grading-period management.
+- Historical grade archives.
+- Default assessment templates.
+- Data migration and recovery safeguards.
+
+### Release 2 — Intelligent classroom management
+
+- Behaviour recording through seating plans.
+- Automatic participation deductions.
+- Timetable-driven teaching card.
+- Timetable persistence and synchronisation.
+
+### Release 3 — Teaching tools
+
+- PDF annotation improvements.
+- Whiteboard toolbar improvements.
+- Presentation timer.
+
+### Release 4 — Classroom experience
+
+- Screensaver replacement.
+- Integrated whiteboard media library.
+
+You may adjust the sequencing when technical dependencies justify doing so. Document the reasons.
+
+## Non-negotiable safeguards
+
+- Preserve the approved Planner V2 and Teaching Studio designs.
+- Preserve existing working functionality.
+- Preserve all student and teacher data.
+- Use the existing Firebase project.
+- Do not create an alternative production application.
+- Do not introduce unnecessary architectural rewrites.
+- Do not run multiple conflicting implementation branches.
+- Do not expose student information to external media providers.
+- Establish the current production revision before development.
+- Maintain a reproducible baseline.
+- Use focused pull requests with clear acceptance criteria.
+- Test existing functionality alongside new functionality.
+- Distinguish implemented, tested, merged, deployed and verified.
+- Do not deploy to production without explicit approval.
+- Never claim that a feature works unless supported by test evidence.
+
+## Coordination with Codex
+
+Act as technical lead and prepare precise, self-contained engineering assignments for Codex.
+
+Each assignment should identify:
+
+- Authoritative branch and baseline commit.
+- Objective and scope.
+- Relevant existing components.
+- Data and architectural constraints.
+- Required tests.
+- Regression risks.
+- Acceptance criteria.
+- Expected pull request deliverables.
+
+Review Codex's results against these requirements before recommending a merge or deployment.
+
+Avoid duplicating work between agents.
+
+## Project continuity
+
+Maintain a persistent Classroom Experience V2 development record within the repository.
+
+Track:
+
+- Requirements.
+- Technical decisions.
+- Implementation status.
+- Pull requests.
+- Test evidence.
+- Deployment status.
+- Known issues.
+- Outstanding decisions.
+- Next engineering assignment.
+
+Integrate this programme with the existing GradeFlow daily release reporting process.
+
+## Your immediate assignment
+
+Begin Phase 0: Establish the baseline and prepare development.
+
+1. Establish authenticated repository access.
+2. Confirm the authoritative branch and current commit.
+3. Identify the currently deployed production version.
+4. Inspect the seven affected application systems.
+5. Identify existing reusable functionality.
+6. Identify data migration requirements and regression risks.
+7. Establish the development tracking record.
+8. Prepare the first Codex engineering assignment for Release 1.
+
+Do not begin a broad redesign or implement all seven requirements simultaneously.
+
+Return a concise report containing:
+
+- Current verified project state.
+- Findings for each of the seven requirements.
+- Recommended implementation sequence.
+- Critical risks and blockers.
+- Decisions genuinely requiring my approval.
+- The complete first Codex assignment.
+
+Take initiative, maintain project continuity and minimise the amount of technical management required from me. Your responsibility is to help deliver a stable, professional classroom application that teachers can rely on every day.
