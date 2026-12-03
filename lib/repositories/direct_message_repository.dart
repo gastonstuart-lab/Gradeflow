@@ -104,12 +104,18 @@ class FirestoreDirectMessageRepository implements DirectMessageRepository {
     required String schoolKey,
     required String uid,
   }) {
+    // A new local thread appears before its parent document is committed.
+    // Opening child listeners then fails the rules' parent existence check.
+    // Keep known threads responsive, but expose new ones only after the ack.
+    final committedThreadIds = <String>{};
     return _threadsRef(schoolKey)
         .where('participantUids', arrayContains: uid)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map((snap) {
       final list = <DirectMessageThread>[];
       for (final doc in snap.docs) {
+        if (!doc.metadata.hasPendingWrites) committedThreadIds.add(doc.id);
+        if (!committedThreadIds.contains(doc.id)) continue;
         final parsed = DirectMessageThread.tryFromData(doc.id, doc.data());
         if (parsed != null) list.add(parsed);
       }
@@ -215,11 +221,13 @@ class FirestoreDirectMessageRepository implements DirectMessageRepository {
     }
     final safeClientId = clientMessageId.trim();
     if (safeClientId.isEmpty) {
-      throw ArgumentError('clientMessageId is required for idempotent delivery.');
+      throw ArgumentError(
+          'clientMessageId is required for idempotent delivery.');
     }
 
     final now = DateTime.now();
-    final msgRef = _messagesRef(senderGrant.schoolKey, threadId).doc(safeClientId);
+    final msgRef =
+        _messagesRef(senderGrant.schoolKey, threadId).doc(safeClientId);
     final existing = await msgRef.get();
     if (existing.exists) {
       final parsed = DirectMessageItem.tryFromData(
@@ -321,7 +329,9 @@ class InMemoryDirectMessageRepository implements DirectMessageRepository {
     Map<String, List<StaffDirectoryMember>>? directories,
   })  : _grants = Map<String, NoticeAccessGrant>.from(grants ?? const {}),
         _directories = {
-          for (final entry in (directories ?? const <String, List<StaffDirectoryMember>>{}).entries)
+          for (final entry
+              in (directories ?? const <String, List<StaffDirectoryMember>>{})
+                  .entries)
             entry.key: List<StaffDirectoryMember>.from(entry.value),
         };
 
@@ -329,7 +339,8 @@ class InMemoryDirectMessageRepository implements DirectMessageRepository {
   final Map<String, List<StaffDirectoryMember>> _directories;
   final Map<String, Map<String, DirectMessageThread>> _threadsBySchool = {};
   final Map<String, Map<String, DirectMessageItem>> _messagesByThread = {};
-  final Map<String, Map<String, DirectThreadReadState>> _readStatesByThread = {};
+  final Map<String, Map<String, DirectThreadReadState>> _readStatesByThread =
+      {};
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
   /// When true, the next [sendMessage] throws a transient network error AFTER
@@ -345,7 +356,8 @@ class InMemoryDirectMessageRepository implements DirectMessageRepository {
   Future<NoticeAccessGrant?> loadAccessGrant(String uid) async => _grants[uid];
 
   @override
-  Future<List<StaffDirectoryMember>> loadStaffDirectory(String schoolKey) async {
+  Future<List<StaffDirectoryMember>> loadStaffDirectory(
+      String schoolKey) async {
     final list = List<StaffDirectoryMember>.from(
       (_directories[schoolKey] ?? const <StaffDirectoryMember>[])
           .where((m) => m.active),
@@ -355,9 +367,10 @@ class InMemoryDirectMessageRepository implements DirectMessageRepository {
   }
 
   List<DirectMessageThread> _currentThreads(String schoolKey, String uid) {
-    final threads = (_threadsBySchool[schoolKey]?.values ?? const <DirectMessageThread>[])
-        .where((t) => t.participantUids.contains(uid))
-        .toList();
+    final threads =
+        (_threadsBySchool[schoolKey]?.values ?? const <DirectMessageThread>[])
+            .where((t) => t.participantUids.contains(uid))
+            .toList();
     threads.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
     return threads;
   }
@@ -385,11 +398,13 @@ class InMemoryDirectMessageRepository implements DirectMessageRepository {
     final validColleague =
         members.any((m) => m.uid == colleague.uid && m.active);
     if (!validColleague) {
-      throw StateError('PERMISSION_DENIED: Recipient is not provisioned in school.');
+      throw StateError(
+          'PERMISSION_DENIED: Recipient is not provisioned in school.');
     }
 
     final threadId = canonicalDirectThreadId(senderGrant.uid, colleague.uid);
-    final schoolMap = _threadsBySchool.putIfAbsent(senderGrant.schoolKey, () => {});
+    final schoolMap =
+        _threadsBySchool.putIfAbsent(senderGrant.schoolKey, () => {});
     final existing = schoolMap[threadId];
     if (existing != null) return existing;
 

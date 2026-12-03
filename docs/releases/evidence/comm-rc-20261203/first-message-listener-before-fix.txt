@@ -1,0 +1,43 @@
+teacher INITIAL Restricted Attendance Follow-Ups
+Signed in as Claire Synthetic · Only you and authorized Attendance Office staff can view your submitted attendance follow-ups.
+View Teacher Inbox →
+Teacher ↔ Office only
+0
+0
+0
+New follow-ups awaiting review
+Replied / in progress
+Marked handled today
+No late or absent lesson records require review.
+Home
+Planner
+Classes
+All Apps
+
+Running in emulator mode. Do not use with production credentials.
+office INITIAL Attendance Office View · Follow-Up Queue
+Authorized role view (Grace Synthetic Office) · Receive late/absent follow-ups directly from Class Attendance, reply to the teacher, or mark handled.
+View Teacher Inbox →
+Restricted office role
+0
+0
+0
+New follow-ups awaiting review
+Replied / in progress
+Marked handled today
+No late or absent lesson records require review.
+Home
+Planner
+Classes
+All Apps
+
+Running in emulator mode. Do not use with production credentials.
+PASS integrated Office deep link
+teacher COMM_REVIEW_MESSAGE_ERROR: [cloud_firestore/permission-denied] 
+office COMM_REVIEW_MESSAGE_COUNT: 0
+office COMM_REVIEW_MESSAGE_COUNT: 1
+office COMM_REVIEW_MESSAGE_COUNT: 1
+teacher COMM_REVIEW_MESSAGE_COUNT: 1
+PASS real first conversation and cross-context message delivery
+teacher COMM_REVIEW_MESSAGE_COUNT: 1
+PASS integrated callable PDF iframe

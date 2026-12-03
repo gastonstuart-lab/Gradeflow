@@ -203,13 +203,18 @@ class DirectMessageService extends ChangeNotifier {
       if (_readSubs.containsKey(thread.threadId)) continue;
       _readSubs[thread.threadId] = _repository
           .watchReadState(
-            schoolKey: schoolKey,
-            threadId: thread.threadId,
-            uid: uid,
-          )
+        schoolKey: schoolKey,
+        threadId: thread.threadId,
+        uid: uid,
+      )
           .listen((readState) {
         if (gen != _generation) return;
         _readStates[thread.threadId] = readState;
+        notifyListeners();
+      }, onError: (Object err) {
+        if (gen != _generation) return;
+        _readStates.remove(thread.threadId);
+        _error = err.toString();
         notifyListeners();
       });
     }
@@ -231,7 +236,7 @@ class DirectMessageService extends ChangeNotifier {
   void selectThread(String threadId, {bool autoMarkRead = true}) {
     final g = _grant;
     if (g == null) return;
-    if (_selectedThreadId != threadId) {
+    if (_selectedThreadId != threadId || _messagesSub == null) {
       _selectedThreadId = threadId;
       _selectedMessages = const [];
       unawaited(_messagesSub?.cancel());
@@ -239,13 +244,21 @@ class DirectMessageService extends ChangeNotifier {
       _messagesSub = _repository
           .watchMessages(schoolKey: g.schoolKey, threadId: threadId)
           .listen((messages) {
-        if (gen != _generation) return;
+        if (gen != _generation || _selectedThreadId != threadId) return;
         _selectedMessages = messages;
         // Clear any pending outbox items that are now confirmed in server stream.
         final confirmedIds = messages.map((m) => m.clientMessageId).toSet();
         _pendingOutbox.removeWhere(
-          (p) => p.threadId == threadId && confirmedIds.contains(p.clientMessageId),
+          (p) =>
+              p.threadId == threadId &&
+              confirmedIds.contains(p.clientMessageId),
         );
+        notifyListeners();
+      }, onError: (Object err) {
+        if (gen != _generation || _selectedThreadId != threadId) return;
+        _error = err.toString();
+        _selectedMessages = const [];
+        _messagesSub = null;
         notifyListeners();
       });
     }
@@ -258,9 +271,10 @@ class DirectMessageService extends ChangeNotifier {
   Future<void> markThreadRead(String threadId) async {
     final g = _grant;
     if (g == null) return;
-    final lastMsgId = _selectedThreadId == threadId && _selectedMessages.isNotEmpty
-        ? _selectedMessages.last.messageId
-        : null;
+    final lastMsgId =
+        _selectedThreadId == threadId && _selectedMessages.isNotEmpty
+            ? _selectedMessages.last.messageId
+            : null;
     await _repository.markThreadRead(
       schoolKey: g.schoolKey,
       threadId: threadId,
@@ -326,8 +340,8 @@ class DirectMessageService extends ChangeNotifier {
   }
 
   Future<bool> retryPendingMessage(String clientMessageId) async {
-    final idx = _pendingOutbox
-        .indexWhere((p) => p.clientMessageId == clientMessageId);
+    final idx =
+        _pendingOutbox.indexWhere((p) => p.clientMessageId == clientMessageId);
     if (idx == -1) return false;
     final pending = _pendingOutbox[idx];
     return sendMessage(
