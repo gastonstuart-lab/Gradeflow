@@ -1,5 +1,11 @@
 # GradeFlow / InstructOS handover
 
+## Execution plan ready for Antigravity — 3 December 2026
+
+Owner asked for a concrete plan followed by Antigravity getting the existing app up and running live. Read [Antigravity live execution plan](docs/releases/antigravity-live-execution-plan-20261203.md) and the [52-row improvement ledger](docs/releases/complete-improvement-ledger-20261203.md), then continue the existing `release/instructos-live-candidate-20261203` track. Sequence: (1) preserve/reconcile one candidate, (2) real grading-period/vault/participation wiring and protection, (3) scoped Auth/timetable/Communication production connections, (4) genuinely unfinished original requirements, (5) protected publication and per-feature live verification. Safe independent releases may ship incrementally to the same live app while the rest remains actively tracked. Do not treat plan delivery, another preview, or a merge alone as completion. No application code, merge, deployment, data migration or participation activation occurred while preparing this plan; exact cloud/data/release approvals remain scoped review gates.
+
+---
+
 ## Recovered last-week release scope — 3 December 2026 · No improvements silently left behind
 
 - Owner reiterated: reconcile **all fixes/improvements from the last week** and get them into the existing main/live app; Antigravity can help. [Complete improvement ledger](docs/releases/complete-improvement-ledger-20261203.md) now records **52 requirement rows**, based on the actual [27 November attachment](docs/releases/classroom-v2-original-requirements-20261127.txt), ten relevant conversation histories, exact Git heads and current production manifest. [Source coverage](docs/releases/last-week-source-coverage-20261203.json) retains **96 source-changing commits and 211 divergent source paths** across eight relevant source heads. This supersedes abbreviated scope summaries, not the underlying implementation evidence.
