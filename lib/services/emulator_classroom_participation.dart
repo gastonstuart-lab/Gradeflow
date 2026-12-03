@@ -20,6 +20,10 @@ abstract final class EmulatorClassroomParticipation {
     'GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION',
     defaultValue: false,
   );
+  static const bool cloudPeriodsFlag = bool.fromEnvironment(
+    'GRADEFLOW_CLOUD_GRADING_PERIODS',
+    defaultValue: false,
+  );
 
   static bool get emulatorEnabled =>
       kDebugMode &&
@@ -42,9 +46,11 @@ abstract final class EmulatorClassroomParticipation {
   static bool get enabled => emulatorEnabled || cloudEnabled;
 
   /// Trusted server-backed grading-period & vault repository (via Cloud
-  /// Functions in both Firebase emulator and live/staging environments).
+  /// Functions when explicitly opted in or in local emulator mode).
   static bool get periodsAvailable =>
-      FirebaseService.isAvailable && FirebaseAuth.instance.currentUser != null;
+      (emulatorEnabled || cloudEnabled || cloudPeriodsFlag) &&
+      FirebaseService.isAvailable &&
+      FirebaseAuth.instance.currentUser != null;
 
   static FirestoreGradingPeriodRepository periodRepositoryFor(String ownerId) {
     if (emulatorEnabled) {

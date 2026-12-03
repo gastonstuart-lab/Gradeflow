@@ -55,9 +55,16 @@ class FirestoreSchoolNoticeRepository implements SchoolNoticeRepository {
 
   @override
   Future<NoticeAccessGrant?> loadAccessGrant({required String uid}) async {
-    final doc = await _db.collection('communicationAccess').doc(uid).get();
-    if (!doc.exists) return null;
-    return NoticeAccessGrant.tryFromData(uid, doc.data());
+    try {
+      final doc = await _db.collection('communicationAccess').doc(uid).get();
+      if (!doc.exists) return null;
+      return NoticeAccessGrant.tryFromData(uid, doc.data());
+    } on FirebaseException catch (e) {
+      // Closed containment/production rules deny reads on /communicationAccess;
+      // treat cleanly as unprovisioned without breaking non-communication flows.
+      if (e.code == 'permission-denied') return null;
+      rethrow;
+    }
   }
 
   @override

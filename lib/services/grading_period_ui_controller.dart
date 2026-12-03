@@ -61,7 +61,8 @@ class GradingPeriodUiController extends ChangeNotifier {
           ? 'All changes saved'
           : 'Rollover outcome unconfirmed. Recover before editing.';
     } catch (_) {
-      error = 'Could not load this gradebook. Check the emulators and reload.';
+      error =
+          'Could not load grading periods right now. Existing live gradebook records remain safe and editable.';
     } finally {
       _saving--;
       notifyListeners();

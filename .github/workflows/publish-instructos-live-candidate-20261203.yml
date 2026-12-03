@@ -1,19 +1,15 @@
 name: Publish verified InstructOS / GradeFlow candidate
-# Pull requests and check dispatches run read-only verification only.
+# Pull requests on main and dispatch action=check run read-only verification and build the immutable candidate package.
 # Production Hosting writes require manual workflow_dispatch on main, production environment approval,
-# database backup verification, exact confirmation, and WIF identity scoped to gradeflow-20260113.
-# Firestore rules, Storage rules, and Cloud Functions remain Red-gated and are NEVER deployed here.
+# database backup verification, exact confirmation, optional expected_commit SHA pinning, and WIF identity for gradeflow-20260113.
+# Firestore rules, Storage rules, and Cloud Functions remain Red-gated and are NEVER deployed by this workflow.
 on:
   pull_request:
     branches: [main]
-    paths:
-      - '.github/workflows/publish-instructos-live-candidate-20261203.yml'
-      - 'firebase.live.json'
-      - 'scripts/verify-hosting-release.sh'
   workflow_dispatch:
     inputs:
       database_backup_verified:
-        description: Confirm Firestore/Auth backup or retention coverage before deploying
+        description: Confirm REAL production Firestore + Auth backup/PITR and restore verification (emulator tests do NOT count)
         type: boolean
         default: false
       action:
@@ -26,6 +22,10 @@ on:
         description: 'For deploy, type REPLACE exactly'
         type: string
         required: false
+      expected_commit:
+        description: 'For deploy, exact 40-char commit SHA reviewed for release (must match HEAD)'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -35,9 +35,9 @@ concurrency:
 
 jobs:
   verify-candidate-package:
-    name: Read-only Flutter + Studio build, SHA manifest and Hosting-only check
+    name: Read-only Flutter + Studio + Functions CI, SHA manifest and Hosting-only check
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
@@ -48,6 +48,7 @@ jobs:
           ACTION: ${{ inputs.action }}
           CONFIRMATION: ${{ inputs.confirmation }}
           DATABASE_BACKUP_VERIFIED: ${{ inputs.database_backup_verified }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
           set -euo pipefail
           if [[ "$EVENT" == workflow_dispatch ]]; then
@@ -55,6 +56,7 @@ jobs:
             [[ "$ACTION" == check || "$ACTION" == deploy ]]
             if [[ "$ACTION" == deploy ]]; then
               [[ "$CONFIRMATION" == REPLACE && "$DATABASE_BACKUP_VERIFIED" == true ]]
+              [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
             fi
           else
             [[ "$EVENT" == pull_request ]]
@@ -64,15 +66,36 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify exact pinned source commit when supplied
+        if: inputs.expected_commit != ''
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_COMMIT" ]]
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify Node 20 Cloud Functions build and unit suite
+        run: |
+          set -euo pipefail
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions run lint
+          npm --prefix functions test
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
 
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.38.9'
+          channel: 'stable'
+          cache: true
 
-      - name: Verify Hosting release verifier tests and Hosting-only config
+      - name: Verify Hosting release scripts, dry-run provisioning CLI, and Hosting-only config
         run: |
           set -euo pipefail
           bash -n scripts/verify-hosting-release.sh
@@ -86,13 +109,24 @@ jobs:
                      for r in c['hosting']['rewrites'])
           PY
 
-      - name: Build complete Flutter web and Teaching Studio bundle
+      - name: Enforce Flutter lockfile, run static checks, tests, and build release bundle
         run: |
           set -euo pipefail
-          flutter pub get
-          flutter test test/grading_period_test.dart test/step4_improvements_test.dart
-          flutter build web --release --no-wasm-dry-run
-          npm --prefix teacher-tools-preview ci
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub --no-fatal-infos
+          flutter test --no-pub \
+            test/grading_period_test.dart \
+            test/period_gradebook_workspace_test.dart \
+            test/step4_improvements_test.dart \
+            test/production_backend_compat_test.dart \
+            test/os_dock_activation_test.dart \
+            test/os_shell_surfaces_test.dart \
+            test/communication_rc_integration_test.dart \
+            test/school_notices_slice_b1_test.dart \
+            test/staff_spaces_docs_slice_c_test.dart \
+            test/user_timetable_cloud_store_test.dart
+          flutter build web --release --no-wasm-dry-run --no-pub
+          npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
           npm --prefix teacher-tools-preview run build
           rm -rf build/web/teaching-studio
           cp -r teacher-tools-preview/dist build/web/teaching-studio
@@ -119,11 +153,12 @@ jobs:
           manifest = {
               'commit': git('rev-parse', 'HEAD'),
               'tree': git('rev-parse', 'HEAD^{tree}'),
+              'flutter': '3.38.9',
               'run': os.environ['GITHUB_RUN_ID'],
               'files': files,
           }
           (root / 'review-manifest.json').write_text(json.dumps(manifest, sort_keys=True))
-          print('Verified candidate manifest files:', len(files))
+          print('Verified candidate manifest files:', len(files), 'commit:', manifest['commit'])
           PY
 
       - uses: actions/upload-artifact@v4
@@ -146,15 +181,18 @@ jobs:
       actions: read
       id-token: write
     steps:
-      - name: Enforce manual main dispatch confirmation
+      - name: Enforce manual main dispatch confirmation and pinned commit
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
           DATABASE_BACKUP_VERIFIED: ${{ inputs.database_backup_verified }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           [[ "$GITHUB_REF" == refs/heads/main ]]
           [[ "$CONFIRMATION" == REPLACE && "$DATABASE_BACKUP_VERIFIED" == true ]]
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_SHA" == "$EXPECTED_COMMIT" ]]
 
       - uses: actions/checkout@v4
         with:
@@ -165,21 +203,27 @@ jobs:
           name: instructos-hosting-candidate-${{ github.run_id }}
           path: candidate
 
-      - name: Verify downloaded candidate SHA manifest and Hosting-only config
+      - name: Verify downloaded candidate SHA manifest, commit identity, and Hosting-only config
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, json
+          import hashlib, json, os, subprocess
           from pathlib import Path
           root = Path('candidate/build/web')
           m = json.loads((root / 'review-manifest.json').read_text())
+          git = lambda *a: subprocess.check_output(['git', *a], text=True).strip()
+          assert m['commit'] == os.environ['EXPECTED_COMMIT'] == git('rev-parse', 'HEAD')
+          assert m['tree'] == git('rev-parse', 'HEAD^{tree}')
+          assert m['flutter'] == '3.38.9'
           actual = {
               p.relative_to(root).as_posix()
               for p in root.rglob('*')
               if p.is_file() and p.name != 'review-manifest.json'
               and not any(part.startswith('.') for part in p.relative_to(root).parts)
           }
-          assert actual == set(m['files'])
+          assert len(actual) >= 800 and actual == set(m['files'])
           for rel, h in m['files'].items():
               assert hashlib.sha256((root / rel).read_bytes()).hexdigest() == h, rel
           conf = json.loads(Path('candidate/firebase.live.json').read_text())
@@ -245,6 +289,7 @@ jobs:
           printf '%s\n' \
             "Run: $GITHUB_RUN_ID" \
             "Commit: $GITHUB_SHA" \
+            "Flutter: 3.38.9" \
             "Target: gradeflow-20260113:live" \
             "Backup: $(cat candidate/backup-channel.txt 2>/dev/null || echo NOT_CREATED)" \
             > release-receipt/release.txt

@@ -78,9 +78,14 @@ class FirestoreAttendanceFollowUpRepository
 
   @override
   Future<NoticeAccessGrant?> loadAccessGrant(String uid) async {
-    final doc = await _db.collection('communicationAccess').doc(uid).get();
-    if (!doc.exists) return null;
-    return NoticeAccessGrant.tryFromData(uid, doc.data());
+    try {
+      final doc = await _db.collection('communicationAccess').doc(uid).get();
+      if (!doc.exists) return null;
+      return NoticeAccessGrant.tryFromData(uid, doc.data());
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') return null;
+      rethrow;
+    }
   }
 
   @override
