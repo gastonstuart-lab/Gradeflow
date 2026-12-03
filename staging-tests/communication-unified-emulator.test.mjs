@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import {createWithServerTime} from './server-timestamp-write.mjs';
 import { execFileSync } from 'node:child_process';
 
-const PROJECT_ID = 'demo-gradeflow-v2-staging';
+const withHttp = (v) => (v.startsWith('http://') || v.startsWith('https://') ? v : `http://${v}`);
+const PROJECT_ID = process.env.GRADEFLOW_EMULATOR_PROJECT || 'demo-gradeflow-v2-staging';
 const BUCKET = `${PROJECT_ID}.appspot.com`;
-const AUTH_HOST = 'http://127.0.0.1:9099';
-const FS_HOST = 'http://127.0.0.1:8180';
-const ST_HOST = 'http://127.0.0.1:9199';
-const FN_URL = `http://127.0.0.1:5001/${PROJECT_ID}/us-central1/getAuthorizedStaffDocumentPdf`;
+const AUTH_HOST = withHttp(process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.AUTH_EMULATOR_HOST || '127.0.0.1:9099');
+const FS_HOST = withHttp(process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8180');
+const ST_HOST = withHttp(process.env.FIREBASE_STORAGE_EMULATOR_HOST || process.env.STORAGE_EMULATOR_HOST || '127.0.0.1:9199');
+const FN_HOST = withHttp(process.env.FUNCTIONS_EMULATOR_HOST || '127.0.0.1:5001');
+const FN_URL = `${FN_HOST}/${PROJECT_ID}/us-central1/getAuthorizedStaffDocumentPdf`;
 const FS_BASE = `${FS_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const OWNER_HEADERS = {
   Authorization: 'Bearer owner',

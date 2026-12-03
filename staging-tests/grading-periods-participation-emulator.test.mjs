@@ -46,6 +46,31 @@ async function adminSetDoc(docPath, fields) {
   assert.equal(res.status, 200, `adminSetDoc ${docPath} failed: ${res.status}`);
 }
 
+async function adminGet(docPath) {
+  return fetch(`${FS_BASE}/${docPath}`, { method: 'GET', headers: OWNER_HEADERS });
+}
+
+async function adminList(colPath) {
+  const docs = [];
+  let pageToken = '';
+  do {
+    const sep = colPath.includes('?') ? '&' : '?';
+    const url = pageToken
+      ? `${FS_BASE}/${colPath}${sep}pageSize=300&pageToken=${encodeURIComponent(pageToken)}`
+      : `${FS_BASE}/${colPath}${sep}pageSize=300`;
+    const res = await fetch(url, { method: 'GET', headers: OWNER_HEADERS });
+    assert.equal(res.status, 200, `adminList ${colPath} failed: ${res.status}`);
+    const body = await res.json();
+    if (Array.isArray(body.documents)) docs.push(...body.documents);
+    pageToken = body.nextPageToken || '';
+  } while (pageToken);
+  return docs;
+}
+
+async function adminDelete(docPath) {
+  return fetch(`${FS_BASE}/${docPath}`, { method: 'DELETE', headers: OWNER_HEADERS });
+}
+
 async function fsGet(docPath, token) {
   return fetch(`${FS_BASE}/${docPath}`, {
     method: 'GET',
@@ -319,6 +344,81 @@ const savedDs = JSON.parse(periodDoc.fields.datasetJson.stringValue);
 assert.equal(savedDs.schemaVersion, 2);
 assert.ok(typeof savedDs.participationJson === 'string' && savedDs.participationJson.includes('part-undo-1'));
 console.log('PASS 6: server participation start/deduct/undo and server-owned ledger preservation verified');
+
+// 6b. Lesson 7+ overflow on term-2 (lessons 2..7 start dynamically and deduct score cleanly).
+let rev = 6;
+for (let i = 2; i <= 7; i += 1) {
+  const res = await callFn('recordClassroomParticipation', {
+    kind: 'start',
+    classId,
+    periodId: 'term-2',
+    lessonId: `lesson-${i}`,
+    startsAt: `2026-12-03T0${i}:00:00.000Z`,
+    at: `2026-12-03T0${i}:00:00.000Z`,
+    expectedRevision: rev,
+    operationId: `part-start-${i}`,
+  }, teacherA.token);
+  assert.equal(res.status, 200, `lesson-${i} start failed: ${JSON.stringify(res.body)}`);
+  rev += 1;
+}
+const ded7 = await callFn('recordClassroomParticipation', {
+  kind: 'deduct',
+  classId,
+  periodId: 'term-2',
+  lessonId: 'lesson-7',
+  startsAt: '2026-12-03T07:00:00.000Z',
+  at: '2026-12-03T07:05:00.000Z',
+  expectedRevision: rev,
+  operationId: 'part-ded-7',
+  studentId: 's1',
+  reason: 'sleeping',
+}, teacherA.token);
+assert.equal(ded7.status, 200, JSON.stringify(ded7.body));
+rev += 1;
+const term2AfterL7 = await (await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/term-2`, teacherA.token)).json();
+const dsL7 = JSON.parse(term2AfterL7.fields.datasetJson.stringValue);
+assert.ok(dsL7.assessments.some((a) => a.gradeItemId === 'participation:lesson-7'));
+const scoreL7 = dsL7.scores.find((s) => s.gradeItemId === 'participation:lesson-7' && s.studentId === 's1');
+assert.equal(scoreL7?.score, 90);
+console.log('PASS 6b: lesson 7+ overflow creates participation:lesson-7 and projects score 90');
+
+// 6c. Isolated backup -> wipe -> restore -> parity & idempotent replay drill (G06).
+const backup = {
+  rootClassDoc: await (await adminGet(`users/${teacherA.uid}/classes/${classId}`)).json(),
+  bookDoc: await (await adminGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}`)).json(),
+  periods: await adminList(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods`),
+  operations: await adminList(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/operations`),
+};
+assert.equal(backup.periods.length, 2);
+assert.ok(backup.operations.length >= 2);
+const docRelPath = (fullName) => fullName.split('/documents/')[1];
+for (const d of backup.operations) {
+  assert.equal((await adminDelete(docRelPath(d.name))).status, 200);
+}
+for (const d of backup.periods) {
+  assert.equal((await adminDelete(docRelPath(d.name))).status, 200);
+}
+assert.equal((await adminDelete(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}`)).status, 200);
+assert.equal((await adminDelete(`users/${teacherA.uid}/classes/${classId}`)).status, 200);
+assert.equal((await adminGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/term-2`)).status, 404);
+
+await adminSetDoc(`users/${teacherA.uid}/classes/${classId}`, backup.rootClassDoc.fields);
+await adminSetDoc(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}`, backup.bookDoc.fields);
+for (const d of backup.periods) {
+  await adminSetDoc(docRelPath(d.name), d.fields);
+}
+for (const d of backup.operations) {
+  await adminSetDoc(docRelPath(d.name), d.fields);
+}
+
+const restoredInitial = await (await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/period-initial`, teacherA.token)).json();
+assert.deepEqual(restoredInitial.fields, backup.periods.find((p) => p.name.endsWith('/period-initial')).fields);
+const restoredTerm2 = await (await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/term-2`, teacherA.token)).json();
+assert.deepEqual(restoredTerm2.fields, backup.periods.find((p) => p.name.endsWith('/term-2')).fields);
+const replayAfterRestore = await callFn('rolloverGradingPeriod', rollReq, teacherA.token);
+assert.equal(replayAfterRestore.status, 200);
+assert.equal(replayAfterRestore.body.result.replayed, true);
+console.log('PASS 6c: backup/wipe/restore preserves 100% period, participation, and op replay parity');
 
 // 7. Deleting the live class doc does NOT delete sealed archives; teacher retains read access.
 assert.equal((await fsDelete(`users/${teacherA.uid}/classes/${classId}`, teacherA.token)).status, 200);

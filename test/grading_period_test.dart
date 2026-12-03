@@ -764,4 +764,68 @@ void main() {
             weights: {AssessmentKind.quiz: 100}),
         throwsArgumentError);
   });
+
+  test(
+      'historical Excel matches ExportService cell-for-cell for legacy and native periods',
+      () async {
+    final rolled = await archiveLegacy();
+    final oldPeriod = rolled.periods.first;
+    final archivedExcel = Excel.decodeBytes(adapter.generateXlsx(oldPeriod,
+        ownerId: 'owner', classId: 'class'));
+    final liveExcel = Excel.decodeBytes(ExportService().generateXlsx(
+        oldPeriod.dataset.students,
+        oldPeriod.dataset.categories.where((c) => c.isActive).toList(),
+        adapter.calculate(oldPeriod)));
+    final archivedRows = archivedExcel
+        .tables[archivedExcel.getDefaultSheet()]!
+        .rows
+        .map((r) => r.map((c) => c?.value?.toString()).toList())
+        .toList();
+    final liveRows = liveExcel
+        .tables[liveExcel.getDefaultSheet()]!
+        .rows
+        .map((r) => r.map((c) => c?.value?.toString()).toList())
+        .toList();
+    expect(archivedRows, liveRows);
+
+    // Native v2 period with explicit 40/60 split: verify Process/Exam header split + row parity.
+    final baseDs = rolled.active.dataset;
+    final nativeDataset = GradebookDataset(
+      ownerId: baseDs.ownerId,
+      classId: baseDs.classId,
+      className: baseDs.className,
+      subject: baseDs.subject,
+      groupNumber: baseDs.groupNumber,
+      schoolYear: baseDs.schoolYear,
+      term: baseDs.term,
+      courseworkWeightPercent: 40.0,
+      students: baseDs.students,
+      categories: baseDs.categories,
+      assessments: baseDs.assessments,
+      scores: baseDs.scores,
+      exams: baseDs.exams,
+    );
+    final nativePeriod = GradingPeriod(
+      periodId: 'native-term',
+      label: 'Native Term',
+      createdAt: at.add(const Duration(days: 2)),
+      dataset: nativeDataset,
+      policyVersion: GradingPeriod.nativeCalculationVersion,
+    );
+    final nativeSealed = nativePeriod.seal(
+        at.add(const Duration(days: 3)), adapter.calculate(nativePeriod));
+    final nativeBytes = adapter.generateXlsx(nativeSealed,
+        ownerId: 'owner', classId: 'class');
+    final nativeExcel = Excel.decodeBytes(nativeBytes);
+    final nativeSheet = nativeExcel
+        .tables[nativeExcel.getDefaultSheet()]!
+        .rows
+        .map((r) => r.map((c) => c?.value?.toString()).toList())
+        .toList();
+    final activeCategories =
+        nativeSealed.dataset.categories.where((c) => c.isActive).toList();
+    expect(nativeSheet.first[3 + activeCategories.length], 'Process Score (40%)');
+    expect(nativeSheet.first[4 + activeCategories.length], 'Exam Score (60%)');
+    expect(nativeSheet.length, 3);
+  });
 }
