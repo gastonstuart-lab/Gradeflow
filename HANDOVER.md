@@ -1,5 +1,28 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — 3 December 2026 (Late Night) · Combined Draft PR #200, Toolchain Pinning, Production Compat & Cutover Approval Packet (`e17b226`)
+
+- **Combined draft PR against `main`:** [`#200`](https://github.com/gastonstuart-lab/Gradeflow/pull/200) (`release/instructos-live-candidate-20261203` → `main`) at exact commit `e17b22644fb0311feee59653b6b3280ef344e1f0` (tree `7a88e75c15f245dd623000a8ac61e1dcf1ce1bb5`). Zero live deploys, rules writes, or real-data migrations executed.
+- **Pinned toolchain & immutable CI package:**
+  - `.github/workflows/publish-instructos-live-candidate-20261203.yml` pins Flutter `3.38.9` (`channel: stable`), `flutter pub get --enforce-lockfile`, Node `20` Cloud Functions tests, Node `22` Studio build + `firebase-tools@14.27.0`, per-file SHA-256 `review-manifest.json`, and deploy-enforced 40-char `expected_commit` matching `HEAD` + `workflow_dispatch` on `main` (`action=deploy`, `confirmation=REPLACE`, `database_backup_verified=true`).
+  - **PR #200 CI runs on `e17b226`:**
+    - `Publish verified InstructOS / GradeFlow candidate` ([`47086439964`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47086439964)): **PASS** (`3m27s`) → produced immutable artifact `instructos-hosting-candidate-47086439964` (ID `15708604392`, `35,984,963` bytes, `expired: false`, digest `sha256:483865c0929c9ef81bebd3cd81777415df45ec3d9822f6d97a3770c5bc528991`).
+    - `Teacher appearance PR checks` ([`47086439803`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47086439803)): **PASS** (`5m36s`, incl. LIVE-mode build, mobile/desktop Playwright visual acceptance).
+    - `Check communication containment` ([`47086439951`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47086439951)): **PASS**.
+    - `Verify Hosting release control` ([`47086439819`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47086439819)): **PASS**.
+    - *(Expected historical baseline check note)* Legacy Nov 30 workflow `Publish verified GradeFlow classroom tools` (`47086439793`) failed solely because its PR baseline step compares live `gradeflow-20260113` against pre-Nov-30 `11c214e`, which was already superseded on live by `9cf9151`.
+  - **Local candidate verification on `e17b226`:** `flutter analyze --no-pub --no-fatal-infos` (exit `0`), `test/production_backend_compat_test.dart` (`3/3 PASS`), combined 10-suite CI test run (`65/65 PASS`), and assembled local `build/web` + `teaching-studio` bundle (`92.4s`, **823 SHA-256 files verified**).
+- **Production backend compatibility guarantees (`e17b226`):**
+  - `EmulatorClassroomParticipation.cloudPeriodsFlag` (`GRADEFLOW_CLOUD_GRADING_PERIODS`) and `cloudEnabledFlag` (`GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION`) both default `false` so **Stage 1 Hosting-only** cutover cannot invoke undeployed `grading_periods.ts` / `recordClassroomParticipation` Functions or fail on closed `gradingPeriodBooks` rules; `GradingPeriodUiController` uses teacher-safe error copy without emulator jargon.
+  - All 4 Communication repositories (`FirestoreSchoolNoticeRepository`, `FirestoreDirectMessageRepository`, `FirestoreStaffSpaceRepository`, `FirestoreAttendanceFollowUpRepository`) return `null` on `FirebaseException(code: 'permission-denied')` from `/communicationAccess/{uid}` under production containment `firestore.rules`, preventing startup/navigation errors while existing `/users/{uid}/*` academic + `/users/{uid}/teacherTimetableSync/current` flows work normally.
+- **Production backup, rules/Functions diffs, staff provisioning & staged activation runbook:**
+  - Authored `docs/releases/instructos-live-production-cutover-runbook.md` covering:
+    1. **Production Backup & Recovery (`database_backup_verified=true` prerequisite):** real `gcloud firestore export` / PITR + `firebase auth:export` + non-production staging restore rehearsal (emulator `PASS 6c` explicitly marked insufficient for production backup sign-off).
+    2. **Exact Backend Changes (Red-gated):** Stage 2 `gradingPeriodBooks` rule + 4 Cloud Functions (`ensureClassroomParticipationPeriod`, `rolloverGradingPeriod`, `updateActiveGradingPeriod`, `recordClassroomParticipation`), followed by Stage 3 `firestore.staging.rules` + `storage.staging.rules` + `getAuthorizedStaffDocumentPdf`.
+    3. **Staff Provisioning:** `scripts/provision-communication-staff.mjs` (dry-run default, `--apply --project gradeflow-20260113 --confirm gradeflow-20260113`, plus immediate `active: false` revocation drill).
+    4. **Staged Activation Sequence:** Stage 1 (PR #200 merge + Hosting-only dispatch) → Stage 2A (`grading_periods` backend + rules + `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true`) → Stage 2B (`--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true` after Stage 2A smoke) → Stage 3 (Communication rules + Storage + `getAuthorizedStaffDocumentPdf` + staff provisioning + two-computer acceptance).
+
+---
 ## Checkpoint — 3 December 2026 (Night) · Steps 2–5 Verified Complete Release Candidate (`f4ee868`)
 
 - **Candidate branch advanced & pushed:** `release/instructos-live-candidate-20261203` @ `f4ee8683c3fc57cb947861712cc09225d3f7ede5` (checkpoints `3c91d3a` → `da66f08` → `f4ee868`). Preserved `review/comm-rc-7bba624` (`391622b`), `#199` (`a7dfa0b`), `#190` (`a5f927f`), `main` (`5ebcaa9`), and live Hosting `9cf9151`. Zero production deploys, rules changes, or real-data modifications were performed.
