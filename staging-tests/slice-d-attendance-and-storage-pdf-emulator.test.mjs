@@ -201,6 +201,7 @@ const pdfPath = 'schools/school-a/sharedDocuments/doc_lab3_rubric_v2/7B_Lab3_Saf
 await adminSetDoc(`schools/school-a/sharedDocuments/doc_lab3_rubric_v2`, {
   schoolKey: s('school-a'), displayTitle: s('Lab 3 Safety & Rubric (v2)'),
   rawFileName: s('7B_Lab3_Safety_and_Rubric_v2.pdf'),
+  storagePath: s(pdfPath),
   audienceIds: arr(['science-dept', 'class-7b']),
 });
 await adminUploadStorageObject(pdfPath, '%PDF-1.4\n% Synthetic Lab 3 Safety & Rubric PDF bytes\n%%EOF\n');

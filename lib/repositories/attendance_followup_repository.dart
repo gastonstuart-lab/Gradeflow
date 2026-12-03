@@ -124,26 +124,44 @@ class FirestoreAttendanceFollowUpRepository
       studentCode: studentCode,
     );
     final ref = _recordsRef(teacherGrant.schoolKey).doc(key);
-    final existing = await ref.get();
-    final prevRev = (existing.data()?['revision'] as num?)?.toInt() ?? 0;
-    final nextRev = prevRev + 1;
     final now = DateTime.now();
-
-    await ref.set({
-      'schoolKey': teacherGrant.schoolKey,
-      'classId': classId,
-      'className': className,
-      'dateIso': dateIso,
-      'period': period,
-      'studentCode': studentCode,
-      'studentDisplayName': studentDisplayName,
-      'status': status.name,
-      'reportedByUid': teacherGrant.uid,
-      'reportedByName': teacherGrant.displayName,
-      'revision': nextRev,
-      'followUpStatus': OfficeFollowUpStatus.open.name,
-      'updatedAt': Timestamp.fromDate(now),
-    }, SetOptions(merge: true));
+    final nextRev = await _db.runTransaction<int>((transaction) async {
+      final existing = await transaction.get(ref);
+      final nextRev =
+          ((existing.data()?['revision'] as num?)?.toInt() ?? 0) + 1;
+      if (existing.exists) {
+        // Preserve recorded identity/labels even if the class was renamed.
+        transaction.update(ref, {
+          'status': status.name,
+          'revision': nextRev,
+          'followUpStatus': OfficeFollowUpStatus.open.name,
+          'updatedAt': Timestamp.fromDate(now),
+          'handledByUid': FieldValue.delete(),
+          'handledByName': FieldValue.delete(),
+          'handledAt': FieldValue.delete(),
+        });
+        return nextRev;
+      }
+      transaction.set(ref, {
+        'schoolKey': teacherGrant.schoolKey,
+        'classId': classId,
+        'className': className,
+        'dateIso': dateIso,
+        'period': period,
+        'studentCode': studentCode,
+        'studentDisplayName': studentDisplayName,
+        'status': status.name,
+        'reportedByUid': teacherGrant.uid,
+        'reportedByName': teacherGrant.displayName,
+        'revision': nextRev,
+        'followUpStatus': OfficeFollowUpStatus.open.name,
+        'updatedAt': Timestamp.fromDate(now),
+        // A correction reopens the follow-up and clears stale Office handling.
+        // Replace only this operational record; messages and private notes live
+        // in separate documents and are preserved.
+      });
+      return nextRev;
+    });
 
     return AttendanceFollowUpRecord(
       recordKey: key,
@@ -313,9 +331,8 @@ class InMemoryAttendanceFollowUpRepository
   Future<NoticeAccessGrant?> loadAccessGrant(String uid) async => _grants[uid];
 
   List<AttendanceFollowUpRecord> _visibleRecords(NoticeAccessGrant grant) {
-    final all =
-        _recordsBySchool[grant.schoolKey]?.values ??
-            const <AttendanceFollowUpRecord>[];
+    final all = _recordsBySchool[grant.schoolKey]?.values ??
+        const <AttendanceFollowUpRecord>[];
     final filtered = grantHasOfficeAccess(grant)
         ? all.toList()
         : all.where((r) => r.reportedByUid == grant.uid).toList();

@@ -1,0 +1,21 @@
+00:00 +0: loading C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_release_safety_test.dart
+00:00 +0: an in-flight PDF result cannot enter a signed-out session
+00:00 +0 -1: an in-flight PDF result cannot enter a signed-out session [E]
+  Expected: null
+    Actual: [37, 80, 68, 70]
+
+  package:matcher                                     expect
+  package:flutter_test/src/widget_tester.dart 473:18  expect
+  test\communication_release_safety_test.dart 30:5    main.<fn>
+
+00:00 +0 -1: clearing a private attendance note persists the empty note
+00:00 +0 -2: clearing a private attendance note persists the empty note [E]
+  Expected: ''
+    Actual: 'Private original'
+     Which: is different. Both strings start the same, but the actual value also has the following trailing characters: Private or ...
+
+  package:matcher                                     expect
+  package:flutter_test/src/widget_tester.dart 473:18  expect
+  test\communication_release_safety_test.dart 41:5    main.<fn>
+
+00:00 +0 -2: Some tests failed.

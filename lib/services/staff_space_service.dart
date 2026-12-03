@@ -71,19 +71,23 @@ class StaffSpaceService extends ChangeNotifier {
     return _documents.where((d) => d.threadIds.contains(threadId)).toList();
   }
 
-  Future<Uint8List?> loadDocumentPdfBytes(CanonicalStaffDocument document) async {
+  Future<Uint8List?> loadDocumentPdfBytes(
+      CanonicalStaffDocument document) async {
     final g = _grant;
+    final gen = _generation;
     if (g == null) return null;
     if (document.schoolKey != g.schoolKey ||
         !document.audienceIds.any(g.canReadAudience)) {
       return null;
     }
     try {
-      return await _repository.loadDocumentPdfBytes(
+      final bytes = await _repository.loadDocumentPdfBytes(
         grant: g,
         document: document,
       );
+      return gen == _generation ? bytes : null;
     } catch (err) {
+      if (gen != _generation) return null;
       _error = err.toString();
       notifyListeners();
       return null;

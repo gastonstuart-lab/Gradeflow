@@ -73,6 +73,7 @@ class _ClassroomSeatAttendanceCardState
   String _period = 'P1';
   late final TextEditingController _privateNoteCtrl;
   String? _loadedKey;
+  bool _noteReady = false;
   bool _saving = false;
   String? _statusMessage;
 
@@ -105,11 +106,13 @@ class _ClassroomSeatAttendanceCardState
   ) async {
     if (_loadedKey == key) return;
     _loadedKey = key;
+    _noteReady = false;
     final note = await service.loadMyPrivateNote(key);
     if (!mounted || _loadedKey != key) return;
-    if (note != null && _privateNoteCtrl.text != note.note) {
-      _privateNoteCtrl.text = note.note;
-    }
+    setState(() {
+      _privateNoteCtrl.text = note?.note ?? '';
+      _noteReady = true;
+    });
   }
 
   Future<void> _record(
@@ -131,7 +134,7 @@ class _ClassroomSeatAttendanceCardState
         studentCode: studentAttendanceCode(widget.student),
         studentDisplayName: studentAttendanceDisplayName(widget.student),
         status: status,
-        privateTeacherNote: _privateNoteCtrl.text,
+        privateTeacherNote: _noteReady ? _privateNoteCtrl.text : null,
       );
       if (!mounted) return;
       final label = lessonAttendanceStatusLabel(status);
@@ -240,24 +243,24 @@ class _ClassroomSeatAttendanceCardState
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   CommPill(
-                    label: existing.followUpStatus ==
-                            OfficeFollowUpStatus.handled
-                        ? 'Office handled'
-                        : (existing.status == LessonAttendanceStatus.present
-                            ? 'Present'
-                            : 'Open in Office View'),
-                    background: existing.followUpStatus ==
-                            OfficeFollowUpStatus.handled
-                        ? p.successBg
-                        : (existing.status == LessonAttendanceStatus.present
-                            ? p.tealSoft
-                            : p.warnBg),
-                    foreground: existing.followUpStatus ==
-                            OfficeFollowUpStatus.handled
-                        ? p.successText
-                        : (existing.status == LessonAttendanceStatus.present
-                            ? p.tealOnSoft
-                            : p.warnText),
+                    label:
+                        existing.followUpStatus == OfficeFollowUpStatus.handled
+                            ? 'Office handled'
+                            : (existing.status == LessonAttendanceStatus.present
+                                ? 'Present'
+                                : 'Open in Office View'),
+                    background:
+                        existing.followUpStatus == OfficeFollowUpStatus.handled
+                            ? p.successBg
+                            : (existing.status == LessonAttendanceStatus.present
+                                ? p.tealSoft
+                                : p.warnBg),
+                    foreground:
+                        existing.followUpStatus == OfficeFollowUpStatus.handled
+                            ? p.successText
+                            : (existing.status == LessonAttendanceStatus.present
+                                ? p.tealOnSoft
+                                : p.warnText),
                     fontSize: 11,
                   ),
                   TextButton.icon(
@@ -282,8 +285,10 @@ class _ClassroomSeatAttendanceCardState
             ],
             const SizedBox(height: 8),
             TextField(
-              key: ValueKey('seat-att-private-note:${widget.student.studentId}'),
+              key:
+                  ValueKey('seat-att-private-note:${widget.student.studentId}'),
               controller: _privateNoteCtrl,
+              enabled: _noteReady,
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'Private teacher note',
@@ -294,7 +299,7 @@ class _ClassroomSeatAttendanceCardState
             ),
             const SizedBox(height: 6),
             OutlinedButton(
-              onPressed: _saving
+              onPressed: _saving || !_noteReady
                   ? null
                   : () => _record(
                         attSvc,
@@ -581,6 +586,7 @@ class _LessonAttendanceSheetDialogState
     extends State<_LessonAttendanceSheetDialog> {
   String _period = 'P1';
   String? _editingNoteRecordKey;
+  String? _readyNoteRecordKey;
   final TextEditingController _noteCtrl = TextEditingController();
   bool _saving = false;
   String? _feedback;
@@ -609,7 +615,10 @@ class _LessonAttendanceSheetDialogState
       period: _period,
       studentCode: studentCode,
     );
-    final existingNote = _editingNoteRecordKey == key ? _noteCtrl.text : null;
+    final existingNote =
+        _editingNoteRecordKey == key && _readyNoteRecordKey == key
+            ? _noteCtrl.text
+            : null;
 
     try {
       await service.recordLessonAttendance(
@@ -648,12 +657,14 @@ class _LessonAttendanceSheetDialogState
       return;
     }
     _noteCtrl.clear();
+    _readyNoteRecordKey = null;
     setState(() => _editingNoteRecordKey = recordKey);
     final loaded = await service.loadMyPrivateNote(recordKey);
     if (!mounted || _editingNoteRecordKey != recordKey) return;
-    if (loaded != null) {
-      _noteCtrl.text = loaded.note;
-    }
+    setState(() {
+      _noteCtrl.text = loaded?.note ?? '';
+      _readyNoteRecordKey = recordKey;
+    });
   }
 
   @override
@@ -717,7 +728,8 @@ class _LessonAttendanceSheetDialogState
                         key: const ValueKey('lesson-att-open-office-view'),
                         onPressed: () {
                           Navigator.of(context).pop();
-                          context.go('${AppRoutes.communication}?tab=attendance');
+                          context
+                              .go('${AppRoutes.communication}?tab=attendance');
                         },
                         icon: const Icon(Icons.fact_check_outlined, size: 16),
                         label: const Text('Office View'),
@@ -888,7 +900,10 @@ class _LessonAttendanceSheetDialogState
                                             Expanded(
                                               child: TextField(
                                                 controller: _noteCtrl,
-                                                decoration: const InputDecoration(
+                                                enabled:
+                                                    _readyNoteRecordKey == key,
+                                                decoration:
+                                                    const InputDecoration(
                                                   labelText:
                                                       'Private teacher note (/users only)',
                                                   isDense: true,
@@ -898,7 +913,8 @@ class _LessonAttendanceSheetDialogState
                                             ),
                                             const SizedBox(width: 8),
                                             FilledButton(
-                                              onPressed: _saving
+                                              onPressed: _saving ||
+                                                      _readyNoteRecordKey != key
                                                   ? null
                                                   : () => _setStatus(
                                                         attSvc,

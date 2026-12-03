@@ -12,7 +12,9 @@ service firebase.storage {
         firestore.exists(/databases/(default)/documents/communicationAccess/$(request.auth.uid)) &&
         firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.active == true &&
         firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.schoolKey == schoolKey &&
+        firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.role in ['admin', 'deptLead', 'teacher'] &&
         firestore.exists(/databases/(default)/documents/schools/$(schoolKey)/sharedDocuments/$(docId)) &&
+        firestore.get(/databases/(default)/documents/schools/$(schoolKey)/sharedDocuments/$(docId)).data.storagePath == 'schools/' + schoolKey + '/sharedDocuments/' + docId + '/' + fileName &&
         firestore.get(/databases/(default)/documents/schools/$(schoolKey)/sharedDocuments/$(docId)).data.audienceIds.hasAny(
           firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.audienceIds
         );

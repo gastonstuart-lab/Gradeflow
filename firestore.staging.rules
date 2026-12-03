@@ -167,6 +167,10 @@ service cloud.firestore {
 
     // Slice B2: Provisioned 1:1 direct message threads.
     match /schools/{schoolKey}/directThreads/{threadId} {
+      // The client checks existence before creating a new conversation.
+      // Missing documents disclose no conversation; existing ones stay scoped.
+      allow get: if hasActiveSchoolAccess(schoolKey) &&
+        !exists(directThreadPath(schoolKey, threadId));
       allow read: if hasActiveSchoolAccess(schoolKey) &&
         request.auth.uid in resource.data.participantUids;
 
@@ -255,10 +259,18 @@ service cloud.firestore {
 
     // Slice D: Operational lesson attendance records & Teacher <-> Office follow-up replies.
     match /schools/{schoolKey}/attendanceRecords/{recordKey} {
+      // Required by the real repository's first-write transaction, not lists.
+      allow get: if hasActiveSchoolAccess(schoolKey) &&
+        !exists(attendanceRecordPath(schoolKey, recordKey));
       allow read: if hasOfficeAccess(schoolKey) ||
         (hasActiveSchoolAccess(schoolKey) && resource.data.reportedByUid == request.auth.uid);
 
       allow create: if hasActiveSchoolAccess(schoolKey) &&
+        request.resource.data.keys().hasOnly([
+          'schoolKey', 'classId', 'className', 'dateIso', 'period',
+          'studentCode', 'studentDisplayName', 'status', 'reportedByUid',
+          'reportedByName', 'revision', 'followUpStatus', 'updatedAt'
+        ]) &&
         request.resource.data.schoolKey == schoolKey &&
         request.resource.data.reportedByUid == request.auth.uid &&
         request.resource.data.status in ['present', 'late', 'absent'] &&
@@ -270,7 +282,14 @@ service cloud.firestore {
         request.resource.data.schoolKey == resource.data.schoolKey &&
         request.resource.data.reportedByUid == resource.data.reportedByUid &&
         request.resource.data.status in ['present', 'late', 'absent'] &&
-        (request.resource.data.followUpStatus == 'open' || hasOfficeAccess(schoolKey))
+        request.resource.data.followUpStatus == 'open' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'revision', 'followUpStatus', 'updatedAt',
+          'handledByUid', 'handledByName', 'handledAt'
+        ]) &&
+        !('handledByUid' in request.resource.data) &&
+        !('handledByName' in request.resource.data) &&
+        !('handledAt' in request.resource.data)
       ) || (
         hasOfficeAccess(schoolKey) &&
         request.resource.data.schoolKey == resource.data.schoolKey &&
@@ -282,7 +301,9 @@ service cloud.firestore {
           'handledAt',
           'updatedAt'
         ]) &&
-        request.resource.data.followUpStatus in ['open', 'handled']
+        request.resource.data.followUpStatus in ['open', 'handled'] &&
+        (request.resource.data.followUpStatus != 'handled' ||
+          request.resource.data.handledByUid == request.auth.uid)
       );
 
       allow delete: if false;

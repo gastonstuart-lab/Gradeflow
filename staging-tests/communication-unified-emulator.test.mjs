@@ -303,6 +303,8 @@ check('B1 notices publisher gating, audience/revocation, receipts privacy & cros
 
 // 5. B2 Direct messages + confidentiality.
 const dmId = `dm_${claire.uid}_${grace.uid}`;
+assert.equal((await fsGet(`schools/${school}/directThreads/${dmId}`, claire.token)).status, 404);
+assert.equal((await fsGet(`schools/${school}/directThreads/${dmId}`, null)).status, 403);
 assert.equal((await fsGet(`schools/${school}/staffDirectory/${grace.uid}`, claire.token)).status, 200);
 assert.equal((await fsGet(`schools/${school}/staffDirectory/${grace.uid}`, other.token)).status, 403);
 assert.equal(
@@ -363,6 +365,8 @@ check('C staffSpaces audience enforcement, immutable space messages & sharedDocu
 
 // 7. D Attendance -> Office View, Teacher <-> Office replies & privateAttendanceNotes isolation.
 const recordKey = 'class-7b_2026-12-03_P2_S04';
+assert.equal((await fsGet(`schools/${school}/attendanceRecords/${recordKey}`, claire.token)).status, 404);
+assert.equal((await fsGet(`schools/${school}/attendanceRecords/${recordKey}`, null)).status, 403);
 assert.equal(
   (await fsSet(`schools/${school}/attendanceRecords/${recordKey}`, {
     schoolKey: str(school),
@@ -428,6 +432,28 @@ assert.equal((await fsGet(`users/${claire.uid}/privateAttendanceNotes/${recordKe
 assert.equal((await fsGet(`users/${claire.uid}/privateAttendanceNotes/${recordKey}`, null)).status, 403);
 check('D attendance records, Office handling, Teacher<->Office replies & strict private notes isolation');
 
+// Real-client first reads, field injection, immutable identity and correction.
+const attendancePath = `schools/${school}/attendanceRecords/${recordKey}`;
+for (const field of ['privateTeacherNote', 'note', 'classId', 'studentCode', 'handledByUid']) {
+  assert.equal((await fsSet(attendancePath, { [field]: str('forged') }, claire.token, [field])).status, 403, field);
+}
+assert.equal((await fsSet(`schools/${school}/attendanceRecords/injected`, {
+  schoolKey: str(school), reportedByUid: str(claire.uid), classId: str('class-7b'),
+  status: str('absent'), followUpStatus: str('open'), privateTeacherNote: str('never shared'),
+}, claire.token)).status, 403);
+// Replace the operational record, exactly as the repository transaction does.
+assert.equal((await fsSet(attendancePath, {
+  schoolKey: str(school), reportedByUid: str(claire.uid), classId: str('class-7b'),
+  status: str('present'), followUpStatus: str('open'), revision: int(2),
+  updatedAt: str('2026-12-03T08:45:00Z'),
+}, claire.token)).status, 200);
+const corrected = await (await fsGet(attendancePath, grace.token)).json();
+assert.equal(corrected.fields.status.stringValue, 'present');
+assert.equal(corrected.fields.handledByUid, undefined);
+assert.equal((await fsGet(`${attendancePath}/messages/am1`, claire.token)).status, 200);
+assert.equal((await fsGet(`users/${claire.uid}/privateAttendanceNotes/${recordKey}`, claire.token)).status, 200);
+check('First-create reads work; shared note injection, identity edits and forged handling denied; correction preserves replies/private note');
+
 // 8. Storage staging rules enforce file-level audience gating & deny writes.
 assert.equal((await storageGet(labPath, alex.token)).status, 403);
 assert.equal((await storageGet(labPath, revoked.token)).status, 403);
@@ -435,6 +461,16 @@ assert.equal((await storageGet(labPath, other.token)).status, 403);
 assert.equal((await storageGet(labPath, null)).status, 403);
 assert.equal((await storagePut(labPath, syntheticPdf, grace.token)).status, 403);
 check('storage.staging.rules blocks unauthorized Storage reads and all client writes');
+
+assert.equal((await storageGet(labPath, claire.token)).status, 200);
+const siblingPath = `schools/${school}/sharedDocuments/doc-lab/unlisted.pdf`;
+await adminUploadStorageObject(siblingPath, syntheticPdf);
+assert.equal((await storageGet(siblingPath, claire.token)).status, 403);
+await adminSetDoc(`communicationAccess/${revoked.uid}`, {
+  active: bool(true), schoolKey: str(school), role: str('student'), audienceIds: arr(['science-dept']),
+});
+assert.equal((await storageGet(labPath, revoked.token)).status, 403);
+check('Storage permits exact canonical object only and rejects non-staff roles');
 
 // 9. Cloud Function getAuthorizedStaffDocumentPdf: live authorized PDF bytes + instant revocation.
 const anonFn = await callPdfFunction(null, { schoolKey: school, docId: 'doc-lab' });
@@ -467,7 +503,8 @@ await adminSetDoc(`communicationAccess/${claire.uid}`, {
 });
 const claireAfterRevoke = await callPdfFunction(claire.token, { schoolKey: school, docId: 'doc-lab' });
 assert.equal(claireAfterRevoke.status, 403);
-check('getAuthorizedStaffDocumentPdf enforces instant permission revocation (0s TTL)');
+assert.equal(decodedPdf, syntheticPdf); // Previously delivered bytes still exist.
+check('PDF next invocation denied after grant revocation; already delivered bytes remain readable');
 
 process.stdout.write(
   `\nALL UNIFIED EMULATOR VERIFICATION CHECKS PASSED (${passedChecks} checks/groups).\n`,

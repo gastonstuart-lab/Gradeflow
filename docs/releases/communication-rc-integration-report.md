@@ -1,5 +1,7 @@
 # Communication Centre Release Candidate — Integration & Two-Computer Staging Report
 
+> **Superseded release instructions:** Read the [independent review and corrected rehearsal checklist](communication-rc-independent-review-20261203.md) before using commands below. The original shorthand build flags are incorrect, and unqualified Firebase deployment selects the default production rules/config. No cloud operation is authorized. Revocation denies subsequent authorized fetches; previously delivered/downloaded bytes and in-flight responses cannot be recalled. The PDF modal downloads its loaded bytes without a fresh authorization call.
+
 **Branch:** `feat/comm-a3-design-fidelity`  
 **Status:** Integrated in local release-candidate workspace (`flutter analyze`: 0 issues; all consolidated emulator security & Cloud Function checks passing; release web bundles built cleanly).  
 **Production Safety:** `firestore.rules` (production), live project `gradeflow-20260113`, `pubspec.yaml` / `pubspec.lock`, `commercial-basic/teacher-journey-parity`, and `feat/classroom-display-phase1a-poc` remain untouched.
@@ -17,7 +19,7 @@
 
 | Dimension | Cloud Function Byte Streaming (`getAuthorizedStaffDocumentPdf`) | Direct `firebase_storage` SDK (`getData`) | Short-Lived Signed URL (`getSignedUrl`) |
 | --- | --- | --- | --- |
-| **Permission revocation** | **Immediate (`0s` window):** Every open/download re-evaluates live `communicationAccess/{uid}` + `sharedDocuments/{docId}`. Tested live in emulator (`200` → `active: false` → instant `403`). | Immediate at next fetch, provided `storage.rules` cross-checks Firestore (`firestore.get`). | **Delayed until TTL expires** (even a 60s URL stays valid for up to 60s after staff revocation or forwarding). |
+| **Permission revocation** | Each new callable fetch re-evaluates live grants and metadata. Emulator verified `200` → `active:false` → `403` on the next call. Already returned bytes, in-flight responses and downloads remain usable; the modal's Download action uses loaded bytes. | Rechecked on the next authenticated fetch if rules cross-check Firestore; existing bytes remain usable. | A previously issued bearer URL may remain valid until expiry; existing bytes remain usable. |
 | **URL sharing / leakage** | Zero shareable download URL; bytes stay inside authenticated memory / browser Blob URL (`PdfWebViewer`). | Requires Storage download token or authenticated XHR. | Bearer token embedded in query string; can be copied/cached briefly. |
 | **Dependencies (`pubspec`)** | **Zero dependency changes** (`cloud_functions: ^7.0.0` already in `pubspec.yaml`). | Requires adding `firebase_storage` (+ lockfile diff, requires explicit approval). | Zero client package needed, but requires `iam.serviceAccounts.signBlob` IAM permission in GCP + CORS setup on Storage bucket. |
 | **Emulator & CORS parity** | Identical local Functions emulator behavior (`127.0.0.1:5001`) and Cloud Functions v2 `cors: true`. | Works with Storage emulator, requires bucket CORS rules for browser `Blob` fetch on web. | Signed URL generation fails in standard local Storage emulator unless using Cloud IAM / mocked signing. |
@@ -54,7 +56,7 @@
 ## 4. Remaining Release Blockers Before Two-Computer Staging Testing
 
 1. **Staging Cloud Functions Deployment (Requires Explicit Approval):** `getAuthorizedStaffDocumentPdf` is implemented and verified in `functions/src/staff_documents.ts` and tests pass in the Functions Emulator, but **has not been deployed** to an online Firebase project (per freeze on live/staging backend deploys without explicit approval).
-2. **Staging Firebase Project Configuration & Provisioning:** Supply staging `FirebaseOptions` (`GRADEFLOW_V2_STAGING=true` + `GRADEFLOW_V2_FIREBASE_*` defines or staging project deploy) and run a one-time server/Admin provisioning script to seed:
+2. **Staging Firebase Project Configuration & Provisioning:** Supply staging `FirebaseOptions` (`GRADEFLOW_PLANNER_V2_STAGING=true` + all `GRADEFLOW_STAGING_FIREBASE_*` defines; see corrected checklist) and, only after approval, run a one-time server/Admin provisioning script to seed:
    - Two independent fictional Auth accounts (e.g. `claire.teacher@staging.local` as teacher & `grace.office@staging.local` as admin/office)
    - Corresponding `communicationAccess/{uid}` docs, `staffDirectory/{uid}` entries, `staffSpaces`, `sharedDocuments` metadata + Storage `.pdf` objects under `schools/{schoolKey}/sharedDocuments/{docId}/...`
    - Deploy `firestore.staging.rules`, `storage.staging.rules`, and `functions` (`getAuthorizedStaffDocumentPdf`) to that isolated staging Firebase project (**never** `gradeflow-20260113`).
@@ -71,13 +73,14 @@ If testing on two computers on the same private local Wi-Fi/LAN without deployin
 firebase.cmd emulators:start --config firebase.staging.json --project demo-gradeflow-v2-staging --only auth,firestore,storage,functions
 
 # Terminal 2: Run the integrated InstructOS app wired to local emulators
-flutter run -d web-server --web-port=7357 --dart-define=GRADEFLOW_V2_STAGING=true --dart-define=GRADEFLOW_V2_LOCAL_EMULATORS=true
+# Use the complete guarded flutter run command from the independent review.
+# GRADEFLOW_PLANNER_V2_STAGING and all six staging Firebase options are required.
 ```
 
 ### Option B — True Two-Computer Online Staging Test (Recommended)
 1. Approve deploying **strictly to your isolated staging Firebase project** (not `gradeflow-20260113`):
-   - `firebase deploy --only firestore:rules,storage,functions --project <STAGING_PROJECT_ID>` (using `firestore.staging.rules` and `storage.staging.rules`).
+   - Review-only command template after separate approval: `firebase deploy --config firebase.staging.json --only 'firestore:rules,storage,functions:getAuthorizedStaffDocumentPdf' --project <APPROVED_STAGING_ID>`. Never use default config/project; do not deploy unrelated Functions.
 2. Seed synthetic staff grants (`communicationAccess/{claireUid}`, `communicationAccess/{graceUid}`), `staffDirectory`, `staffSpaces`, and upload sample synthetic PDFs to `schools/<schoolKey>/sharedDocuments/<docId>/<fileName>.pdf`.
-3. Build or deploy the staging web app (`firebase.staging.deploy.json` Hosting + `flutter build web --release --no-wasm-dry-run --target lib/main.dart` with your `--dart-define=GRADEFLOW_V2_STAGING=true` & `--dart-define=GRADEFLOW_V2_FIREBASE_*` keys).
+3. After separate approval, build the staging web app (`flutter build web --release --no-wasm-dry-run --target lib/main.dart` with `--dart-define=GRADEFLOW_PLANNER_V2_STAGING=true` and all six matching `GRADEFLOW_STAGING_FIREBASE_*` options). Deploy only Hosting using explicit `--config firebase.staging.deploy.json --project <APPROVED_STAGING_ID> --only hosting`; that config does not deploy Storage/Functions. See the independent review for exact isolation gates.
 4. **Computer 1 (Teacher `Claire`):** Sign in with Claire's fictional teacher account, open **Class Workspace → Grade 7B → Record attendance** (or Classroom seat inspector), mark a student `Late` / `Absent`, save a private `/users/{uid}` note, and verify `Staff notes & PDFs` opens the real PDF inside the A3 modal.
 5. **Computer 2 (Office/Admin `Grace`):** Sign in independently with Grace's fictional admin account, open **Communication → Office View**, confirm Claire's attendance alert appears automatically **without Claire's private note**, send an Office follow-up reply, publish a notice with acknowledgement required, and verify real-time sync on Computer 1.

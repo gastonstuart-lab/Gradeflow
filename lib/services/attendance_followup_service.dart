@@ -244,6 +244,7 @@ class AttendanceFollowUpService extends ChangeNotifier {
     String? privateTeacherNote,
   }) async {
     final g = _grant;
+    final gen = _generation;
     if (g == null) return null;
     final record = await _repository.upsertAttendanceRecord(
       teacherGrant: g,
@@ -255,7 +256,8 @@ class AttendanceFollowUpService extends ChangeNotifier {
       studentDisplayName: studentDisplayName,
       status: status,
     );
-    if (privateTeacherNote != null && privateTeacherNote.trim().isNotEmpty) {
+    if (gen != _generation) return null;
+    if (privateTeacherNote != null) {
       await _repository.savePrivateNote(
         ownerUid: g.uid,
         recordKey: record.recordKey,
@@ -283,8 +285,13 @@ class AttendanceFollowUpService extends ChangeNotifier {
 
   Future<PrivateAttendanceNote?> loadMyPrivateNote(String recordKey) async {
     final g = _grant;
+    final gen = _generation;
     if (g == null) return null;
-    return _repository.loadPrivateNote(ownerUid: g.uid, recordKey: recordKey);
+    final note = await _repository.loadPrivateNote(
+      ownerUid: g.uid,
+      recordKey: recordKey,
+    );
+    return gen == _generation ? note : null;
   }
 
   @override

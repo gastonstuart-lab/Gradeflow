@@ -47,7 +47,7 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
         ? 'messages'
         : (widget.initialNoticeId != null
             ? 'notices'
-            : (widget.initialTab == 'messages' ? 'messages' : 'notices'));
+            : (widget.initialTab ?? 'notices'));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _load();
     });
@@ -61,8 +61,7 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
       setState(() => _activeTab = 'notices');
     } else if (widget.initialTab != null &&
         widget.initialTab != oldWidget.initialTab) {
-      setState(() => _activeTab =
-          widget.initialTab == 'messages' ? 'messages' : 'notices');
+      setState(() => _activeTab = widget.initialTab!);
     }
   }
 
