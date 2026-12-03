@@ -9,6 +9,20 @@ import 'package:gradeflow/repositories/repository_factory.dart';
 
 enum SeatingTemplateType { rows, groups, exam, currentClassroom }
 
+enum PlannerV2SaveState { idle, saving, saved, failed }
+
+class _PlannerV2GeometryEdit {
+  const _PlannerV2GeometryEdit({
+    required this.layoutId,
+    required this.before,
+    required this.after,
+  });
+
+  final String layoutId;
+  final Object before;
+  final Object after;
+}
+
 class RoomSetupApplication {
   final SeatingLayout layout;
   final bool createdNewLayout;
@@ -28,8 +42,59 @@ class SeatingService extends ChangeNotifier {
   final List<RoomSetup> _roomSetups = [];
   int _idSequence = 0;
   bool _isLoading = false;
+  final Map<String, List<_PlannerV2GeometryEdit>> _plannerV2Undo = {};
+  final Map<String, List<_PlannerV2GeometryEdit>> _plannerV2Redo = {};
+  final Map<String, PlannerV2SaveState> _plannerV2SaveStates = {};
+  final Set<String> _plannerV2Busy = {};
 
   bool get isLoading => _isLoading;
+  PlannerV2SaveState plannerV2SaveState(String classId) =>
+      _plannerV2SaveStates[classId] ?? PlannerV2SaveState.idle;
+
+  bool canUndoPlannerV2(String classId) {
+    final history = _plannerV2Undo[classId];
+    return !_plannerV2Busy.contains(classId) &&
+        history != null &&
+        history.isNotEmpty &&
+        _matchesPlannerV2Geometry(
+            classId, history.last.layoutId, history.last.after);
+  }
+
+  bool canRedoPlannerV2(String classId) {
+    final history = _plannerV2Redo[classId];
+    return !_plannerV2Busy.contains(classId) &&
+        history != null &&
+        history.isNotEmpty &&
+        _matchesPlannerV2Geometry(
+            classId, history.last.layoutId, history.last.before);
+  }
+
+  bool _matchesPlannerV2Geometry(
+      String classId, String layoutId, Object candidate) {
+    final active = activeLayout(classId);
+    if (active == null || active.layoutId != layoutId) return false;
+    if (candidate is SeatingSeat) {
+      final seat =
+          active.seats.where((s) => s.seatId == candidate.seatId).firstOrNull;
+      return seat != null &&
+          seat.tableId == candidate.tableId &&
+          seat.x == candidate.x &&
+          seat.y == candidate.y;
+    }
+    if (candidate is! SeatingTable) return false;
+    for (final table in active.tables) {
+      if (table.tableId == candidate.tableId) {
+        return table.x == candidate.x &&
+            table.y == candidate.y &&
+            table.width == candidate.width &&
+            table.height == candidate.height &&
+            table.type == candidate.type &&
+            table.seatCount == candidate.seatCount;
+      }
+    }
+    return false;
+  }
+
   List<RoomSetup> get roomSetups => List.unmodifiable(_roomSetups);
 
   List<SeatingLayout> layoutsForClass(String classId) =>
@@ -224,15 +289,25 @@ class SeatingService extends ChangeNotifier {
       roomSetups[existingIndex] = roomSetup;
     }
 
-    _roomSetups
-      ..clear()
-      ..addAll(roomSetups);
-    await _persistRoomSetups();
-    await _setAssignedRoomSetupId(
-      classId,
-      roomSetup.roomSetupId,
-      notify: false,
-    );
+    final repo = RepositoryFactory.instance;
+    final previousRooms = List<RoomSetup>.from(_roomSetups);
+    final previousAssigned = assignedRoomSetupId(classId);
+    try {
+      await repo.saveRoomSetups(roomSetups);
+      await repo.saveAssignedRoomSetupId(classId, roomSetup.roomSetupId);
+    } catch (error) {
+      var recovered = true;
+      try { await repo.saveAssignedRoomSetupId(classId, previousAssigned); } catch (_) { recovered = false; }
+      try { await repo.saveRoomSetups(previousRooms); } catch (_) { recovered = false; }
+      if (existing == null) {
+        try { await repo.deleteRoomSetup(roomSetup.roomSetupId); } catch (_) { recovered = false; }
+      }
+      throw StateError(recovered
+          ? 'Room was not saved. The previous room is kept; try again.'
+          : 'Room saving did not complete and recovery could not be confirmed. Reopen the room before retrying.');
+    }
+    _roomSetups..clear()..addAll(roomSetups);
+    _assignedRoomSetupIdByClass[classId] = roomSetup.roomSetupId;
     notifyListeners();
     return roomSetup;
   }
@@ -340,27 +415,44 @@ class SeatingService extends ChangeNotifier {
       timestamp: now,
     );
 
-    if (shouldReplaceActiveLayout) {
-      _replaceLayout(classId, appliedLayout);
-    } else {
-      final layouts = List<SeatingLayout>.from(layoutsForClass(classId))
-        ..add(appliedLayout);
-      _layoutsByClass[classId] = layouts;
-      _activeLayoutIdByClass[classId] = appliedLayout.layoutId;
-      await _persistLayouts(classId);
-      try {
-        final repo = RepositoryFactory.instance;
-        await repo.saveActiveSeatingLayoutId(classId, appliedLayout.layoutId);
-      } catch (e) {
-        debugPrint('Failed to save active layout after applying room: $e');
+    final previousLayouts = List<SeatingLayout>.from(layoutsForClass(classId));
+    final previousActive = _activeLayoutIdByClass[classId];
+    final previousAssigned = assignedRoomSetupId(classId);
+    final updated = shouldReplaceActiveLayout
+        ? [for (final layout in previousLayouts) layout.layoutId == currentLayout.layoutId ? appliedLayout : layout]
+        : [...previousLayouts, appliedLayout];
+    final repo = RepositoryFactory.instance;
+    try {
+      await repo.saveSeatingLayouts(classId, updated);
+      await repo.saveActiveSeatingLayoutId(classId, appliedLayout.layoutId);
+      await repo.saveAssignedRoomSetupId(classId, roomSetupId);
+    } catch (_) {
+      // Separate repository writes are not atomic. Compensate every stage,
+      // and never count this operation as a completed room application.
+      var recovered = true;
+      try { await repo.saveAssignedRoomSetupId(classId, previousAssigned); } catch (_) { recovered = false; }
+      if (previousActive != null) {
+        try { await repo.saveActiveSeatingLayoutId(classId, previousActive); } catch (_) { recovered = false; }
       }
+      try { await repo.saveSeatingLayouts(classId, previousLayouts); } catch (_) { recovered = false; }
+      if (!previousLayouts.any((layout) => layout.layoutId == appliedLayout.layoutId)) {
+        try { await repo.deleteSeatingLayout(classId, appliedLayout.layoutId); } catch (_) { recovered = false; }
+      }
+      if (!recovered) {
+        try {
+          _layoutsByClass[classId] = await repo.loadSeatingLayouts(classId);
+          _activeLayoutIdByClass[classId] = await repo.loadActiveSeatingLayoutId(classId);
+          _assignedRoomSetupIdByClass[classId] = await repo.loadAssignedRoomSetupId(classId);
+        } catch (_) { /* Report unconfirmed recovery below. */ }
+        notifyListeners();
+      }
+      throw StateError(recovered
+          ? 'Room was not applied. The previous arrangement is kept; try again.'
+          : 'Room saving did not complete and recovery could not be confirmed. Reopen the room before retrying.');
     }
-
-    await _setAssignedRoomSetupId(
-      classId,
-      roomSetupId,
-      notify: false,
-    );
+    _layoutsByClass[classId] = updated;
+    _activeLayoutIdByClass[classId] = appliedLayout.layoutId;
+    _assignedRoomSetupIdByClass[classId] = roomSetupId;
     notifyListeners();
     return RoomSetupApplication(
       layout: appliedLayout,
@@ -700,14 +792,224 @@ class SeatingService extends ChangeNotifier {
     return assigned;
   }
 
-  Future<void> moveTable(
-      String classId, String tableId, double dx, double dy) async {
+  /// Store the change once after pointer-up. All previews remain in memory
+  /// inside the widget and cannot affect seating or student assignments.
+  Future<void> commitPlannerV2TableGeometry(
+      String classId, SeatingTable proposal, {double? workspaceWidth, double? workspaceHeight}) async {
+    if (_plannerV2Busy.contains(classId)) {
+      throw StateError('A furniture change is still being saved');
+    }
+    final savedLayout = activeLayout(classId);
+    final layout = savedLayout == null ? null : _plannerWorkspace(savedLayout, workspaceWidth, workspaceHeight);
+    if (layout == null) return;
+    final table =
+        layout.tables.where((t) => t.tableId == proposal.tableId).firstOrNull;
+    if (table == null) return;
+    if (!_validPlannerV2Geometry(layout, proposal)) {
+      throw ArgumentError('Proposed table must fit inside the saved room');
+    }
+    if (table.x == proposal.x &&
+        table.y == proposal.y &&
+        table.width == proposal.width &&
+        table.height == proposal.height) return;
+    // An editor may only change geometry; the authoritative table keeps
+    // its ID, type, label and seating capacity.
+    final next = table.copyWith(
+      x: proposal.x,
+      y: proposal.y,
+      width: proposal.width,
+      height: proposal.height,
+    );
+    await _savePlannerV2Geometry(classId, layout.layoutId, next, workspaceWidth: layout.canvasWidth, workspaceHeight: layout.canvasHeight);
+    final history = _plannerV2Undo.putIfAbsent(classId, () => []);
+    history.add(_PlannerV2GeometryEdit(
+        layoutId: layout.layoutId, before: table, after: next));
+    if (history.length > 50) history.removeAt(0);
+    _plannerV2Redo[classId]?.clear();
+    notifyListeners();
+  }
+
+  /// Updates only x/y on the authoritative seat. Proposal metadata is ignored.
+  Future<void> commitPlannerV2SeatGeometry(
+      String classId, SeatingSeat proposal, {double? workspaceWidth, double? workspaceHeight}) async {
+    if (_plannerV2Busy.contains(classId))
+      throw StateError('A room change is still saving');
+    final savedLayout = activeLayout(classId);
+    final layout = savedLayout == null ? null : _plannerWorkspace(savedLayout, workspaceWidth, workspaceHeight);
+    if (layout == null) throw StateError('Room unavailable');
+    final seat =
+        layout.seats.where((s) => s.seatId == proposal.seatId).firstOrNull;
+    if (seat == null) throw StateError('Seat unavailable');
+    final next = seat.copyWith(x: proposal.x, y: proposal.y);
+    if (!_validPlannerV2SeatGeometry(layout, next))
+      throw ArgumentError('Seat must fit inside the room');
+    if (seat.x == next.x && seat.y == next.y) return;
+    await _savePlannerV2SeatGeometry(classId, layout.layoutId, next, workspaceWidth: layout.canvasWidth, workspaceHeight: layout.canvasHeight);
+    final history = _plannerV2Undo.putIfAbsent(classId, () => []);
+    history.add(_PlannerV2GeometryEdit(
+        layoutId: layout.layoutId, before: seat, after: next));
+    if (history.length > 50) history.removeAt(0);
+    _plannerV2Redo[classId]?.clear();
+    notifyListeners();
+  }
+
+  SeatingLayout _plannerWorkspace(SeatingLayout layout, double? width, double? height) {
+    if ((width != null && (!width.isFinite || width <= 0)) ||
+        (height != null && (!height.isFinite || height <= 0))) {
+      throw ArgumentError('Invalid workspace dimensions');
+    }
+    return layout.copyWith(canvasWidth: math.max(layout.canvasWidth, width ?? layout.canvasWidth),
+      canvasHeight: math.max(layout.canvasHeight, height ?? layout.canvasHeight));
+  }
+
+  bool _validPlannerV2SeatGeometry(SeatingLayout layout, SeatingSeat seat) {
+    final table =
+        layout.tables.where((t) => t.tableId == seat.tableId).firstOrNull;
+    if (table == null || !seat.x.isFinite || !seat.y.isFinite) return false;
+    final x = table.x + seat.x;
+    final y = table.y + seat.y;
+    return x >= 28 &&
+        y >= 28 &&
+        x <= layout.canvasWidth - 28 &&
+        y <= layout.canvasHeight - 28;
+  }
+
+  Future<void> _savePlannerV2SeatGeometry(
+      String classId, String layoutId, SeatingSeat next, {double? workspaceWidth, double? workspaceHeight}) async {
+    if (!_plannerV2Busy.add(classId))
+      throw StateError('Another room change is saving');
+    try {
+      final before = activeLayout(classId);
+      if (before == null || before.layoutId != layoutId)
+        throw StateError('Active room changed');
+      final at = before.seats.indexWhere(
+          (s) => s.seatId == next.seatId && s.tableId == next.tableId);
+      if (at < 0) throw StateError('Seat changed');
+      // Undo/redo must retain assignments and notes changed since the move.
+      final seat = before.seats[at].copyWith(x: next.x, y: next.y);
+      final workspace = _plannerWorkspace(before, workspaceWidth, workspaceHeight);
+      if (!_validPlannerV2SeatGeometry(workspace, seat))
+        throw StateError('Seat is outside the room');
+      final layouts = List<SeatingLayout>.from(layoutsForClass(classId));
+      final index = layouts.indexWhere((l) => l.layoutId == layoutId);
+      final seats = List<SeatingSeat>.from(before.seats)..[at] = seat;
+      layouts[index] = workspace.copyWith(seats: seats, updatedAt: DateTime.now());
+      _layoutsByClass[classId] = layouts;
+      _plannerV2SaveStates[classId] = PlannerV2SaveState.saving;
+      notifyListeners();
+      try {
+        await RepositoryFactory.instance.saveSeatingLayouts(classId, layouts);
+        _plannerV2SaveStates[classId] = PlannerV2SaveState.saved;
+      } catch (_) {
+        final restored = List<SeatingLayout>.from(layoutsForClass(classId));
+        final restoreIndex = restored.indexWhere((l) => l.layoutId == layoutId);
+        if (restoreIndex >= 0) restored[restoreIndex] = before;
+        _layoutsByClass[classId] = restored;
+        _plannerV2SaveStates[classId] = PlannerV2SaveState.failed;
+        rethrow;
+      }
+    } finally {
+      _plannerV2Busy.remove(classId);
+      notifyListeners();
+    }
+  }
+
+  Future<bool> undoPlannerV2(String classId) async {
+    if (!canUndoPlannerV2(classId)) return false;
+    final history = _plannerV2Undo[classId]!;
+    final edit = history.last;
+    await _savePlannerV2Geometry(classId, edit.layoutId, edit.before);
+    history.removeLast();
+    _plannerV2Redo.putIfAbsent(classId, () => []).add(edit);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> redoPlannerV2(String classId) async {
+    if (!canRedoPlannerV2(classId)) return false;
+    final history = _plannerV2Redo[classId]!;
+    final edit = history.last;
+    await _savePlannerV2Geometry(classId, edit.layoutId, edit.after);
+    history.removeLast();
+    _plannerV2Undo.putIfAbsent(classId, () => []).add(edit);
+    notifyListeners();
+    return true;
+  }
+
+  bool _validPlannerV2Geometry(SeatingLayout layout, SeatingTable proposal) {
+    return proposal.x.isFinite &&
+        proposal.y.isFinite &&
+        proposal.width.isFinite &&
+        proposal.height.isFinite &&
+        proposal.width >= 40 &&
+        proposal.height >= 40 &&
+        proposal.x - proposal.width / 2 >= -0.001 &&
+        proposal.y - proposal.height / 2 >= -0.001 &&
+        proposal.x + proposal.width / 2 <= layout.canvasWidth + 0.001 &&
+        proposal.y + proposal.height / 2 <= layout.canvasHeight + 0.001;
+  }
+
+  /// Unlike legacy best-effort saves, this path reports persistence errors.
+  /// A failed write restores the previous in-memory layout and does not add
+  /// a history entry, so the UI cannot imply that the change was saved.
+  Future<void> _savePlannerV2Geometry(
+      String classId, String layoutId, Object next, {double? workspaceWidth, double? workspaceHeight}) async {
+    if (next is SeatingSeat) {
+      await _savePlannerV2SeatGeometry(classId, layoutId, next, workspaceWidth: workspaceWidth, workspaceHeight: workspaceHeight);
+      return;
+    }
+    if (next is! SeatingTable) throw ArgumentError("Unknown geometry");
+    if (!_plannerV2Busy.add(classId)) {
+      throw StateError('Another furniture operation is being saved');
+    }
+    final before = activeLayout(classId);
+    if (before == null || before.layoutId != layoutId) {
+      _plannerV2Busy.remove(classId);
+      throw StateError('The active room changed; furniture was not saved');
+    }
+    final at = before.tables.indexWhere((t) => t.tableId == next.tableId);
+    final workspace = _plannerWorkspace(before, workspaceWidth, workspaceHeight);
+    if (at < 0 || !_validPlannerV2Geometry(workspace, next)) {
+      _plannerV2Busy.remove(classId);
+      throw StateError('The furniture changed; please reselect it');
+    }
+    final layouts = List<SeatingLayout>.from(layoutsForClass(classId));
+    final layoutIndex = layouts.indexWhere((l) => l.layoutId == layoutId);
+    if (layoutIndex < 0) {
+      _plannerV2Busy.remove(classId);
+      throw StateError('Room map unavailable');
+    }
+    final tables = List<SeatingTable>.from(before.tables)..[at] = next;
+    final after = workspace.copyWith(tables: tables, updatedAt: DateTime.now());
+    layouts[layoutIndex] = after;
+    _layoutsByClass[classId] = layouts;
+    _plannerV2SaveStates[classId] = PlannerV2SaveState.saving;
+    notifyListeners();
+    try {
+      await RepositoryFactory.instance.saveSeatingLayouts(classId, layouts);
+      _plannerV2SaveStates[classId] = PlannerV2SaveState.saved;
+    } catch (_) {
+      final restore = List<SeatingLayout>.from(layoutsForClass(classId));
+      final oldIndex = restore.indexWhere((l) => l.layoutId == layoutId);
+      if (oldIndex >= 0) restore[oldIndex] = before;
+      _layoutsByClass[classId] = restore;
+      _plannerV2SaveStates[classId] = PlannerV2SaveState.failed;
+      rethrow;
+    } finally {
+      _plannerV2Busy.remove(classId);
+      notifyListeners();
+    }
+  }
+
+  Future<void> moveTable(String classId, String tableId, double dx, double dy,
+      {double? boundaryPadding}) async {
     _updateLayout(classId, tableId, (layout) {
       final tables = layout.tables.map((t) {
         if (t.tableId != tableId) return t;
         return _constrainTableToCanvas(
           t.copyWith(x: t.x + dx, y: t.y + dy),
           layout,
+          boundaryPadding: boundaryPadding,
         );
       }).toList();
       return layout.copyWith(tables: tables, updatedAt: DateTime.now());
@@ -1138,13 +1440,41 @@ class SeatingService extends ChangeNotifier {
         .map((seat) => seat.copyWith(studentId: assignments[seat.seatId]))
         .toList();
 
-    _replaceLayout(
-      classId,
-      layout.copyWith(
+    // Unlike ordinary optimistic edits, the teacher must not be told that
+    // a random seating change has finished before the layout is durable.
+    // Use the same await/rollback discipline as Planner V2 geometry edits.
+    if (!_plannerV2Busy.add(classId)) {
+      throw StateError('A room change is still being saved');
+    }
+    try {
+      final layouts = List<SeatingLayout>.from(layoutsForClass(classId));
+      final index = layouts.indexWhere((item) => item.layoutId == layout.layoutId);
+      if (index < 0) throw StateError('Active room changed');
+      final before = layouts[index];
+      layouts[index] = before.copyWith(
         seats: updatedSeats,
         updatedAt: DateTime.now(),
-      ),
-    );
+      );
+      _layoutsByClass[classId] = layouts;
+      _plannerV2SaveStates[classId] = PlannerV2SaveState.saving;
+      notifyListeners();
+
+      try {
+        await RepositoryFactory.instance.saveSeatingLayouts(classId, layouts);
+        _plannerV2SaveStates[classId] = PlannerV2SaveState.saved;
+      } catch (_) {
+        final restored = List<SeatingLayout>.from(layoutsForClass(classId));
+        final restoreIndex =
+            restored.indexWhere((item) => item.layoutId == before.layoutId);
+        if (restoreIndex >= 0) restored[restoreIndex] = before;
+        _layoutsByClass[classId] = restored;
+        _plannerV2SaveStates[classId] = PlannerV2SaveState.failed;
+        rethrow;
+      }
+    } finally {
+      _plannerV2Busy.remove(classId);
+      notifyListeners();
+    }
   }
 
   Future<void> setSeatStatus(
@@ -1702,14 +2032,6 @@ class SeatingService extends ChangeNotifier {
     }
   }
 
-  Future<void> _persistRoomSetups() async {
-    try {
-      final repo = RepositoryFactory.instance;
-      await repo.saveRoomSetups(_roomSetups);
-    } catch (e) {
-      debugPrint('Failed to save room setups: $e');
-    }
-  }
 
   Future<List<SeatingLayout>?> _syncClassLayoutsFromRoomSetup(
     String classId,
@@ -1818,15 +2140,9 @@ class SeatingService extends ChangeNotifier {
   }
 
   bool _canReplaceLayoutWithRoomSetup(SeatingLayout layout) {
-    if (_isBlankStarterLayout(layout)) return true;
-    return !layout.seats.any((seat) {
-      final hasStudent = seat.studentId != null && seat.studentId!.isNotEmpty;
-      return hasStudent ||
-          seat.statusColor != SeatStatusColor.none ||
-          seat.locked ||
-          seat.note.trim().isNotEmpty ||
-          seat.reminder;
-    });
+    // A teacher-created room is worth preserving even before pupils are seated.
+    // Only the disposable, completely empty starter canvas is replaceable.
+    return _isBlankStarterLayout(layout);
   }
 
   String _layoutNameForAppliedRoomSetup({
@@ -1935,28 +2251,28 @@ class SeatingService extends ChangeNotifier {
 
   SeatingTable _constrainTableToCanvas(
     SeatingTable table,
-    SeatingLayout layout,
-  ) {
+    SeatingLayout layout, {
+    double? boundaryPadding,
+  }) {
+    final padding = boundaryPadding ?? _tableBoundaryPadding;
     final minWidth = _minWidthForType(table.type);
     final minHeight = _minHeightForType(table.type);
     final maxWidth = math.max(
       minWidth,
-      layout.canvasWidth - (_tableBoundaryPadding * 2),
+      layout.canvasWidth - (padding * 2),
     );
     final maxHeight = math.max(
       minHeight,
-      layout.canvasHeight - (_tableBoundaryPadding * 2),
+      layout.canvasHeight - (padding * 2),
     );
     final normalizedWidth = table.width.clamp(minWidth, maxWidth).toDouble();
     final normalizedHeight =
         table.height.clamp(minHeight, maxHeight).toDouble();
 
-    final minX = (normalizedWidth / 2) + _tableBoundaryPadding;
-    final maxX =
-        layout.canvasWidth - (normalizedWidth / 2) - _tableBoundaryPadding;
-    final minY = (normalizedHeight / 2) + _tableBoundaryPadding;
-    final maxY =
-        layout.canvasHeight - (normalizedHeight / 2) - _tableBoundaryPadding;
+    final minX = (normalizedWidth / 2) + padding;
+    final maxX = layout.canvasWidth - (normalizedWidth / 2) - padding;
+    final minY = (normalizedHeight / 2) + padding;
+    final maxY = layout.canvasHeight - (normalizedHeight / 2) - padding;
 
     final normalizedX = maxX < minX
         ? layout.canvasWidth / 2

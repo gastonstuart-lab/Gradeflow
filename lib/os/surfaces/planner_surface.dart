@@ -1,3 +1,8 @@
+import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
+import 'package:gradeflow/components/time_slot_timetable.dart';
+import 'package:gradeflow/services/timetable_import_plan.dart';
+import 'package:gradeflow/components/timetable_import_dialog.dart';
+import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 /// GradeFlow OS - Planner Surface
 ///
 /// Teacher-wide calendar, reminders, timetable, and school-wide planning.
@@ -16,19 +21,57 @@ import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
 import 'package:gradeflow/services/file_import_service.dart';
+import 'package:gradeflow/services/school_calendar_grid_parser.dart';
+import 'package:gradeflow/components/planner/planner_date_math.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/theme.dart';
 
+/// Fictional, in-memory data for the standalone public Planner preview.
+/// This never authenticates, loads browser-local teacher data, or saves to a
+/// user's timetable storage. The real Planner views are reused unchanged.
+class PlannerSyntheticPreviewData {
+  const PlannerSyntheticPreviewData({
+    required this.teacherId,
+    required this.teacherName,
+    required this.lessons,
+    required this.reminders,
+  });
+
+  final String teacherId;
+  final String teacherName;
+  final List<TimeSlotClass> lessons;
+  final List<PlannerSyntheticReminder> reminders;
+}
+
+class PlannerSyntheticReminder {
+  const PlannerSyntheticReminder({
+    required this.text,
+    required this.timestamp,
+    this.endDate,
+    this.kind = 'task',
+  });
+
+  final String text;
+  final DateTime timestamp;
+  final DateTime? endDate;
+  final String kind;
+}
+
 class PlannerSurface extends StatefulWidget {
-  const PlannerSurface({super.key});
+  const PlannerSurface({super.key, this.initialDate, this.syntheticPreview});
+  final DateTime? initialDate;
+  final PlannerSyntheticPreviewData? syntheticPreview;
 
   @override
   State<PlannerSurface> createState() => _PlannerSurfaceState();
 }
+
+enum _PlannerDisplayMode { today, week, month, agenda, tasks }
 
 class _PlannerSurfaceState extends State<PlannerSurface> {
   static const String _remindersPrefsBaseKey = 'dashboard_reminders_v1';
@@ -46,14 +89,91 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
   String? _loadedUserId;
   bool _planningLoading = false;
   DateTime _focusedMonth = DateTime(DateTime.now().year, DateTime.now().month);
-  DateTime? _selectedDate;
+  DateTime? _selectedDate = PlannerDateMath.day(DateTime.now());
+  _PlannerDisplayMode _displayMode = _PlannerDisplayMode.week;
   List<_PlannerReminder> _reminders = const <_PlannerReminder>[];
   List<_PlannerTimetable> _timetables = const <_PlannerTimetable>[];
   String? _selectedTimetableId;
 
   @override
+  void initState() {
+    super.initState();
+    _applyInitialDate();
+    if (widget.syntheticPreview != null) _setSyntheticState();
+  }
+
+  void _setSyntheticState() {
+    final fixture = widget.syntheticPreview!;
+    _loadedUserId = null; // Never use a real account-scoped storage key.
+    _planningLoading = false;
+    _reminders = fixture.reminders.map((entry) => _PlannerReminder(
+      text: entry.text,
+      timestamp: entry.timestamp,
+      endDate: entry.endDate,
+      kind: entry.kind,
+    )).toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    // Preserve the saved lesson objects but also supply a genuine-looking
+    // timetable grid so the actual Week view displays all bell times and lunch.
+    final clockTimes = <({int start, int end})>[];
+    for (final lesson in fixture.lessons) {
+      final interval = (start: lesson.startMinutes, end: lesson.endMinutes);
+      if (!clockTimes.contains(interval)) clockTimes.add(interval);
+    }
+    clockTimes.sort((a, b) => a.start.compareTo(b.start));
+    String clock(int minutes) => '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+    final timetableGrid = <List<String>>[
+      ['Time', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      for (final span in clockTimes)
+        [
+          '${clock(span.start)}–${clock(span.end)}',
+          for (var day = 0; day < 5; day++)
+            fixture.lessons
+                .where((lesson) => lesson.dayOfWeek == day &&
+                    lesson.startMinutes == span.start &&
+                    lesson.endMinutes == span.end)
+                .map((lesson) => lesson.title)
+                .join(' / '),
+        ],
+      ['11:50–12:50', 'Lunch', '', '', '', ''],
+    ];
+    _timetables = [
+      _PlannerTimetable(
+        id: 'fictional-week',
+        name: 'Fictional sample timetable',
+        base64: '',
+        uploadedAt: DateTime(2026, 11, 13),
+        grid: timetableGrid,
+        lessons: fixture.lessons
+            .map(HomeWeeklyTimetableService.lessonToJson)
+            .toList(),
+      ),
+    ];
+    _selectedTimetableId = 'fictional-week';
+  }
+
+  void _applyInitialDate() {
+    final date = widget.initialDate;
+    if (date != null) {
+      _selectedDate = DateUtils.dateOnly(date);
+      _focusedMonth = DateTime(date.year, date.month);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlannerSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialDate != widget.initialDate) _applyInitialDate();
+    if (oldWidget.syntheticPreview != widget.syntheticPreview &&
+        widget.syntheticPreview != null) {
+      _setSyntheticState();
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (widget.syntheticPreview != null) return;
     final auth = Provider.of<AuthService>(context);
     final userId = _plannerStorageUserId(auth);
     if (userId == null) {
@@ -74,7 +194,7 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
 
   String? _plannerStorageUserId(AuthService auth) {
     if (!auth.isInitialized || auth.isLoading) return null;
-    return auth.currentUser?.userId ?? 'local';
+    return auth.currentUser?.userId;
   }
 
   Future<void> _loadPlannerState(String userId) async {
@@ -125,6 +245,8 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
               DateTime.now(),
           done: (item['done'] as bool?) ?? false,
           classIds: classIds,
+          endDate: DateTime.tryParse((item['endDate'] ?? '').toString()),
+          kind: (item['kind'] ?? 'legacy').toString(),
         ),
       );
     }
@@ -142,14 +264,14 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
       userId: userId,
     );
     final raw = await _preferences.readScopedString(scopedKey: timetableKey);
-    final selectedId =
-        await _preferences.readScopedString(scopedKey: selectedKey);
+    var selectedId = await _preferences.readScopedString(scopedKey: selectedKey);
 
     final timetables = <_PlannerTimetable>[];
     if (raw != null && raw.trim().isNotEmpty) {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         for (final entry in decoded.whereType<Map>()) {
+          if (entry['selected'] == true) selectedId = entry['id']?.toString();
           final timetable =
               _PlannerTimetable.fromJson(Map<String, dynamic>.from(entry));
           if (timetable.id.trim().isEmpty || timetable.name.trim().isEmpty) {
@@ -180,25 +302,8 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     );
   }
 
-  String? _timetablePrefsKey() {
-    final userId = _loadedUserId;
-    if (userId == null) return null;
-    return _preferences.scopedKey(
-      baseKey: _timetablesPrefsBaseKey,
-      userId: userId,
-    );
-  }
-
-  String? _selectedTimetablePrefsKey() {
-    final userId = _loadedUserId;
-    if (userId == null) return null;
-    return _preferences.scopedKey(
-      baseKey: _selectedTimetablePrefsBaseKey,
-      userId: userId,
-    );
-  }
-
   Future<void> _saveReminders() async {
+    if (widget.syntheticPreview != null) return; // In-memory demonstration only.
     try {
       final key = _remindersPrefsKey();
       if (key == null) return;
@@ -209,6 +314,8 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
               (reminder) => {
                 'text': reminder.text,
                 'timestamp': reminder.timestamp.toIso8601String(),
+                'endDate': reminder.endDate?.toIso8601String(),
+                'kind': reminder.kind,
                 'done': reminder.done,
                 'classIds':
                     reminder.classIds.isEmpty ? null : reminder.classIds,
@@ -226,25 +333,15 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     }
   }
 
-  Future<void> _saveTimetables() async {
+  Future<void> _changeTimetableVersion(String versionId, {bool delete = false}) async {
+    final userId = _plannerStorageUserId(context.read<AuthService>());
+    if (userId == null || userId != _loadedUserId) return;
     try {
-      final timetableKey = _timetablePrefsKey();
-      final selectedKey = _selectedTimetablePrefsKey();
-      if (timetableKey == null || selectedKey == null) return;
-      await _preferences.writeString(
-        key: timetableKey,
-        value: jsonEncode(_timetables.map((item) => item.toJson()).toList()),
-      );
-      await _preferences.writeString(
-        key: selectedKey,
-        value: _selectedTimetableId,
-      );
+      await const HomeWeeklyTimetableService().changeVersion(userId, versionId: versionId, delete: delete);
+      if (!mounted || _plannerStorageUserId(context.read<AuthService>()) != userId) return;
+      await _loadPlannerState(userId);
     } catch (e) {
-      debugPrint('Failed to save planner timetables: $e');
-      _showPlannerFeedback(
-        'Could not save the timetable change.',
-        tone: WorkspaceFeedbackTone.error,
-      );
+      if (mounted) _showPlannerFeedback('Timetable change was not saved: $e', tone: WorkspaceFeedbackTone.error);
     }
   }
 
@@ -257,6 +354,11 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
   }
 
   Future<void> _refreshSnapshot() async {
+    if (widget.syntheticPreview != null) {
+      setState(_setSyntheticState);
+      _showPlannerFeedback('Fictional timetable and calendar restored.');
+      return;
+    }
     final auth = context.read<AuthService>();
     setState(() => _planningLoading = true);
     await context.read<GlobalSystemShellController>().refreshWorkspaceSnapshot(
@@ -289,6 +391,7 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     final reminder = _PlannerReminder(
       text: text,
       timestamp: DateTime(selected.year, selected.month, selected.day),
+      kind: 'task',
     );
     setState(() {
       _reminders = [..._reminders, reminder]
@@ -333,13 +436,88 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
         return;
       }
 
+      // Avoid duplicate calendar imports and preserve prior completion state.
+      final known = _reminders.map(_calendarImportKey).toSet();
+      final added = <_PlannerReminder>[];
+      for (final event in imported) {
+        if (known.add(_calendarImportKey(event))) added.add(event);
+      }
+      if (added.isEmpty) {
+        _showPlannerFeedback(
+          'All ${imported.length} calendar events are already in Planner.',
+          tone: WorkspaceFeedbackTone.info,
+          title: 'No duplicates added',
+        );
+        return;
+      }
+      // Confirm the detected event count before touching existing reminders.
+      // Import is additive and the teacher can cancel without making changes.
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Import school calendar?'),
+          content: SizedBox(
+            width: 520,
+            height: 320,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Found ${imported.length} events in $filename. '
+                  '${added.length} are new; '
+                  '${imported.length - added.length} already exist.',
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'This adds school events to Planner. It will not replace '
+                  'your existing reminders, classes, or completed items.',
+                ),
+                const Divider(height: 22),
+                const Text('First events',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: added.length < 12 ? added.length : 12,
+                    itemBuilder: (_, index) {
+                      final event = added[index];
+                      final date = _formatDate(event.timestamp);
+                      final range = event.endDate == null
+                          ? date
+                          : '$date – ${_formatDate(event.endDate!)}';
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(event.text),
+                        subtitle: Text(range),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text('Import ${added.length} events'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || approved != true) return;
       setState(() {
-        _reminders = [..._reminders, ...imported]
+        _reminders = [..._reminders, ...added]
           ..sort((left, right) => left.timestamp.compareTo(right.timestamp));
       });
       await _saveReminders();
       _showPlannerFeedback(
-        'Imported ${imported.length} calendar event${imported.length == 1 ? '' : 's'}.',
+        'Imported ${added.length} new event${added.length == 1 ? '' : 's'}'
+        ' (${imported.length - added.length} already present).',
         tone: WorkspaceFeedbackTone.success,
         title: 'Calendar updated',
       );
@@ -358,6 +536,19 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
   ) {
     final rows = FileImportService().rowsFromAnyBytes(bytes);
     if (rows.isEmpty) return const <_PlannerReminder>[];
+
+    // The school calendar is a weekly grid with many dated events per cell.
+    // Never parse its "Date: Event" column as both a date and a title.
+    if (SchoolCalendarGridParser.matches(rows)) {
+      return SchoolCalendarGridParser.parse(rows, filename: filename)
+          .map((event) => _PlannerReminder(
+                text: event.title,
+                timestamp: event.start,
+                endDate: event.end.isAfter(event.start) ? event.end : null,
+                kind: 'school_event',
+              ))
+          .toList();
+    }
 
     final headerRowIndex = _pickLikelyCalendarHeaderRow(rows);
     final header = rows[headerRowIndex].map(_normalize).toList();
@@ -423,7 +614,11 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
         }
       }
       reminders.add(
-        _PlannerReminder(text: displayTitle, timestamp: timestamp),
+        _PlannerReminder(
+          text: displayTitle,
+          timestamp: timestamp,
+          kind: 'school_event',
+        ),
       );
     }
     return reminders;
@@ -540,7 +735,11 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
           month: monthNumber,
         );
         if (timestamp == null) continue;
-        reminders.add(_PlannerReminder(text: title, timestamp: timestamp));
+        reminders.add(_PlannerReminder(
+          text: title,
+          timestamp: timestamp,
+          kind: 'school_event',
+        ));
       }
     }
     return reminders;
@@ -562,7 +761,7 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     } catch (e) {
       debugPrint('Planner timetable upload failed: $e');
       _showPlannerFeedback(
-        'Timetable upload failed. Use a CSV, Excel, or Word timetable table.',
+        'Timetable was not imported: $e',
         tone: WorkspaceFeedbackTone.error,
       );
     }
@@ -573,59 +772,29 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     String name,
     String? extension,
   ) async {
-    final ext = (extension ?? (name.contains('.') ? name.split('.').last : ''))
-        .toLowerCase();
-    List<List<String>> grid;
-    if (ext == 'docx') {
-      final rawGrid = FileImportService().extractDocxBestTableGrid(bytes);
-      grid = FileImportService().cleanTimetableGrid(rawGrid);
-    } else {
-      final rows = FileImportService().rowsFromAnyBytes(bytes);
-      grid = FileImportService().cleanTimetableGrid(rows);
-    }
-
-    final hasCells =
-        grid.any((row) => row.any((cell) => cell.trim().isNotEmpty));
-    if (grid.isEmpty || !hasCells) {
-      throw const FormatException('No timetable table found.');
-    }
-
-    final timetable = _PlannerTimetable(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      name: name,
-      base64: base64Encode(bytes),
-      mimeType: ext.isEmpty ? null : ext,
-      uploadedAt: DateTime.now(),
-      grid: grid,
-    );
-
-    setState(() {
-      _timetables = [timetable, ..._timetables];
-      _selectedTimetableId = timetable.id;
-    });
-    await _saveTimetables();
-    _showPlannerFeedback(
-      'Timetable "$name" uploaded.',
-      tone: WorkspaceFeedbackTone.success,
-      title: 'Timetable ready',
-    );
+    final userId = _plannerStorageUserId(context.read<AuthService>());
+    if (userId == null) throw StateError('Sign in before importing a timetable.');
+    final saved = await confirmTimetableImport(context, filename: name, bytes: bytes);
+    if (saved == null || !mounted || _plannerStorageUserId(context.read<AuthService>()) != userId) return;
+    await _loadPlannerState(userId);
+    _showPlannerFeedback('Saved ${saved.classes.length} individual periods on this device.',
+      tone: WorkspaceFeedbackTone.success, title: 'Timetable saved locally');
   }
 
   Future<void> _selectTimetable(_PlannerTimetable timetable) async {
-    setState(() => _selectedTimetableId = timetable.id);
-    await _saveTimetables();
+    if (timetable.lessons == null) {
+      try {
+        await _saveTimetableFromBytes(base64Decode(timetable.base64), timetable.name, timetable.mimeType);
+      } catch (e) {
+        if (mounted) _showPlannerFeedback('Review or reimport this older timetable before selecting it: $e', tone: WorkspaceFeedbackTone.error);
+      }
+      return;
+    }
+    await _changeTimetableVersion(timetable.id);
   }
 
   Future<void> _deleteTimetable(_PlannerTimetable timetable) async {
-    setState(() {
-      _timetables =
-          _timetables.where((item) => item.id != timetable.id).toList();
-      if (_selectedTimetableId == timetable.id) {
-        _selectedTimetableId =
-            _timetables.isEmpty ? null : _timetables.first.id;
-      }
-    });
-    await _saveTimetables();
+    await _changeTimetableVersion(timetable.id, delete: true);
   }
 
   Future<void> _showTimetableManagementDialog() async {
@@ -748,30 +917,58 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final schoolWideReminders = _reminders
-        .where((reminder) => reminder.isSchoolWide)
-        .toList()
+    // All entries belong to the signed-in teacher's user-scoped Planner.
+    // Keep class-linked items available in the filtered calendar as well.
+    final calendarEntries = [..._reminders]
       ..sort((left, right) => left.timestamp.compareTo(right.timestamp));
-    final pendingSchoolWide =
-        schoolWideReminders.where((reminder) => !reminder.done).toList();
-    final selectedTimetable = _selectedTimetableId == null
+    // Synthetic reviews have a fixed fictional calendar anchor. Using the
+    // wall clock makes this 2026 fixture fail once its dates become history.
+    // Live, authenticated Planner continues to use the real current date.
+    final today = PlannerDateMath.day(
+        widget.syntheticPreview != null
+            ? (widget.initialDate ?? DateTime.now())
+            : DateTime.now());
+    final endOfComingUp = today.add(const Duration(days: 29));
+    final comingUp = calendarEntries.where((reminder) =>
+        (reminder.kind == 'school_event' || !reminder.done) &&
+        PlannerDateMath.intersects(reminder.timestamp, reminder.endDate,
+            today, endOfComingUp)).toList();
+    final selectedTimetable = _planningLoading || _selectedTimetableId == null
         ? null
         : _timetables
             .where((item) => item.id == _selectedTimetableId)
             .firstOrNull;
     final classes = context.watch<ClassService>().activeClasses;
-    final shellSnapshot =
-        context.watch<GlobalSystemShellController>().workspaceSnapshot;
+    final synthetic = widget.syntheticPreview;
+    final shellSnapshot = synthetic == null
+        ? context.watch<GlobalSystemShellController>().workspaceSnapshot
+        : null;
     final totalStudents = shellSnapshot?.totalStudents ?? 0;
-    final unread = context.watch<CommunicationService>().totalUnreadCount;
+    final unread = synthetic == null
+        ? context.watch<CommunicationService>().totalUnreadCount
+        : 0;
 
     return _PlannerDashboardView(
+      syntheticPreview: widget.syntheticPreview,
       loading: _planningLoading,
       classesCount: classes.length,
       totalStudents: totalStudents,
       unread: unread,
-      pendingReminders: pendingSchoolWide,
-      allReminders: schoolWideReminders,
+      pendingReminders: comingUp,
+      allReminders: calendarEntries,
+      displayMode: _displayMode,
+      onChangeDisplayMode: (mode) => setState(() => _displayMode = mode),
+      onShiftWeek: (weeks) => setState(() {
+        final anchor = _selectedDate ?? PlannerDateMath.day(DateTime.now());
+        final next = PlannerDateMath.shiftWeek(anchor, weeks);
+        _selectedDate = next;
+        _focusedMonth = DateTime(next.year, next.month);
+      }),
+      onGoToday: () => setState(() {
+        final today = PlannerDateMath.day(DateTime.now());
+        _selectedDate = today;
+        _focusedMonth = DateTime(today.year, today.month);
+      }),
       timetables: _timetables,
       selectedTimetable: selectedTimetable,
       focusedMonth: _focusedMonth,
@@ -790,26 +987,40 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
           _focusedMonth.month + 1,
         ),
       ),
-      onSelectDate: (date) => setState(() => _selectedDate = date),
+      onSelectDate: (date) => setState(() {
+        _selectedDate = PlannerDateMath.day(date);
+        _focusedMonth = DateTime(date.year, date.month);
+      }),
       onClearSelectedDate: () => setState(() => _selectedDate = null),
       onAddReminder: _addReminderForSelectedDate,
       onToggleReminder: _toggleReminder,
       onDeleteReminder: _deleteReminder,
-      onImportCalendar: _importCalendarFile,
-      onUploadTimetable: _pickAndUploadTimetable,
-      onManageTimetables: _showTimetableManagementDialog,
+      onImportCalendar: widget.syntheticPreview != null
+          ? () => _showPlannerFeedback('Calendar import is disabled in the fictional preview.')
+          : _importCalendarFile,
+      onUploadTimetable: widget.syntheticPreview != null
+          ? () => _showPlannerFeedback('Timetable import is disabled in the fictional preview.')
+          : _pickAndUploadTimetable,
+      onManageTimetables: widget.syntheticPreview != null
+          ? () => _showPlannerFeedback('Only one fictional timetable is available in this preview.')
+          : _showTimetableManagementDialog,
     );
   }
 }
 
 class _PlannerDashboardView extends StatelessWidget {
   const _PlannerDashboardView({
+    this.syntheticPreview,
     required this.loading,
     required this.classesCount,
     required this.totalStudents,
     required this.unread,
     required this.pendingReminders,
     required this.allReminders,
+    required this.displayMode,
+    required this.onChangeDisplayMode,
+    required this.onShiftWeek,
+    required this.onGoToday,
     required this.timetables,
     required this.selectedTimetable,
     required this.focusedMonth,
@@ -828,12 +1039,17 @@ class _PlannerDashboardView extends StatelessWidget {
     required this.onManageTimetables,
   });
 
+  final PlannerSyntheticPreviewData? syntheticPreview;
   final bool loading;
   final int classesCount;
   final int totalStudents;
   final int unread;
   final List<_PlannerReminder> pendingReminders;
   final List<_PlannerReminder> allReminders;
+  final _PlannerDisplayMode displayMode;
+  final ValueChanged<_PlannerDisplayMode> onChangeDisplayMode;
+  final ValueChanged<int> onShiftWeek;
+  final VoidCallback onGoToday;
   final List<_PlannerTimetable> timetables;
   final _PlannerTimetable? selectedTimetable;
   final DateTime focusedMonth;
@@ -854,180 +1070,433 @@ class _PlannerDashboardView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
-    final user = context.watch<AuthService>().currentUser;
-    final name = (user?.fullName.trim().isNotEmpty ?? false)
-        ? user!.fullName.trim()
-        : 'Teacher';
+    final user = syntheticPreview == null
+        ? context.watch<AuthService>().currentUser
+        : null;
+    final name = syntheticPreview?.teacherName ??
+        ((user?.fullName.trim().isNotEmpty ?? false)
+            ? user!.fullName.trim() : 'Teacher');
     final now = DateTime.now();
+    final chosenDay = selectedDate ?? PlannerDateMath.day(now);
 
-    return Scaffold(
-      backgroundColor: OSColors.bg(dark),
-      body: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final desktop = constraints.maxWidth >= 1120;
-              final content = SingleChildScrollView(
-                padding: const EdgeInsets.only(bottom: 104),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _PlannerTopBar(
-                      name: name,
-                      dateLabel: _formatLongPlannerDate(now),
-                      onRefresh: onRefresh,
-                    ),
-                    if (loading) ...[
-                      const SizedBox(height: 12),
-                      const LinearProgressIndicator(minHeight: 3),
-                    ],
-                    const SizedBox(height: 26),
-                    _PlannerOverviewRow(
-                      totalStudents: totalStudents,
-                      classesCount: classesCount,
-                      remindersCount: pendingReminders.length,
-                      timetablesCount: timetables.length,
-                    ),
-                    const SizedBox(height: 22),
-                    if (desktop)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 6,
-                            child: _PlannerReminderCard(
-                              reminders: pendingReminders,
-                              onImportCalendar: onImportCalendar,
-                              onToggleReminder: onToggleReminder,
-                              onDeleteReminder: onDeleteReminder,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            flex: 5,
-                            child: _PlannerCalendarCard(
-                              reminders: allReminders,
-                              focusedMonth: focusedMonth,
-                              selectedDate: selectedDate,
-                              reminderController: reminderController,
-                              onPreviousMonth: onPreviousMonth,
-                              onNextMonth: onNextMonth,
-                              onSelectDate: onSelectDate,
-                              onClearSelectedDate: onClearSelectedDate,
-                              onAddReminder: onAddReminder,
-                              onToggleReminder: onToggleReminder,
-                              onDeleteReminder: onDeleteReminder,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            flex: 5,
-                            child: _PlannerWeeklyTimetableCard(
-                              selectedTimetable: selectedTimetable,
-                              timetables: timetables,
-                              onUpload: onUploadTimetable,
-                              onManage: onManageTimetables,
-                            ),
-                          ),
+    final lessons = <TimeSlotClass>[];
+    PlannerLunch? lunch;
+    final periods = <({int start, int end})>[];
+    try {
+      if (selectedTimetable?.lessons != null) {
+        lessons.addAll(selectedTimetable!.lessons!.map((v) => HomeWeeklyTimetableService.lessonFromJson(Map<String, dynamic>.from(v as Map))));
+      } else if (selectedTimetable?.grid != null) {
+        lessons.addAll(HomeWeeklyTimetableService.parseGridToTimeSlots(selectedTimetable!.grid!));
+      }
+      for (final row in selectedTimetable?.grid ?? <List<String>>[]) {
+        final times = RegExp(r'\d{1,2}:\d{2}').allMatches(row.join(' ')).map((m) => m[0]!).toList();
+        if (times.length != 2) continue;
+        final start = TimetableImportPlan.clock(times[0]);
+        final end = TimetableImportPlan.clock(times[1]);
+        if (end <= start) continue;
+        if (RegExp(r'\blunch\b|午餐|午休', caseSensitive: false).hasMatch(row.join(' '))) {
+          lunch = PlannerLunch(start, end);
+        } else {
+          periods.add((start: start, end: end));
+        }
+      }
+    } on FormatException { /* Keep older incomplete timetables available for reimport. */ }
+    final phone = MediaQuery.sizeOf(context).width < 600;
+    final teaching = PlannerTeachingWorkspace(lessons: lessons,
+      classes: context.read<ClassService>().activeClasses
+          .where((c) => c.teacherId ==
+              (syntheticPreview?.teacherId ?? user?.userId)).toList(),
+      date: chosenDay, todayView: phone || displayMode == _PlannerDisplayMode.today,
+      phone: phone, lunch: lunch, periods: periods,
+      onSelectDate: (day) { onSelectDate(day); if (!phone) onChangeDisplayMode(_PlannerDisplayMode.today); },
+      onUpload: onUploadTimetable, onManage: onManageTimetables);
+    final calendar = switch (displayMode) {
+      _PlannerDisplayMode.today => const SizedBox.shrink(),
+      _PlannerDisplayMode.week => _PlannerWeekCard(
+          selectedDate: chosenDay,
+          reminders: allReminders,
+          onSelectDate: onSelectDate,
+          onShiftWeek: onShiftWeek,
+          phone: phone,
+        ),
+      _PlannerDisplayMode.month => _PlannerCalendarCard(
+          reminders: allReminders,
+          focusedMonth: focusedMonth,
+          selectedDate: selectedDate,
+          reminderController: reminderController,
+          onPreviousMonth: onPreviousMonth,
+          onNextMonth: onNextMonth,
+          onSelectDate: onSelectDate,
+          onClearSelectedDate: onGoToday,
+          onAddReminder: onAddReminder,
+          onToggleReminder: onToggleReminder,
+          onDeleteReminder: onDeleteReminder,
+        ),
+      _PlannerDisplayMode.agenda => _PlannerAgendaCard(
+          reminders: pendingReminders,
+          selectedDate: chosenDay,
+          onSelectDate: onSelectDate,
+        ),
+      _PlannerDisplayMode.tasks => _PlannerTasksCard(
+          reminders: allReminders,
+          onToggleReminder: onToggleReminder,
+          onSelectDate: onSelectDate,
+        ),
+    };
+    final reminders = _PlannerReminderCard(
+        reminders: pendingReminders,
+        onSelectDate: onSelectDate,
+        onImportCalendar: onImportCalendar,
+        onToggleReminder: onToggleReminder,
+        onDeleteReminder: onDeleteReminder);
+    final dayDetail = _PlannerCard(
+        child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _PlannerCardHeader(title: 'Selected day'),
+        const SizedBox(height: 12),
+        _SelectedDayEditor(
+          selectedDate: chosenDay,
+          reminders: allReminders,
+          reminderController: reminderController,
+          onClearSelectedDate: onGoToday,
+          onAddReminder: onAddReminder,
+          onToggleReminder: onToggleReminder,
+          onDeleteReminder: onDeleteReminder,
+        ),
+      ],
+    ));
+    final rightRail = Column(children: [
+      if (displayMode != _PlannerDisplayMode.month) ...[
+        dayDetail,
+        const SizedBox(height: 16),
+      ],
+      reminders,
+    ]);
+
+    final appearance = context.watch<TeacherAppearanceController?>();
+    final ambient = appearance != null && appearance.enabled &&
+        appearance.background != 'minimal' && appearance.intensity > 0;
+    return Theme(
+        data: Theme.of(context),
+        child: Scaffold(
+          // Keep all calendar/lesson cards untouched. Only the bare planner
+          // background reveals the teacher's ambient visual selection.
+          backgroundColor: ambient
+              ? Colors.transparent
+              : (dark ? const Color(0xff07131f) : const Color(0xfff0f5fa)),
+          body: SafeArea(
+              child: SingleChildScrollView(
+                  padding: phone ? const EdgeInsets.fromLTRB(12, 10, 12, 16) : const EdgeInsets.fromLTRB(24, 18, 24, 100),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PlannerTopBar(
+                            name: phone ? null : name,
+                            dateLabel: _formatLongPlannerDate(phone ? chosenDay : now),
+                            onRefresh: onRefresh),
+                        if (loading)
+                          const LinearProgressIndicator(minHeight: 2),
+                        const SizedBox(height: 16),
+                        _PlannerDisplaySwitch(
+                          mode: displayMode,
+                          onChange: onChangeDisplayMode,
+                          onGoToday: onGoToday,
+                          onImport: phone ? onImportCalendar : null,
+                        ),
+                        const SizedBox(height: 8),
+                        if (!phone && displayMode == _PlannerDisplayMode.week) Text('Selected: ${_formatDate(chosenDay)}'),
+                        if (!phone) TextButton.icon(onPressed: onImportCalendar, icon: const Icon(Icons.calendar_month_outlined), label: const Text('Import calendar')),
+                        if (!phone) const SizedBox(height: 16),
+                        if (phone && displayMode == _PlannerDisplayMode.week) ...[
+                          calendar,
+                          const SizedBox(height: 12),
                         ],
-                      )
-                    else ...[
-                      _PlannerReminderCard(
-                        reminders: pendingReminders,
-                        onImportCalendar: onImportCalendar,
-                        onToggleReminder: onToggleReminder,
-                        onDeleteReminder: onDeleteReminder,
-                      ),
-                      const SizedBox(height: 16),
-                      _PlannerCalendarCard(
-                        reminders: allReminders,
-                        focusedMonth: focusedMonth,
-                        selectedDate: selectedDate,
-                        reminderController: reminderController,
-                        onPreviousMonth: onPreviousMonth,
-                        onNextMonth: onNextMonth,
-                        onSelectDate: onSelectDate,
-                        onClearSelectedDate: onClearSelectedDate,
-                        onAddReminder: onAddReminder,
-                        onToggleReminder: onToggleReminder,
-                        onDeleteReminder: onDeleteReminder,
-                      ),
-                      const SizedBox(height: 16),
-                      _PlannerWeeklyTimetableCard(
-                        selectedTimetable: selectedTimetable,
-                        timetables: timetables,
-                        onUpload: onUploadTimetable,
-                        onManage: onManageTimetables,
-                      ),
-                    ],
-                  ],
-                ),
-              );
+                        if (displayMode == _PlannerDisplayMode.week || displayMode == _PlannerDisplayMode.today) ...[
+                          teaching,
+                          const SizedBox(height: 16),
+                        ],
+                        if (displayMode == _PlannerDisplayMode.today ||
+                            (phone && displayMode == _PlannerDisplayMode.week)) dayDetail
+                        else if (displayMode == _PlannerDisplayMode.week) ...[
+                          // Keep upcoming reminders visible without restoring
+                          // the old permanent multi-column dashboard.
+                          if (pendingReminders.isNotEmpty) ...[
+                            reminders,
+                            const SizedBox(height: 12),
+                          ],
+                          // If no timetable is imported, the calendar is still
+                          // immediately usable. Once lessons exist, this is
+                          // secondary to the full-width teaching grid.
+                          ExpansionTile(
+                            key: ValueKey('planner-week-calendar-${lessons.isEmpty ? 'empty' : 'loaded'}'),
+                            initiallyExpanded: lessons.isEmpty,
+                            title: const Text('Week dates & school events'),
+                            subtitle: const Text('Open the week calendar'),
+                            children: [calendar],
+                          ),
+                        ]
+                        else LayoutBuilder(
+                            builder: (context, size) => size.maxWidth >= 900
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(flex: 6, child: calendar),
+                                      const SizedBox(width: 18),
+                                      Expanded(flex: 5, child: rightRail),
+                                    ])
+                                : Column(children: [
+                                    calendar,
+                                    const SizedBox(height: 16),
+                                    rightRail,
+                                  ])),
+                      ]))),
+        ));
+  }
+}
 
-              if (!desktop) return content;
+class _PlannerDisplaySwitch extends StatelessWidget {
+  const _PlannerDisplaySwitch({
+    required this.mode,
+    required this.onChange,
+    required this.onGoToday,
+    this.onImport,
+  });
 
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(width: 250, child: _PlannerSidebar()),
-                  const SizedBox(width: 24),
-                  Expanded(child: content),
-                ],
-              );
+  final _PlannerDisplayMode mode;
+  final ValueChanged<_PlannerDisplayMode> onChange;
+  final VoidCallback onGoToday;
+  final VoidCallback? onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onImport != null) {
+      return Row(children: [
+        Expanded(
+          child: DropdownButton<_PlannerDisplayMode>(
+            key: const ValueKey('planner-view-picker'),
+            value: mode,
+            isExpanded: true,
+            items: [
+              for (final view in _PlannerDisplayMode.values)
+                DropdownMenuItem(value: view, child: Text(
+                  view.name[0].toUpperCase() + view.name.substring(1),
+                )),
+            ],
+            onChanged: (view) {
+              if (view == null) return;
+              onChange(view);
             },
           ),
         ),
-      ),
+        TextButton(
+          onPressed: () {
+            onGoToday();
+            onChange(_PlannerDisplayMode.today);
+          },
+          child: const Text('Today'),
+        ),
+        PopupMenuButton<VoidCallback>(
+          tooltip: 'More planner options',
+          onSelected: (action) => action(),
+          itemBuilder: (_) => [
+            PopupMenuItem(value: onImport, child: const Text('Import calendar')),
+          ],
+        ),
+      ]);
+    }
+    return Wrap(
+      key: const ValueKey('planner-view-picker'),
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final entry in const [
+          (_PlannerDisplayMode.today, 'Today'),
+          (_PlannerDisplayMode.week, 'Week'),
+          (_PlannerDisplayMode.month, 'Month'),
+          (_PlannerDisplayMode.agenda, 'Agenda'),
+          (_PlannerDisplayMode.tasks, 'Tasks'),
+        ])
+          ChoiceChip(
+            key: ValueKey('planner-view-${entry.$2.toLowerCase()}'),
+            label: Text(entry.$2),
+            selected: mode == entry.$1,
+            onSelected: (_) => onChange(entry.$1),
+          ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          onPressed: () { onGoToday(); onChange(_PlannerDisplayMode.today); },
+          icon: const Icon(Icons.today_outlined, size: 18),
+          label: const Text('Go to today'),
+        ),
+      ],
     );
   }
 }
 
-class _PlannerSidebar extends StatelessWidget {
-  const _PlannerSidebar();
+/// The default teaching calendar: a 7-day strip with real event counts,
+/// previewing the first school event or task for each day.
+class _PlannerWeekCard extends StatelessWidget {
+  const _PlannerWeekCard({
+    required this.selectedDate,
+    required this.reminders,
+    required this.onSelectDate,
+    required this.onShiftWeek,
+    required this.phone,
+  });
+
+  final DateTime selectedDate;
+  final List<_PlannerReminder> reminders;
+  final ValueChanged<DateTime> onSelectDate;
+  final ValueChanged<int> onShiftWeek;
+  final bool phone;
 
   @override
   Widget build(BuildContext context) {
+    final start = PlannerDateMath.weekStart(selectedDate);
+    final end = start.add(const Duration(days: 6));
     final dark = context.isDark;
+    final theme = Theme.of(context);
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     return _PlannerCard(
-      padding: const EdgeInsets.all(16),
+      padding: phone ? 8 : 20,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _PlannerNavButton(
-            icon: Icons.grid_view_rounded,
-            label: 'Planner',
-            selected: true,
-            onTap: () {},
+          if (!phone) const _PlannerCardHeader(title: 'Calendar'),
+          if (!phone) const SizedBox(height: 10),
+          Row(
+            children: [
+              IconButton(
+                key: const ValueKey('planner-previous-week'),
+                tooltip: 'Previous week',
+                onPressed: () => onShiftWeek(-1),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Expanded(
+                child: Column(children: [
+                  Text(
+                    '${_monthName(selectedDate.month)} ${selectedDate.year}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    '${_formatDate(start)} – ${_formatDate(end)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: OSColors.textSecondary(dark),
+                    ),
+                  ),
+                ]),
+              ),
+              IconButton(
+                key: const ValueKey('planner-next-week'),
+                tooltip: 'Next week',
+                onPressed: () => onShiftWeek(1),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
           ),
-          _PlannerNavButton(
-            icon: Icons.class_rounded,
-            label: 'Classrooms',
-            onTap: () => context.go(AppRoutes.classes),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (int index = 0; index < 7; index++) ...[
+                if (index > 0) const SizedBox(width: 4),
+                Expanded(
+                  child: Builder(builder: (context) {
+                    final date = start.add(Duration(days: index));
+                    final entries = reminders.where((item) =>
+                        item.occursOn(date) &&
+                        (item.kind == 'school_event' || !item.done)).toList();
+                    final chosen = PlannerDateMath.isSameDay(date, selectedDate);
+                    final today = PlannerDateMath.isSameDay(date, DateTime.now());
+                    return InkWell(
+                      key: ValueKey('planner-week-date-${_formatDate(date)}'),
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => onSelectDate(date),
+                      child: Container(
+                        constraints: BoxConstraints(minHeight: phone ? 60 : 128),
+                        padding: EdgeInsets.symmetric(
+                            vertical: phone ? 4 : 10, horizontal: phone ? 0 : 3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: chosen
+                              ? theme.colorScheme.primaryContainer
+                              : dark
+                                  ? const Color(0xFF19293B)
+                                  : const Color(0xFFF1F6FC),
+                          border: Border.all(
+                            color: chosen
+                                ? theme.colorScheme.primary
+                                : today
+                                    ? theme.colorScheme.primary.withValues(alpha: .5)
+                                    : theme.colorScheme.outline.withValues(alpha: .12),
+                          ),
+                        ),
+                        child: Column(children: [
+                          Text(
+                            days[index],
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          SizedBox(height: phone ? 2 : 8),
+                          Text(
+                            '${date.day}',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          SizedBox(height: phone ? 2 : 8),
+                          if (entries.isNotEmpty) ...[
+                            Container(
+                              key: ValueKey('planner-week-count-${_formatDate(date)}'),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary.withValues(alpha: .12),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                '${entries.length}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            if (!phone) Text(
+                              entries.first.text,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 9.5,
+                                color: OSColors.textSecondary(dark),
+                              ),
+                            ),
+                          ] else if (!phone)
+                            Text(
+                              '—',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: OSColors.textSecondary(dark),
+                              ),
+                            ),
+                        ]),
+                      ),
+                    );
+                  }),
+                ),
+              ],
+            ],
           ),
-          _PlannerNavButton(
-            icon: Icons.people_alt_outlined,
-            label: 'Students',
-            onTap: () => context.go(AppRoutes.classes),
-          ),
-          _PlannerNavButton(
-            icon: Icons.calendar_month_rounded,
-            label: 'Calendar',
-            onTap: () {},
-          ),
-          _PlannerNavButton(
-            icon: Icons.table_chart_outlined,
-            label: 'Timetable',
-            onTap: () {},
-          ),
-          const Spacer(),
-          Text(
-            'InstructOS',
-            style: TextStyle(
-              fontWeight: FontWeight.w900,
-              fontSize: 20,
-              color: OSColors.text(dark),
+          if (!phone) const SizedBox(height: 16),
+          if (!phone) Text(
+            'Choose a day to see school events and tasks alongside this week.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: OSColors.textSecondary(dark),
             ),
           ),
         ],
@@ -1036,54 +1505,170 @@ class _PlannerSidebar extends StatelessWidget {
   }
 }
 
-class _PlannerNavButton extends StatelessWidget {
-  const _PlannerNavButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.selected = false,
+class _PlannerAgendaCard extends StatelessWidget {
+  const _PlannerAgendaCard({
+    required this.reminders,
+    required this.selectedDate,
+    required this.onSelectDate,
   });
 
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool selected;
+  final List<_PlannerReminder> reminders;
+  final DateTime selectedDate;
+  final ValueChanged<DateTime> onSelectDate;
 
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          decoration: BoxDecoration(
-            color: selected
-                ? OSColors.blue.withValues(alpha: dark ? 0.22 : 0.13)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
+    final items = [...reminders]..sort((a, b) =>
+        a.timestamp.compareTo(b.timestamp));
+    return _PlannerCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _PlannerCardHeader(title: 'Agenda'),
+          const SizedBox(height: 4),
+          Text(
+            'Upcoming school events and tasks · next 30 days',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: OSColors.textSecondary(dark),
+            ),
           ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 20,
-                color: selected ? OSColors.blue : OSColors.textSecondary(dark),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            const Text('Nothing scheduled in the next 30 days.')
+          else
+            for (final reminder in items.take(32))
+              _PlannerDatedItem(
+                reminder: reminder,
+                onTap: () => onSelectDate(reminder.timestamp),
+                selected: PlannerDateMath.isSameDay(
+                    reminder.timestamp, selectedDate),
               ),
-              const SizedBox(width: 12),
-              Text(
-                label,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: selected
-                      ? OSColors.text(dark)
-                      : OSColors.textSecondary(dark),
+          if (items.length > 32)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                '${items.length - 32} more entries. Choose dates in Month view.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlannerTasksCard extends StatelessWidget {
+  const _PlannerTasksCard({
+    required this.reminders,
+    required this.onToggleReminder,
+    required this.onSelectDate,
+  });
+
+  final List<_PlannerReminder> reminders;
+  final void Function(_PlannerReminder reminder, bool done) onToggleReminder;
+  final ValueChanged<DateTime> onSelectDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    final tasks = reminders
+        .where((item) => item.kind == 'task' && !item.done)
+        .toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    return _PlannerCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _PlannerCardHeader(title: 'My tasks'),
+          const SizedBox(height: 4),
+          Text(
+            'Unfinished to-dos · imported school events stay in Calendar',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: OSColors.textSecondary(dark),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (tasks.isEmpty)
+            const Text('No unfinished tasks. Select a day to add one.')
+          else
+            for (final task in tasks.take(30))
+              _PlannerDatedItem(
+                reminder: task,
+                onTap: () => onSelectDate(task.timestamp),
+                trailing: Checkbox(
+                  value: task.done,
+                  onChanged: (checked) =>
+                      onToggleReminder(task, checked ?? false),
                 ),
               ),
-            ],
+          if (tasks.length > 30)
+            Text(
+              '${tasks.length - 30} further tasks remain. Select a date to review them.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlannerDatedItem extends StatelessWidget {
+  const _PlannerDatedItem({
+    required this.reminder,
+    required this.onTap,
+    this.selected = false,
+    this.trailing,
+  });
+
+  final _PlannerReminder reminder;
+  final VoidCallback onTap;
+  final bool selected;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = reminder.kind;
+    final (color, icon, label) = switch (kind) {
+      'school_event' => (const Color(0xff158a9c), Icons.school_outlined, 'School event'),
+      'task' => (const Color(0xffb47d2b), Icons.task_alt_outlined, 'Task'),
+      _ => (const Color(0xff798b9b), Icons.event_note_outlined, 'Other date'),
+    };
+    final dark = context.isDark;
+    final end = reminder.endDate;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Material(
+        color: selected
+            ? Theme.of(context).colorScheme.primaryContainer
+            : dark
+                ? const Color(0xFF1A2837)
+                : const Color(0xFFF4F8FC),
+        borderRadius: BorderRadius.circular(14),
+        child: ListTile(
+          dense: true,
+          onTap: onTap,
+          leading: CircleAvatar(
+            radius: 18,
+            backgroundColor: color.withValues(alpha: .13),
+            child: Icon(icon, color: color, size: 17),
           ),
+          title: Text(
+            reminder.text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            '$label · ${_formatDate(reminder.timestamp)}'
+            '${end == null ? '' : ' – ${_formatDate(end)}'}',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: OSColors.textSecondary(dark),
+            ),
+          ),
+          trailing: trailing ?? const Icon(Icons.chevron_right_rounded),
         ),
       ),
     );
@@ -1097,198 +1682,40 @@ class _PlannerTopBar extends StatelessWidget {
     required this.onRefresh,
   });
 
-  final String name;
+  final String? name;
   final String dateLabel;
   final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDark;
-    return Row(
-      children: [
+    return Container(
+      padding: EdgeInsets.all(name == null ? 8 : 20),
+      decoration: BoxDecoration(
+          gradient: const LinearGradient(
+              colors: [Color(0xff173b63), Color(0xff187f79)]),
+          borderRadius: BorderRadius.circular(24)),
+      child: Row(children: [
+        IconButton(
+            tooltip: 'Back to Home',
+            onPressed: () => context.go(AppRoutes.osHome),
+            icon: const Icon(Icons.arrow_back, color: Colors.white)),
+        const SizedBox(width: 12),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Welcome back, $name',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  color: OSColors.text(dark),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                dateLabel,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: OSColors.textSecondary(dark),
-                ),
-              ),
-            ],
-          ),
-        ),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Planner',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800)),
+          Text(name == null ? dateLabel : '$dateLabel · $name',
+              style: const TextStyle(color: Colors.white70))
+        ])),
         IconButton(
-          tooltip: 'Refresh planner',
-          onPressed: onRefresh,
-          icon: const Icon(Icons.refresh_rounded),
-        ),
-        IconButton(
-          tooltip: 'Search',
-          onPressed: () {},
-          icon: const Icon(Icons.search_rounded),
-        ),
-        IconButton(
-          tooltip: 'Settings',
-          onPressed: () {},
-          icon: const Icon(Icons.settings_outlined),
-        ),
-      ],
-    );
-  }
-}
-
-class _PlannerOverviewRow extends StatelessWidget {
-  const _PlannerOverviewRow({
-    required this.totalStudents,
-    required this.classesCount,
-    required this.remindersCount,
-    required this.timetablesCount,
-  });
-
-  final int totalStudents;
-  final int classesCount;
-  final int remindersCount;
-  final int timetablesCount;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 900 ? 4 : 2;
-        final gap = 14.0;
-        final width = (constraints.maxWidth - (gap * (columns - 1))) / columns;
-        final cards = [
-          _PlannerMetricData(
-            title: 'No of Students',
-            value: totalStudents == 0 ? '--' : '$totalStudents',
-            icon: Icons.people_alt_rounded,
-            accent: OSColors.indigo,
-            tint: const Color(0xFFEDEBFF),
-          ),
-          _PlannerMetricData(
-            title: 'No of Classes',
-            value: '$classesCount',
-            icon: Icons.class_rounded,
-            accent: OSColors.blue,
-            tint: const Color(0xFFE9F3FB),
-          ),
-          _PlannerMetricData(
-            title: 'Open reminders',
-            value: '$remindersCount',
-            icon: Icons.event_note_rounded,
-            accent: OSColors.coral,
-            tint: const Color(0xFFFFEFEC),
-          ),
-          _PlannerMetricData(
-            title: 'Timetables',
-            value: '$timetablesCount',
-            icon: Icons.table_chart_rounded,
-            accent: OSColors.green,
-            tint: const Color(0xFFEAF8F0),
-          ),
-        ];
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final card in cards)
-              SizedBox(width: width, child: _PlannerMetricCard(data: card)),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _PlannerMetricData {
-  const _PlannerMetricData({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.accent,
-    required this.tint,
-  });
-
-  final String title;
-  final String value;
-  final IconData icon;
-  final Color accent;
-  final Color tint;
-}
-
-class _PlannerMetricCard extends StatelessWidget {
-  const _PlannerMetricCard({required this.data});
-
-  final _PlannerMetricData data;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    return _PlannerCard(
-      padding: const EdgeInsets.all(18),
-      tint: dark ? null : data.tint,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: data.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(data.icon, size: 18, color: data.accent),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  data.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: OSColors.text(dark),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          Text(
-            data.value,
-            style: TextStyle(
-              fontSize: 36,
-              fontWeight: FontWeight.w900,
-              color: OSColors.text(dark),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            width: 84,
-            height: 3,
-            decoration: BoxDecoration(
-              color: data.accent,
-              borderRadius: BorderRadius.circular(99),
-            ),
-          ),
-        ],
-      ),
+            tooltip: 'Refresh planner',
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white))
+      ]),
     );
   }
 }
@@ -1297,12 +1724,14 @@ class _PlannerReminderCard extends StatelessWidget {
   const _PlannerReminderCard({
     required this.reminders,
     required this.onImportCalendar,
+    required this.onSelectDate,
     required this.onToggleReminder,
     required this.onDeleteReminder,
   });
 
   final List<_PlannerReminder> reminders;
   final VoidCallback onImportCalendar;
+  final ValueChanged<DateTime> onSelectDate;
   final void Function(_PlannerReminder reminder, bool done) onToggleReminder;
   final ValueChanged<_PlannerReminder> onDeleteReminder;
 
@@ -1315,14 +1744,21 @@ class _PlannerReminderCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _PlannerCardHeader(
-            title: 'Messages',
+            title: 'Coming up',
             actionLabel: 'Import',
             onAction: onImportCalendar,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 4),
+          Text(
+            'Next 30 days · full list in Agenda',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: OSColors.textSecondary(dark),
+            ),
+          ),
+          const SizedBox(height: 12),
           if (visible.isEmpty)
             Text(
-              'No open planning messages. Import school events or select a day on the calendar.',
+              'No upcoming entries. Import your school calendar or add a task.',
               style: TextStyle(
                 color: OSColors.textSecondary(dark),
                 height: 1.45,
@@ -1330,12 +1766,18 @@ class _PlannerReminderCard extends StatelessWidget {
             )
           else
             for (final reminder in visible) ...[
-              _PlannerReminderTile(
-                reminder: reminder,
-                onToggle: onToggleReminder,
-                onDelete: onDeleteReminder,
-              ),
-              if (reminder != visible.last) const SizedBox(height: 10),
+              if (reminder.kind == 'task')
+                _PlannerReminderTile(
+                  reminder: reminder,
+                  onToggle: onToggleReminder,
+                  onDelete: onDeleteReminder,
+                )
+              else
+                _PlannerDatedItem(
+                  reminder: reminder,
+                  onTap: () => onSelectDate(reminder.timestamp),
+                ),
+              if (reminder != visible.last) const SizedBox(height: 9),
             ],
         ],
       ),
@@ -1468,150 +1910,6 @@ class _PlannerCalendarCard extends StatelessWidget {
   }
 }
 
-class _PlannerWeeklyTimetableCard extends StatelessWidget {
-  const _PlannerWeeklyTimetableCard({
-    required this.selectedTimetable,
-    required this.timetables,
-    required this.onUpload,
-    required this.onManage,
-  });
-
-  final _PlannerTimetable? selectedTimetable;
-  final List<_PlannerTimetable> timetables;
-  final VoidCallback onUpload;
-  final VoidCallback onManage;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = _previewTimetableRows(selectedTimetable?.grid);
-    final dark = context.isDark;
-    return _PlannerCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _PlannerCardHeader(
-            title: 'Weekly Timetable',
-            actionLabel: timetables.isEmpty ? 'Upload' : 'Manage',
-            onAction: timetables.isEmpty ? onUpload : onManage,
-          ),
-          const SizedBox(height: 16),
-          if (rows.isEmpty)
-            Text(
-              'Upload a timetable to show the next teaching blocks here.',
-              style: TextStyle(
-                color: OSColors.textSecondary(dark),
-                height: 1.45,
-              ),
-            )
-          else
-            for (final row in rows) ...[
-              _TimetableListRow(time: row.$1, title: row.$2, detail: row.$3),
-              if (row != rows.last) const SizedBox(height: 10),
-            ],
-        ],
-      ),
-    );
-  }
-
-  List<(String, String, String)> _previewTimetableRows(
-      List<List<String>>? grid) {
-    if (grid == null || grid.isEmpty) return const [];
-    final rows = <(String, String, String)>[];
-    for (final row in grid.skip(1)) {
-      final cells = row
-          .map((cell) => cell.trim())
-          .where((cell) => cell.isNotEmpty)
-          .toList();
-      if (cells.length < 2) continue;
-      rows.add((
-        cells.first,
-        cells.length > 1 ? cells[1] : 'Class',
-        cells.skip(2).take(2).join(' - ')
-      ));
-      if (rows.length == 4) break;
-    }
-    return rows;
-  }
-}
-
-class _TimetableListRow extends StatelessWidget {
-  const _TimetableListRow({
-    required this.time,
-    required this.title,
-    required this.detail,
-  });
-
-  final String time;
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: dark
-            ? Colors.white.withValues(alpha: 0.04)
-            : const Color(0xFFF3F5FF),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: dark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : const Color(0xFFE8EBFA),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              time,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: OSColors.text(dark),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    color: OSColors.text(dark),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  detail.isEmpty ? 'Planning block' : detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: OSColors.textSecondary(dark),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Icon(Icons.link_rounded, size: 18, color: OSColors.blue),
-        ],
-      ),
-    );
-  }
-}
-
 class _PlannerCardHeader extends StatelessWidget {
   const _PlannerCardHeader({
     required this.title,
@@ -1651,24 +1949,21 @@ class _PlannerCardHeader extends StatelessWidget {
 class _PlannerCard extends StatelessWidget {
   const _PlannerCard({
     required this.child,
-    this.padding = const EdgeInsets.all(20),
-    this.tint,
+    this.padding = 20,
   });
 
   final Widget child;
-  final EdgeInsets padding;
-  final Color? tint;
+  final double padding;
 
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
     return Container(
-      padding: padding,
+      padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
         color: dark
             ? const Color(0xFF111827).withValues(alpha: 0.88)
-            : (tint ?? Colors.white)
-                .withValues(alpha: tint == null ? 0.92 : 0.76),
+            : Colors.white.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: dark
@@ -1721,14 +2016,29 @@ class _PlannerReminder {
     required this.timestamp,
     this.done = false,
     this.classIds = const <String>[],
+    this.endDate,
+    this.kind = 'legacy',
   });
 
   final String text;
   final DateTime timestamp;
+  /// Inclusive last date for a multi-day school-calendar event.
+  final DateTime? endDate;
+  /// New imported events and personal tasks remain distinct. Existing records
+  /// without a kind retain the neutral 'legacy' category (no data migration).
+  final String kind;
   bool done;
   final List<String> classIds;
 
   bool get isSchoolWide => classIds.isEmpty;
+
+  bool occursOn(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    final start = DateTime(timestamp.year, timestamp.month, timestamp.day);
+    final last = endDate ?? timestamp;
+    final end = DateTime(last.year, last.month, last.day);
+    return !day.isBefore(start) && !day.isAfter(end);
+  }
 }
 
 class _PlannerTimetableState {
@@ -1749,6 +2059,7 @@ class _PlannerTimetable {
     required this.uploadedAt,
     this.mimeType,
     this.grid,
+    this.lessons,
   });
 
   final String id;
@@ -1757,6 +2068,7 @@ class _PlannerTimetable {
   final String? mimeType;
   final DateTime uploadedAt;
   final List<List<String>>? grid;
+  final List<dynamic>? lessons;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -1764,6 +2076,7 @@ class _PlannerTimetable {
         'base64': base64,
         'mimeType': mimeType,
         'grid': grid,
+        'lessons': lessons,
         'uploadedAt': uploadedAt.toIso8601String(),
       };
 
@@ -1773,6 +2086,7 @@ class _PlannerTimetable {
       name: (json['name'] ?? '').toString(),
       base64: (json['base64'] ?? '').toString(),
       mimeType: json['mimeType']?.toString(),
+      lessons: json['lessons'] as List<dynamic>?,
       grid: (json['grid'] is List)
           ? (json['grid'] as List)
               .map(
@@ -1928,8 +2242,9 @@ class _MonthDayCell extends StatelessWidget {
     final date = DateTime(focusedMonth.year, focusedMonth.month, dayNumber);
     final isToday = _isSameDate(today, date);
     final isSelected = selectedDate != null && _isSameDate(selectedDate!, date);
-    final hasItems = reminders.any(
-        (reminder) => _isSameDate(reminder.timestamp, date) && !reminder.done);
+    final hasItems = reminders.any((reminder) =>
+        reminder.occursOn(date) &&
+        (reminder.kind == 'school_event' || !reminder.done));
     final theme = Theme.of(context);
 
     return Padding(
@@ -2005,87 +2320,126 @@ class _SelectedDayEditor extends StatelessWidget {
         style: WorkspaceTypography.metadata(context),
       );
     }
+    final items = reminders.where((r) => r.occursOn(selected)).toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    final school = items.where((item) => item.kind == 'school_event').toList();
+    final tasks = items.where((item) => item.kind == 'task').toList();
+    final legacy = items.where((item) =>
+        item.kind != 'task' && item.kind != 'school_event').toList();
+    final dark = context.isDark;
 
-    final items = reminders
-        .where((reminder) => _isSameDate(reminder.timestamp, selected))
-        .toList()
-      ..sort((left, right) => left.timestamp.compareTo(right.timestamp));
+    Widget section(String title, List<_PlannerReminder> entries, IconData icon,
+        Color accent) {
+      if (entries.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(icon, color: accent, size: 17),
+              const SizedBox(width: 7),
+              Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800)),
+              const SizedBox(width: 6),
+              Text('${entries.length}', style: Theme.of(context).textTheme.labelSmall),
+            ]),
+            const SizedBox(height: 6),
+            for (final entry in entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: dark ? const Color(0xFF1B2938) : const Color(0xFFF3F7FB),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 9, vertical: 1),
+                    title: Text(
+                      entry.text,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        decoration: entry.done && entry.kind != 'school_event'
+                            ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                    subtitle: Text(entry.endDate != null
+                        ? '${_formatDate(entry.timestamp)} – ${_formatDate(entry.endDate!)}'
+                        : _formatDate(entry.timestamp)),
+                    trailing: entry.kind == 'school_event'
+                        ? const Tooltip(
+                            message: 'School calendar event',
+                            child: Icon(Icons.calendar_today_outlined, size: 18))
+                        : Row(mainAxisSize: MainAxisSize.min, children: [
+                            Checkbox(
+                              value: entry.done,
+                              onChanged: (value) =>
+                                  onToggleReminder(entry, value ?? false),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete reminder',
+                              icon: const Icon(Icons.delete_outline_rounded),
+                              onPressed: () => onDeleteReminder(entry),
+                            ),
+                          ]),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Selected: ${_formatDate(selected)}',
-                style: context.textStyles.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+        Row(children: [
+          Expanded(
+            child: Text(
+              'Selected: ${_formatDate(selected)}',
+              style: context.textStyles.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
               ),
             ),
-            TextButton.icon(
-              onPressed: onClearSelectedDate,
-              icon: const Icon(Icons.close_rounded),
-              label: const Text('Clear'),
-              style: WorkspaceButtonStyles.text(context),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: reminderController,
-                decoration: const InputDecoration(
-                  labelText: 'Add a reminder',
-                  hintText: 'Meeting, deadline, school event...',
-                ),
-                onSubmitted: (_) => onAddReminder(),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
+          ),
+          TextButton.icon(
+            onPressed: onClearSelectedDate,
+            icon: const Icon(Icons.today_rounded, size: 16),
+            label: const Text('Today'),
+            style: WorkspaceButtonStyles.text(context),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        TextField(
+          controller: reminderController,
+          decoration: InputDecoration(
+            labelText: 'Add a to-do for this day',
+            hintText: 'Prepare lesson, mark papers, follow up...',
+            suffixIcon: IconButton(
+              tooltip: 'Add task',
               onPressed: onAddReminder,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add'),
-              style: WorkspaceButtonStyles.filled(context),
+              icon: const Icon(Icons.add_circle_outline_rounded),
             ),
-          ],
+          ),
+          onSubmitted: (_) => onAddReminder(),
         ),
-        const SizedBox(height: 8),
         if (items.isEmpty)
-          Text(
-            'No items for this day.',
-            style: WorkspaceTypography.metadata(context),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            child: Text('No events or tasks on this day.',
+                style: WorkspaceTypography.metadata(context)),
           )
-        else
-          for (final reminder in items)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Checkbox(
-                value: reminder.done,
-                onChanged: (value) =>
-                    onToggleReminder(reminder, value ?? false),
-              ),
-              title: Text(
-                reminder.text,
-                overflow: TextOverflow.ellipsis,
-                style: reminder.done
-                    ? context.textStyles.bodyMedium?.copyWith(
-                        decoration: TextDecoration.lineThrough,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      )
-                    : context.textStyles.bodyMedium,
-              ),
-              trailing: IconButton(
-                tooltip: 'Delete reminder',
-                icon: const Icon(Icons.delete_outline_rounded),
-                onPressed: () => onDeleteReminder(reminder),
-              ),
-            ),
+        else ...[
+          section('School events', school, Icons.school_outlined,
+              const Color(0xff158a9c)),
+          section('My tasks', tasks, Icons.task_alt_outlined,
+              const Color(0xffb47d2b)),
+          section('Other dated entries', legacy, Icons.event_note_outlined,
+              const Color(0xff798b9b)),
+        ],
       ],
     );
   }
@@ -2323,6 +2677,10 @@ TimeOfDay? _parseTimeFlexible(String input) {
   }
   return null;
 }
+
+String _calendarImportKey(_PlannerReminder item) =>
+    '${_formatDate(item.timestamp)}|'
+    '${item.text.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ')}';
 
 bool _isSameDate(DateTime left, DateTime right) =>
     left.year == right.year &&
