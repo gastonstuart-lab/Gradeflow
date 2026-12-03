@@ -16,7 +16,13 @@ void main() {
     final semantics = tester.ensureSemantics();
 
     final router = GoRouter(initialLocation: '/start', routes: [
-      for (final path in ['/start', '/os/home', '/os/planner', '/os/classes'])
+      for (final path in [
+        '/start',
+        '/os/home',
+        '/os/planner',
+        '/os/classes',
+        '/communication',
+      ])
         GoRoute(
             path: path,
             builder: (_, __) => Scaffold(
@@ -31,6 +37,7 @@ void main() {
     for (final entry in {
       'Planner': '/os/planner',
       'Classes': '/os/classes',
+      'Communication': '/communication',
       'Home': '/os/home'
     }.entries) {
       final node = tester.getSemantics(find.byTooltip(entry.key));
@@ -48,5 +55,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Page /os/planner'), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('dock adapts cleanly to phone layout and hides Communication in Teach Mode',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = GradeFlowOSController();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MultiProvider(providers: [
+      ChangeNotifierProvider.value(value: controller),
+      ChangeNotifierProvider(create: (_) => ThemeModeNotifier()),
+    ], child: const MaterialApp(home: Scaffold(body: Center(child: OSDock())))));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Comms'), findsOneWidget);
+    expect(find.byTooltip('Communication'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    controller.setSurface(OSSurface.teach);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Comms'), findsNothing);
+    expect(find.byTooltip('Communication'), findsNothing);
+    expect(find.text('Exit'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

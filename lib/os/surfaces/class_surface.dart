@@ -195,6 +195,11 @@ class _ClassSurfaceState extends State<ClassSurface> {
     final appearance = context.watch<TeacherAppearanceController?>();
     final ambient = appearance != null && appearance.enabled &&
         appearance.background != 'minimal' && appearance.intensity > 0;
+    final inTeachMode =
+        Provider.of<GradeFlowOSController?>(context)?.activeSurface ==
+            OSSurface.teach;
+    final attSvc = Provider.of<AttendanceFollowUpService?>(context);
+    final showHeaderAttendance = !inTeachMode && attSvc?.hasAccess == true;
     return Scaffold(
         backgroundColor: ambient ? Colors.transparent : InstructOSDesign.background(context),
         body: SafeArea(
@@ -234,7 +239,36 @@ class _ClassSurfaceState extends State<ClassSurface> {
                                               '${item.subject} · ${item.schoolYear} ${item.term} · $count students',
                                               style: const TextStyle(
                                                   color: Colors.white70))
-                                        ]))
+                                        ])),
+                                    if (showHeaderAttendance) ...[
+                                      const SizedBox(width: 12),
+                                      OutlinedButton.icon(
+                                        key: ValueKey(
+                                            'class-header-attendance:${widget.classId}'),
+                                        onPressed: () {
+                                          final students = context
+                                              .read<StudentService>()
+                                              .students;
+                                          showLessonAttendanceSheet(
+                                            context,
+                                            classId: widget.classId,
+                                            className: item.className,
+                                            students: students,
+                                          );
+                                        },
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: Colors.white,
+                                          side: const BorderSide(
+                                              color: Colors.white54),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 14, vertical: 10),
+                                        ),
+                                        icon: const Icon(
+                                            Icons.fact_check_outlined,
+                                            size: 18),
+                                        label: const Text('Attendance'),
+                                      ),
+                                    ],
                                   ])),
                               const SizedBox(height: 24),
                               Text('What do you need for this class?',

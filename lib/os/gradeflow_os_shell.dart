@@ -145,6 +145,8 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
         return '${AppRoutes.osClass}/$classId';
       case OSSurface.teach:
         return AppRoutes.osTeach;
+      case OSSurface.communication:
+        return AppRoutes.communication;
       case OSSurface.other:
         return null;
     }
@@ -200,6 +202,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
                     OSSurface.planner => 0.75,
                     OSSurface.classWorkspace => 0.50,
                     OSSurface.teach => 0.18,
+                    OSSurface.communication => 0.60,
                     OSSurface.other => 0.60,
                   },
           ),

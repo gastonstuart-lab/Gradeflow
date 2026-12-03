@@ -5,6 +5,7 @@ import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/components/communication/unified_messages_workspace.dart';
 import 'package:gradeflow/components/school_notices_workspace.dart';
 import 'package:gradeflow/components/staff_spaces_documents_workspace.dart';
+import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
@@ -98,6 +99,9 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
     final dmSvc = Provider.of<DirectMessageService?>(context);
     final spaceSvc = Provider.of<StaffSpaceService?>(context);
     final attSvc = Provider.of<AttendanceFollowUpService?>(context);
+    final inTeachMode =
+        Provider.of<GradeFlowOSController?>(context)?.activeSurface ==
+            OSSurface.teach;
 
     final noticeAttention = noticeSvc?.totalAttentionCount ?? 0;
     final dmUnread = dmSvc?.totalUnreadCount ?? 0;
@@ -106,7 +110,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
     final totalFollowUps = attSvc?.followUpRecords.length ?? 0;
     final isOffice = attSvc?.canAccessOfficeView == true;
     final showAttendancePill =
-        attSvc != null && attSvc.hasAccess && (isOffice || totalFollowUps > 0);
+        !inTeachMode && attSvc != null && attSvc.hasAccess;
 
     final inAttendanceView = _activeTab == 'attendance';
 

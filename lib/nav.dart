@@ -352,6 +352,7 @@ class AppRouter {
             initialThreadId: state.uri.queryParameters['threadId'],
             initialClassId: state.uri.queryParameters['classId'],
           ),
+          surface: OSSurface.communication,
         ),
       ),
       GoRoute(
@@ -570,11 +571,11 @@ String _redirectWithQuery(GoRouterState state, String path) {
 }
 
 NoTransitionPage<void> _shellPage(GoRouterState state, Widget child,
-    {String? classId}) {
+    {String? classId, OSSurface surface = OSSurface.other}) {
   return NoTransitionPage<void>(
     child: _OSRouteFrame(
       location: state.uri.path,
-      surface: OSSurface.other,
+      surface: surface,
       classId: classId,
       child: GlobalSystemShellFrame(
         location: state.uri.path,

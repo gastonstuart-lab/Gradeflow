@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
+import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 
@@ -116,9 +118,46 @@ class _AttendanceOfficeWorkspaceState extends State<AttendanceOfficeWorkspace> {
                   child: Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Text(
-                        'No late or absent lesson records require review.',
-                        style: TextStyle(color: p.textMuted),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'No late or absent lesson records require review.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: p.text,
+                              ),
+                            ),
+                            if (!isOffice) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                'To record lesson attendance, open a class from Classes and choose Attendance (or select a student seat in Classroom).',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: p.textMuted,
+                                  height: 1.4,
+                                ),
+                              ),
+                              if (GoRouter.maybeOf(context) != null) ...[
+                                const SizedBox(height: 14),
+                                OutlinedButton.icon(
+                                  key: const ValueKey('att-empty-open-classes'),
+                                  onPressed: () =>
+                                      context.go(AppRoutes.osClasses),
+                                  icon: const Icon(
+                                    Icons.class_outlined,
+                                    size: 17,
+                                  ),
+                                  label: const Text('Open Classes'),
+                                ),
+                              ],
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

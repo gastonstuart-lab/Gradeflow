@@ -157,6 +157,13 @@ class OSDock extends StatelessWidget {
         isActive: currentSurface == OSSurface.classWorkspace,
         onTap: () => context.go(AppRoutes.osClasses),
       ),
+      _DockItemData(
+        icon: Icons.forum_rounded,
+        label: 'Communication',
+        phoneLabel: 'Comms',
+        isActive: currentSurface == OSSurface.communication,
+        onTap: () => context.go(AppRoutes.communication),
+      ),
     ];
 
     // Add All Apps button on non-phone
@@ -184,11 +191,13 @@ class _DockItemData {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.phoneLabel,
     this.isActive = false,
   });
 
   final IconData icon;
   final String label;
+  final String? phoneLabel;
   final VoidCallback onTap;
   final bool isActive;
 }
@@ -308,7 +317,7 @@ class _DockItemState extends State<_DockItem>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(d.icon, size: 19, color: d.isActive ? OSColors.blue : OSColors.text(dark)),
-                                  Text(d.label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  Text(d.phoneLabel ?? d.label, maxLines: 1, overflow: TextOverflow.ellipsis,
                                       textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
                                       style: TextStyle(fontSize: 10, color: OSColors.text(dark),
                                         fontWeight: d.isActive ? FontWeight.bold : FontWeight.w500)),

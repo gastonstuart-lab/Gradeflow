@@ -257,6 +257,7 @@ class OSAppRegistry {
         findById(OSAppId.home)!,
         findById(OSAppId.planner)!,
         findById(OSAppId.classes)!,
+        findById(OSAppId.messages)!,
       ];
 
   /// Standalone, cross-class tools exposed in the global launcher.

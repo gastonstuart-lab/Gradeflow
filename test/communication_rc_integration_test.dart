@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gradeflow/components/communication/communication_centre_view.dart';
 import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/class.dart';
@@ -279,6 +280,10 @@ void main() {
 
       // Verify non-disruptive ClassSurface communication shortcuts appear.
       expect(
+        find.byKey(const ValueKey('class-header-attendance:7b-sci')),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(const ValueKey('class-shortcut-staff-docs:7b-sci')),
         findsOneWidget,
       );
@@ -416,6 +421,76 @@ void main() {
 
       claireSvc.dispose();
       graceSvc.dispose();
+    });
+
+    testWidgets(
+        'CommunicationCentreView shows teacher Attendance follow-ups pill with zero records and hides in Teach Mode',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final attRepo = InMemoryAttendanceFollowUpRepository(
+        grants: {claire.uid: claire},
+      );
+      final claireSvc = AttendanceFollowUpService(
+        repository: attRepo,
+        useCloudBackend: true,
+      );
+      await claireSvc.bindForUid(claire.uid);
+      final osCtrl = GradeFlowOSController();
+
+      final router = GoRouter(
+        initialLocation: '/communication',
+        routes: [
+          GoRoute(
+            path: '/communication',
+            builder: (_, __) => const Scaffold(
+              body: CommunicationCentreView(),
+            ),
+          ),
+          GoRoute(
+            path: '/os/classes',
+            builder: (_, __) => const Scaffold(body: Text('Classes Route')),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: claireSvc),
+            ChangeNotifierProvider.value(value: osCtrl),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('comm-attendance-entry-btn')),
+        findsOneWidget,
+      );
+      expect(find.text('Attendance follow-ups'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('comm-attendance-entry-btn')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No late or absent lesson records require review.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('att-empty-open-classes')), findsOneWidget);
+
+      osCtrl.setSurface(OSSurface.teach);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('office-teach-mode-redacted')), findsOneWidget);
+      expect(find.byKey(const ValueKey('comm-attendance-entry-btn')), findsNothing);
+
+      claireSvc.dispose();
+      osCtrl.dispose();
     });
   });
 }

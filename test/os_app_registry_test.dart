@@ -43,4 +43,14 @@ void main() {
       expect(OSAppRegistry.findById(id), isNotNull);
     }
   });
+
+  test('dock defaults include Home, Planner, Classes, and Communication', () {
+    final dockIds = OSAppRegistry.dockDefaults.map((app) => app.id).toList();
+    expect(dockIds, [
+      OSAppId.home,
+      OSAppId.planner,
+      OSAppId.classes,
+      OSAppId.messages,
+    ]);
+  });
 }

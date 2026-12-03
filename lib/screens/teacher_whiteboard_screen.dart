@@ -40,6 +40,9 @@ class TeacherWhiteboardScreen extends StatelessWidget {
       case OSSurface.planner:
         context.go(AppRoutes.osPlanner);
         return;
+      case OSSurface.communication:
+        context.go(AppRoutes.communication);
+        return;
       case OSSurface.home:
       case OSSurface.other:
         context.go(AppRoutes.osHome);

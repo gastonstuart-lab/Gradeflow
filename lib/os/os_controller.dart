@@ -28,6 +28,9 @@ enum OSSurface {
   /// Classroom-safe projection / teaching mode.
   teach,
 
+  /// School notices, staff messaging, shared PDFs, and attendance follow-ups.
+  communication,
+
   /// Any other routed screen (existing app).
   other,
 }
