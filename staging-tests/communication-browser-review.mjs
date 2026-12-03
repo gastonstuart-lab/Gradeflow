@@ -137,6 +137,7 @@ try{
     await type(t.getByRole('textbox').last(),'Private draft retained across tabs');
     await t.getByText('Notices',{exact:true}).first().click();
     await t.getByText('Messages',{exact:true}).first().click();
+    await t.getByRole('textbox').last().click();
     await expect(t.getByRole('textbox').last()).toHaveValue('Private draft retained across tabs');
     await type(t.getByRole('textbox').last(),'');
     console.log('PASS draft survives tab navigation');
@@ -224,7 +225,7 @@ try{
     }
     const switchAccount=async account=>{
       await t.goto(origin+'/os/home');
-      await t.getByLabel('Account and settings').click({timeout:15000});
+      await text(t,/Account and settings/).click({timeout:15000});
       await t.getByText('Leave this teacher account safely').click();
       await t.getByRole('button',{name:'Sign out',exact:true}).click();
       const email=t.getByRole('textbox',{name:'Email'}).first(),password=t.getByRole('textbox',{name:'Password'}).first();
