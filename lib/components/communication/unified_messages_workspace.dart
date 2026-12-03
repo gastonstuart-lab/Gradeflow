@@ -266,7 +266,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text('Name: $title', style: TextStyle(color: p.textSecondary)),
+                  Text('Name: $title',
+                      style: TextStyle(color: p.textSecondary)),
                   const SizedBox(height: 6),
                   Text('Audience: $audience',
                       style: TextStyle(color: p.textSecondary)),
@@ -351,8 +352,7 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
     final dm = Provider.of<DirectMessageService?>(context);
     final spaces = Provider.of<StaffSpaceService?>(context);
 
-    final isLoading =
-        (dm?.isLoading ?? false) && (spaces?.isLoading ?? false);
+    final isLoading = (dm?.isLoading ?? false) || (spaces?.isLoading ?? false);
     if (isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -374,7 +374,9 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
       _appliedInitial = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (widget.initialClassId != null && spaces != null && spaces.hasAccess) {
+        if (widget.initialClassId != null &&
+            spaces != null &&
+            spaces.hasAccess) {
           spaces.selectSpaceForClass(widget.initialClassId!);
           setState(() {
             _selectionKind = _SelectionKind.staffSpace;
@@ -388,7 +390,9 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
             _selectionKind = _SelectionKind.staffSpace;
             _mobileShowingDetail = true;
           });
-        } else if (widget.initialThreadId != null && dm != null && dm.hasAccess) {
+        } else if (widget.initialThreadId != null &&
+            dm != null &&
+            dm.hasAccess) {
           dm.selectThread(widget.initialThreadId!);
           setState(() {
             _selectionKind = _SelectionKind.directThread;
@@ -424,7 +428,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
             if (!_hideList) ...[
               SizedBox(
                 width: constraints.maxWidth >= 1180 ? 336 : 300,
-                child: _buildSidebarPane(context, p, dm, spaces, compact: false),
+                child:
+                    _buildSidebarPane(context, p, dm, spaces, compact: false),
               ),
               const SizedBox(width: 14),
             ],
@@ -512,7 +517,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                     icon: const Icon(Icons.add_rounded, size: 16),
                     label: const Text(
                       'New 1:1',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                 if (!compact) ...[
@@ -530,7 +536,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                     ),
                     child: const Text(
                       'Hide list',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
@@ -627,86 +634,90 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
     final isConf = _isConfidentialAdminThread(thread, myUid);
     final otherName = thread.otherParticipantName(myUid);
 
-    return CommSelectableCard(
-      selected: selected,
-      leftAccentColor: isConf ? p.purple : p.teal,
-      onTap: () {
-        _saveDraft(_activeDraftKey(dm, spaces));
-        dm.selectThread(thread.threadId);
-        setState(() {
-          _selectionKind = _SelectionKind.directThread;
-          _showSpaceResources = false;
-          if (compact) _mobileShowingDetail = true;
-        });
-        _restoreDraft('dm:${thread.threadId}');
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Semantics(
+        identifier: 'comm-thread:${thread.threadId}',
+        child: CommSelectableCard(
+          selected: selected,
+          leftAccentColor: isConf ? p.purple : p.teal,
+          onTap: () {
+            _saveDraft(_activeDraftKey(dm, spaces));
+            dm.selectThread(thread.threadId);
+            setState(() {
+              _selectionKind = _SelectionKind.directThread;
+              _showSpaceResources = false;
+              if (compact) _mobileShowingDetail = true;
+            });
+            _restoreDraft('dm:${thread.threadId}');
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                isConf ? Icons.lock_rounded : Icons.chat_bubble_outline_rounded,
-                size: 15,
-                color: isConf ? p.purple : p.teal,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  isConf ? '$otherName (Confidential)' : otherName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: p.text,
+              Row(
+                children: [
+                  Icon(
+                    isConf
+                        ? Icons.lock_rounded
+                        : Icons.chat_bubble_outline_rounded,
+                    size: 15,
+                    color: isConf ? p.purple : p.teal,
                   ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      isConf ? '$otherName (Confidential)' : otherName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
+                      ),
+                    ),
+                  ),
+                  if (unread) ...[
+                    const SizedBox(width: 6),
+                    CommPill(
+                      key: ValueKey('dm-unread-dot-${thread.threadId}'),
+                      label: '1 new',
+                      background: p.tealSoft,
+                      foreground: p.tealOnSoft,
+                      fontSize: 11,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                isConf
+                    ? 'Confidential 1:1 · $otherName (2)'
+                    : 'Colleague 1:1 · $otherName (2)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: p.textMuted,
                 ),
               ),
-              if (unread) ...[
-                const SizedBox(width: 6),
-                CommPill(
-                  key: ValueKey('dm-unread-dot-${thread.threadId}'),
-                  label: '1 new',
-                  background: p.tealSoft,
-                  foreground: p.tealOnSoft,
-                  fontSize: 11,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
+              const SizedBox(height: 5),
+              Text(
+                thread.lastMessagePreview.isEmpty
+                    ? 'No messages yet'
+                    : thread.lastMessagePreview,
+                maxLines: isConf ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: p.textSecondary,
                 ),
-              ],
+              ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            isConf
-                ? 'Confidential 1:1 · $otherName (2)'
-                : 'Colleague 1:1 · $otherName (2)',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: p.textMuted,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            thread.lastMessagePreview.isEmpty
-                ? 'No messages yet'
-                : thread.lastMessagePreview,
-            maxLines: isConf ? 2 : 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: p.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
+        ));
   }
 
   Widget _buildSpaceCard(
@@ -722,84 +733,86 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
     final isClass = space.kind == StaffSpaceKind.classSpace;
     final docsCount = spaces.documentsForSpace(space.spaceId).length;
 
-    return CommSelectableCard(
-      selected: selected,
-      leftAccentColor: isClass ? p.indigo : p.teal,
-      onTap: () {
-        _saveDraft(_activeDraftKey(dm, spaces));
-        spaces.selectSpace(space.spaceId);
-        setState(() {
-          _selectionKind = _SelectionKind.staffSpace;
-          _showSpaceResources = false;
-          if (compact) _mobileShowingDetail = true;
-        });
-        _restoreDraft('space:${space.spaceId}');
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Semantics(
+        identifier: 'comm-space:${space.spaceId}',
+        child: CommSelectableCard(
+          selected: selected,
+          leftAccentColor: isClass ? p.indigo : p.teal,
+          onTap: () {
+            _saveDraft(_activeDraftKey(dm, spaces));
+            spaces.selectSpace(space.spaceId);
+            setState(() {
+              _selectionKind = _SelectionKind.staffSpace;
+              _showSpaceResources = false;
+              if (compact) _mobileShowingDetail = true;
+            });
+            _restoreDraft('space:${space.spaceId}');
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                isClass ? Icons.class_outlined : Icons.science_outlined,
-                size: 15,
-                color: isClass ? p.indigo : p.teal,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  space.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: p.text,
+              Row(
+                children: [
+                  Icon(
+                    isClass ? Icons.class_outlined : Icons.science_outlined,
+                    size: 15,
+                    color: isClass ? p.indigo : p.teal,
                   ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      space.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
+                      ),
+                    ),
+                  ),
+                  if (docsCount > 0)
+                    CommPill(
+                      label: '$docsCount PDF',
+                      background: p.surfaceMuted,
+                      foreground: p.textMuted,
+                      borderColor: p.line,
+                      fontSize: 10.5,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                space.description.isNotEmpty
+                    ? space.description
+                    : space.audienceSummary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: p.textMuted,
                 ),
               ),
-              if (docsCount > 0)
-                CommPill(
-                  label: '$docsCount PDF',
-                  background: p.surfaceMuted,
-                  foreground: p.textMuted,
-                  borderColor: p.line,
-                  fontSize: 10.5,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
+              const SizedBox(height: 5),
+              Text(
+                space.lastMessagePreview.isEmpty
+                    ? 'Shared staff notes & resources'
+                    : space.lastMessagePreview,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: p.textSecondary,
                 ),
+              ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            space.description.isNotEmpty
-                ? space.description
-                : space.audienceSummary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: p.textMuted,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            space.lastMessagePreview.isEmpty
-                ? 'Shared staff notes & resources'
-                : space.lastMessagePreview,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: p.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
+        ));
   }
 
   Widget _buildDetailPane(
@@ -883,8 +896,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
     final pending = dm.pendingOutbox
         .where((item) => item.threadId == thread.threadId)
         .toList();
-    final threadDocs =
-        spaces?.documentsForThread(thread.threadId) ?? const <CanonicalStaffDocument>[];
+    final threadDocs = spaces?.documentsForThread(thread.threadId) ??
+        const <CanonicalStaffDocument>[];
 
     return CommExpandedPanel(
       child: Column(
@@ -970,9 +983,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                     context,
                     p,
                     senderName: messages[i].senderName,
-                    roleLabel: messages[i].senderUid == myUid
-                        ? 'You'
-                        : recipientRole,
+                    roleLabel:
+                        messages[i].senderUid == myUid ? 'You' : recipientRole,
                     timestamp: formatCommTimestamp(messages[i].createdAt),
                     body: messages[i].body,
                     isMe: messages[i].senderUid == myUid,
@@ -984,7 +996,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                   for (final doc in threadDocs) ...[
                     CanonicalPdfAttachmentCard(
                       doc: doc,
-                      onOpen: () => showCanonicalDocumentReaderModal(context, doc),
+                      onOpen: () =>
+                          showCanonicalDocumentReaderModal(context, doc),
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -1012,7 +1025,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                             ),
                           ),
                           const SizedBox(width: 10),
-                          if (pItem.status == DirectMessageDeliveryStatus.failed)
+                          if (pItem.status ==
+                              DirectMessageDeliveryStatus.failed)
                             FilledButton.tonal(
                               onPressed: () => dm.retryPendingMessage(
                                 pItem.clientMessageId,
@@ -1214,7 +1228,8 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
                           padding: const EdgeInsets.symmetric(vertical: 20),
                           child: Text(
                             'No notes posted in ${space.name} yet. Post below to coordinate with colleagues.',
-                            style: TextStyle(fontSize: 13.5, color: p.textMuted),
+                            style:
+                                TextStyle(fontSize: 13.5, color: p.textMuted),
                           ),
                         )
                       else
@@ -1362,12 +1377,17 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            body,
-            style: TextStyle(
-              fontSize: 14,
-              color: p.text,
-              height: 1.48,
+          Semantics(
+            identifier: 'comm-message-body',
+            label: body,
+            excludeSemantics: true,
+            child: Text(
+              body,
+              style: TextStyle(
+                fontSize: 14,
+                color: p.text,
+                height: 1.48,
+              ),
             ),
           ),
           if (attachments.isNotEmpty) ...[

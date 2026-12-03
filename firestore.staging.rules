@@ -56,6 +56,14 @@ service cloud.firestore {
       );
     }
 
+    // Display identity comes from provisioning; message ordering uses commit
+    // time, never a client-supplied name, role assertion or clock.
+    function hasTrustedMessageMetadata() {
+      return request.resource.data.senderName == commAccessData().displayName &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.createdAt == request.time;
+    }
+
     function directThreadPath(schoolKey, threadId) {
       return /databases/$(database)/documents/schools/$(schoolKey)/directThreads/$(threadId);
     }
@@ -202,6 +210,7 @@ service cloud.firestore {
         allow create: if isThreadParticipant(schoolKey, threadId) &&
           !exists(/databases/$(database)/documents/schools/$(schoolKey)/directThreads/$(threadId)/messages/$(messageId)) &&
           request.resource.data.senderUid == request.auth.uid &&
+          hasTrustedMessageMetadata() &&
           request.resource.data.clientMessageId == messageId &&
           request.resource.data.body is string &&
           request.resource.data.body.size() > 0 &&
@@ -239,6 +248,7 @@ service cloud.firestore {
         allow create: if canAccessSpace(schoolKey, spaceId) &&
           !exists(/databases/$(database)/documents/schools/$(schoolKey)/staffSpaces/$(spaceId)/messages/$(messageId)) &&
           request.resource.data.senderUid == request.auth.uid &&
+          hasTrustedMessageMetadata() &&
           request.resource.data.clientMessageId == messageId &&
           request.resource.data.body is string &&
           request.resource.data.body.size() > 0 &&
@@ -314,6 +324,9 @@ service cloud.firestore {
         allow create: if isReportingTeacherOrOffice(schoolKey, recordKey) &&
           !exists(/databases/$(database)/documents/schools/$(schoolKey)/attendanceRecords/$(recordKey)/messages/$(messageId)) &&
           request.resource.data.senderUid == request.auth.uid &&
+          hasTrustedMessageMetadata() &&
+          request.resource.data.senderRoleLabel ==
+            (hasOfficeAccess(schoolKey) ? 'Attendance Office' : 'Class Teacher') &&
           request.resource.data.clientMessageId == messageId &&
           request.resource.data.body is string &&
           request.resource.data.body.size() > 0 &&

@@ -2,6 +2,7 @@
 // verifying ALL staging security rules (firestore.staging.rules + storage.staging.rules)
 // plus live getAuthorizedStaffDocumentPdf byte streaming and instant permission revocation.
 import assert from 'node:assert/strict';
+import {createWithServerTime} from './server-timestamp-write.mjs';
 import { execFileSync } from 'node:child_process';
 
 const PROJECT_ID = 'demo-gradeflow-v2-staging';
@@ -99,6 +100,9 @@ async function fsList(collectionPath, token) {
 }
 
 async function fsSet(docPath, fields, token, updateMask = null) {
+  if (fields.createdAt?.serverTimestamp === true) {
+    return createWithServerTime(FS_BASE, docPath, fields, token);
+  }
   const maskQuery = updateMask
     ? `?${updateMask.map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join('&')}`
     : '';
@@ -322,6 +326,7 @@ assert.equal(
   (await fsSet(`schools/${school}/directThreads/${dmId}/messages/m1`, {
     senderUid: str(claire.uid),
     clientMessageId: str('m1'),
+    senderName: str('Claire Bennett'), createdAt: {serverTimestamp: true},
     body: str('Synthetic confidential parent call follow-up'),
   }, claire.token)).status,
   200,
@@ -346,6 +351,7 @@ assert.equal(
   (await fsSet(`schools/${school}/staffSpaces/class-7b-space/messages/sm1`, {
     senderUid: str(claire.uid),
     clientMessageId: str('sm1'),
+    senderName: str('Claire Bennett'), createdAt: {serverTimestamp: true},
     body: str('Synthetic Class 7B planning note'),
   }, claire.token)).status,
   200,
@@ -408,6 +414,7 @@ assert.equal(
   (await fsSet(`schools/${school}/attendanceRecords/${recordKey}/messages/am1`, {
     senderUid: str(grace.uid),
     clientMessageId: str('am1'),
+    senderName: str('Grace Lin'), senderRoleLabel: str('Attendance Office'), createdAt: {serverTimestamp: true},
     body: str('Synthetic parent called office; excused late pass issued.'),
   }, grace.token)).status,
   200,
@@ -416,6 +423,7 @@ assert.equal(
   (await fsSet(`schools/${school}/attendanceRecords/${recordKey}/messages/am2`, {
     senderUid: str(claire.uid),
     clientMessageId: str('am2'),
+    senderName: str('Claire Bennett'), senderRoleLabel: str('Class Teacher'), createdAt: {serverTimestamp: true},
     body: str('Received late pass in Science Lab 304.'),
   }, claire.token)).status,
   200,
@@ -453,6 +461,32 @@ assert.equal(corrected.fields.handledByUid, undefined);
 assert.equal((await fsGet(`${attendancePath}/messages/am1`, claire.token)).status, 200);
 assert.equal((await fsGet(`users/${claire.uid}/privateAttendanceNotes/${recordKey}`, claire.token)).status, 200);
 check('First-create reads work; shared note injection, identity edits and forged handling denied; correction preserves replies/private note');
+
+// User-visible identity and authoritative time must come from provisioning
+// and the server, not merely a valid sender UID alongside forged metadata.
+for (const parent of [`directThreads/${dmId}`, 'staffSpaces/class-7b-space', `attendanceRecords/${recordKey}`]) {
+  const prefix = `schools/${school}/${parent}/messages`;
+  const common = {
+    senderUid: str(claire.uid), senderName: str('Claire Bennett'),
+    senderRoleLabel: str('Class Teacher'), body: str('Synthetic metadata boundary'),
+  };
+  assert.equal((await fsSet(`${prefix}/fake-name`, {
+    ...common, senderName: str('Principal Impersonation'),
+    clientMessageId: str('fake-name'), createdAt: {serverTimestamp: true},
+  }, claire.token)).status, 403);
+  assert.equal((await fsSet(`${prefix}/fake-time`, {
+    ...common, clientMessageId: str('fake-time'), createdAt: {timestampValue: '2099-01-01T00:00:00Z'},
+  }, claire.token)).status, 403);
+  assert.equal((await fsSet(`${prefix}/invalid-time`, {
+    ...common, clientMessageId: str('invalid-time'), createdAt: str('invalid'),
+  }, claire.token)).status, 403);
+}
+assert.equal((await fsSet(`schools/${school}/attendanceRecords/${recordKey}/messages/fake-role`, {
+  senderUid: str(claire.uid), senderName: str('Claire Bennett'),
+  senderRoleLabel: str('Attendance Office'), body: str('Synthetic fake Office role'),
+  clientMessageId: str('fake-role'), createdAt: {serverTimestamp: true},
+}, claire.token)).status, 403);
+check('DM, staff-space and Office replies reject forged names, client clocks, invalid timestamps and forged Office role');
 
 // 8. Storage staging rules enforce file-level audience gating & deny writes.
 assert.equal((await storageGet(labPath, alex.token)).status, 403);

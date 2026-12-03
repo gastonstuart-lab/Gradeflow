@@ -2,6 +2,7 @@
 //   1. Slice D: Restricted Attendance Follow-Up, automatic Office View, and private teacher note isolation
 //   2. Dave's File-Level PDF Permission requirement: actual PDF bytes in Storage Emulator (127.0.0.1:9199)
 import assert from 'node:assert/strict';
+import {createWithServerTime} from './server-timestamp-write.mjs';
 
 const PROJECT_ID = 'demo-gradeflow-v2-staging';
 const BUCKET = `${PROJECT_ID}.appspot.com`;
@@ -50,6 +51,7 @@ const userGet = (docPath, token) =>
   fetch(`${FS_BASE}/${docPath}`, { headers: { Authorization: `Bearer ${token}` } });
 
 const userCreate = (colPath, docId, fields, token) =>
+  fields.createdAt?.timestampValue ? createWithServerTime(FS_BASE, `${colPath}/${docId}`, fields, token) :
   fetch(`${FS_BASE}/${colPath}?documentId=${encodeURIComponent(docId)}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

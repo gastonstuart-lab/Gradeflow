@@ -260,7 +260,7 @@ class FirestoreAttendanceFollowUpRepository
       'senderRoleLabel': roleLabel,
       'body': trimmed,
       'clientMessageId': safeClientId,
-      'createdAt': Timestamp.fromDate(now),
+      'createdAt': FieldValue.serverTimestamp(),
     });
 
     return AttendanceFollowUpMessage(

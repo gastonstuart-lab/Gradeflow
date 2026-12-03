@@ -23,6 +23,7 @@ class DirectMessageService extends ChangeNotifier {
 
   String? _boundUid;
   int _generation = 0;
+  int _messageGeneration = 0;
   bool _loading = false;
   String? _error;
 
@@ -121,6 +122,7 @@ class DirectMessageService extends ChangeNotifier {
   }
 
   void _resetState() {
+    _messageGeneration++;
     unawaited(_threadsSub?.cancel());
     _threadsSub = null;
     unawaited(_messagesSub?.cancel());
@@ -224,11 +226,13 @@ class DirectMessageService extends ChangeNotifier {
     StaffDirectoryMember colleague,
   ) async {
     final g = _grant;
+    final gen = _generation;
     if (g == null) return null;
     final thread = await _repository.ensureDirectThread(
       senderGrant: g,
       colleague: colleague,
     );
+    if (gen != _generation) return null;
     selectThread(thread.threadId);
     return thread;
   }
@@ -241,10 +245,13 @@ class DirectMessageService extends ChangeNotifier {
       _selectedMessages = const [];
       unawaited(_messagesSub?.cancel());
       final gen = _generation;
+      final messageGen = ++_messageGeneration;
       _messagesSub = _repository
           .watchMessages(schoolKey: g.schoolKey, threadId: threadId)
           .listen((messages) {
-        if (gen != _generation || _selectedThreadId != threadId) return;
+        if (gen != _generation ||
+            messageGen != _messageGeneration ||
+            _selectedThreadId != threadId) return;
         _selectedMessages = messages;
         // Clear any pending outbox items that are now confirmed in server stream.
         final confirmedIds = messages.map((m) => m.clientMessageId).toSet();
@@ -255,9 +262,12 @@ class DirectMessageService extends ChangeNotifier {
         );
         notifyListeners();
       }, onError: (Object err) {
-        if (gen != _generation || _selectedThreadId != threadId) return;
+        if (gen != _generation ||
+            messageGen != _messageGeneration ||
+            _selectedThreadId != threadId) return;
         _error = err.toString();
         _selectedMessages = const [];
+        unawaited(_messagesSub?.cancel());
         _messagesSub = null;
         notifyListeners();
       });
@@ -289,6 +299,7 @@ class DirectMessageService extends ChangeNotifier {
     String? clientMessageId,
   }) async {
     final g = _grant;
+    final gen = _generation;
     final targetThreadId = threadId ?? _selectedThreadId;
     final body = rawBody.trim();
     if (g == null || targetThreadId == null || body.isEmpty) return false;
@@ -323,10 +334,12 @@ class DirectMessageService extends ChangeNotifier {
         body: body,
         clientMessageId: id,
       );
+      if (gen != _generation) return false;
       _pendingOutbox.removeWhere((p) => p.clientMessageId == id);
       notifyListeners();
       return true;
     } catch (err) {
+      if (gen != _generation) return false;
       final idx = _pendingOutbox.indexWhere((p) => p.clientMessageId == id);
       if (idx != -1) {
         _pendingOutbox[idx] = _pendingOutbox[idx].copyWith(

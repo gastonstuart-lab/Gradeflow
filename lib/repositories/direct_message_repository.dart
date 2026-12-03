@@ -134,55 +134,58 @@ class FirestoreDirectMessageRepository implements DirectMessageRepository {
     }
     final threadId = canonicalDirectThreadId(senderGrant.uid, colleague.uid);
     final ref = _threadsRef(senderGrant.schoolKey).doc(threadId);
-    final existing = await ref.get();
-    if (existing.exists) {
-      final parsed = DirectMessageThread.tryFromData(threadId, existing.data());
-      if (parsed != null) return parsed;
-    }
+    return _db.runTransaction<DirectMessageThread>((transaction) async {
+      final now = DateTime.now();
+      final existing = await transaction.get(ref);
+      if (existing.exists) {
+        final parsed =
+            DirectMessageThread.tryFromData(threadId, existing.data());
+        if (parsed != null) return parsed;
+      }
 
-    final now = DateTime.now();
-    final participants = [senderGrant.uid, colleague.uid]..sort();
-    final senderRoleLabel = switch (senderGrant.role) {
-      NoticeStaffRole.admin => 'Admin',
-      NoticeStaffRole.deptLead => 'Department Lead',
-      NoticeStaffRole.teacher => 'Teacher',
-    };
-    final payload = <String, Object?>{
-      'schoolKey': senderGrant.schoolKey,
-      'participantUids': participants,
-      'participantNames': {
-        senderGrant.uid: senderGrant.displayName,
-        colleague.uid: colleague.displayName,
-      },
-      'participantRoles': {
-        senderGrant.uid: senderRoleLabel,
-        colleague.uid: colleague.roleLabel,
-      },
-      'lastMessagePreview': '',
-      'lastMessageAt': Timestamp.fromDate(now),
-      'lastSenderUid': '',
-      'createdAt': Timestamp.fromDate(now),
-      'updatedAt': Timestamp.fromDate(now),
-    };
-    await ref.set(payload);
-    return DirectMessageThread(
-      threadId: threadId,
-      schoolKey: senderGrant.schoolKey,
-      participantUids: List.unmodifiable(participants),
-      participantNames: Map.unmodifiable({
-        senderGrant.uid: senderGrant.displayName,
-        colleague.uid: colleague.displayName,
-      }),
-      participantRoles: Map.unmodifiable({
-        senderGrant.uid: senderRoleLabel,
-        colleague.uid: colleague.roleLabel,
-      }),
-      lastMessagePreview: '',
-      lastMessageAt: now,
-      lastSenderUid: '',
-      createdAt: now,
-      updatedAt: now,
-    );
+      final participants = [senderGrant.uid, colleague.uid]..sort();
+      final senderRoleLabel = switch (senderGrant.role) {
+        NoticeStaffRole.admin => 'Admin',
+        NoticeStaffRole.deptLead => 'Department Lead',
+        NoticeStaffRole.teacher => 'Teacher',
+      };
+      final payload = <String, Object?>{
+        'schoolKey': senderGrant.schoolKey,
+        'participantUids': participants,
+        'participantNames': {
+          senderGrant.uid: senderGrant.displayName,
+          colleague.uid: colleague.displayName,
+        },
+        'participantRoles': {
+          senderGrant.uid: senderRoleLabel,
+          colleague.uid: colleague.roleLabel,
+        },
+        'lastMessagePreview': '',
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        'lastSenderUid': '',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      transaction.set(ref, payload);
+      return DirectMessageThread(
+        threadId: threadId,
+        schoolKey: senderGrant.schoolKey,
+        participantUids: List.unmodifiable(participants),
+        participantNames: Map.unmodifiable({
+          senderGrant.uid: senderGrant.displayName,
+          colleague.uid: colleague.displayName,
+        }),
+        participantRoles: Map.unmodifiable({
+          senderGrant.uid: senderRoleLabel,
+          colleague.uid: colleague.roleLabel,
+        }),
+        lastMessagePreview: '',
+        lastMessageAt: now,
+        lastSenderUid: '',
+        createdAt: now,
+        updatedAt: now,
+      );
+    });
   }
 
   @override
@@ -216,80 +219,58 @@ class FirestoreDirectMessageRepository implements DirectMessageRepository {
     required String clientMessageId,
   }) async {
     final trimmed = body.trim();
-    if (trimmed.isEmpty) {
-      throw ArgumentError('Message body cannot be empty.');
-    }
     final safeClientId = clientMessageId.trim();
-    if (safeClientId.isEmpty) {
-      throw ArgumentError(
-          'clientMessageId is required for idempotent delivery.');
+    if (trimmed.isEmpty || safeClientId.isEmpty) {
+      throw ArgumentError('Body and clientMessageId are required.');
     }
-
-    final now = DateTime.now();
-    final msgRef =
-        _messagesRef(senderGrant.schoolKey, threadId).doc(safeClientId);
-    final existing = await msgRef.get();
-    if (existing.exists) {
-      final parsed = DirectMessageItem.tryFromData(
-        existing.id,
-        threadId,
-        senderGrant.schoolKey,
-        existing.data(),
-      );
-      if (parsed != null) return parsed;
-    }
-
-    final payload = <String, Object?>{
-      'senderUid': senderGrant.uid,
-      'senderName': senderGrant.displayName,
-      'body': trimmed,
-      'clientMessageId': safeClientId,
-      'createdAt': Timestamp.fromDate(now),
-    };
-    try {
-      await msgRef.set(payload);
-    } on FirebaseException catch (e) {
-      if (e.code == 'already-exists' || e.code == 'permission-denied') {
-        final retryRead = await msgRef.get();
-        if (retryRead.exists) {
-          final parsed = DirectMessageItem.tryFromData(
-            retryRead.id,
-            threadId,
-            senderGrant.schoolKey,
-            retryRead.data(),
-          );
-          if (parsed != null) return parsed;
+    final ref = _messagesRef(senderGrant.schoolKey, threadId).doc(safeClientId);
+    return _db.runTransaction<DirectMessageItem>((transaction) async {
+      final now = DateTime.now();
+      final existing = await transaction.get(ref);
+      if (existing.exists) {
+        final parsed = DirectMessageItem.tryFromData(
+            existing.id, threadId, senderGrant.schoolKey, existing.data());
+        if (parsed == null ||
+            parsed.senderUid != senderGrant.uid ||
+            parsed.body != trimmed) {
+          throw StateError('Retry must match the persisted sender and body.');
         }
+        return parsed;
       }
-      rethrow;
-    }
-
-    final preview =
-        trimmed.length > 120 ? '${trimmed.substring(0, 117)}...' : trimmed;
-    await _threadsRef(senderGrant.schoolKey).doc(threadId).update({
-      'lastMessagePreview': preview,
-      'lastMessageAt': Timestamp.fromDate(now),
-      'lastSenderUid': senderGrant.uid,
-      'updatedAt': Timestamp.fromDate(now),
+      transaction.set(ref, {
+        'senderUid': senderGrant.uid,
+        'senderName': senderGrant.displayName,
+        'body': trimmed,
+        'clientMessageId': safeClientId,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      final preview =
+          trimmed.length > 120 ? '${trimmed.substring(0, 117)}...' : trimmed;
+      transaction.update(_threadsRef(senderGrant.schoolKey).doc(threadId), {
+        'lastMessagePreview': preview,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        'lastSenderUid': senderGrant.uid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      transaction.set(
+          _readStateRef(senderGrant.schoolKey, threadId, senderGrant.uid),
+          {
+            'uid': senderGrant.uid,
+            'lastReadAt': FieldValue.serverTimestamp(),
+            'lastReadMessageId': safeClientId,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true));
+      return DirectMessageItem(
+          messageId: safeClientId,
+          threadId: threadId,
+          schoolKey: senderGrant.schoolKey,
+          senderUid: senderGrant.uid,
+          senderName: senderGrant.displayName,
+          body: trimmed,
+          clientMessageId: safeClientId,
+          createdAt: now);
     });
-
-    await markThreadRead(
-      schoolKey: senderGrant.schoolKey,
-      threadId: threadId,
-      uid: senderGrant.uid,
-      lastReadMessageId: safeClientId,
-    );
-
-    return DirectMessageItem(
-      messageId: safeClientId,
-      threadId: threadId,
-      schoolKey: senderGrant.schoolKey,
-      senderUid: senderGrant.uid,
-      senderName: senderGrant.displayName,
-      body: trimmed,
-      clientMessageId: safeClientId,
-      createdAt: now,
-    );
   }
 
   @override
@@ -311,12 +292,11 @@ class FirestoreDirectMessageRepository implements DirectMessageRepository {
     required String uid,
     String? lastReadMessageId,
   }) async {
-    final now = DateTime.now();
     await _readStateRef(schoolKey, threadId, uid).set({
       'uid': uid,
-      'lastReadAt': Timestamp.fromDate(now),
+      'lastReadAt': FieldValue.serverTimestamp(),
       if (lastReadMessageId != null) 'lastReadMessageId': lastReadMessageId,
-      'updatedAt': Timestamp.fromDate(now),
+      'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 }

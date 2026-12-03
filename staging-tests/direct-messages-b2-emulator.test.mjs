@@ -3,6 +3,7 @@
 //   firebase emulators:exec --only 'firestore,auth' --project demo-gradeflow-v2-staging --config test/emulator/communication_b2/firebase.json "node staging-tests/direct-messages-b2-emulator.test.mjs"
 
 import assert from 'node:assert/strict';
+import {createWithServerTime} from './server-timestamp-write.mjs';
 
 const PROJECT_ID = 'demo-gradeflow-v2-staging';
 const AUTH_HOST = 'http://127.0.0.1:9099';
@@ -37,6 +38,9 @@ async function userGet(docPath, token) {
 }
 
 async function userCreate(collectionPath, docId, fields, token) {
+  if (fields.createdAt?.timestampValue) {
+    return createWithServerTime(FS_BASE, `${collectionPath}/${docId}`, fields, token);
+  }
   return fetch(`${FS_BASE}/${collectionPath}?documentId=${encodeURIComponent(docId)}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

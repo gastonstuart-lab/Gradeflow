@@ -1,0 +1,8 @@
+PASS [1] 1. Teacher (Claire) logs 7B attendance (late) + separate private teacher note under /users/{uid}
+PASS [2] 2. Office staff (Grace) automatically sees operational attendance and marks handled, but is DENIED Claire private note
+PASS [3] 2b. Teacher (Claire) & Office (Grace) exchange immutable attendance follow-up replies; Sam/Leo/Kai DENIED (403)
+PASS [4] 3. Another teacher (Sam), unassigned (Leo), and wrong-school admin (Kai) are DENIED from attendance record & private notes
+PASS [5] 4. FILE-LEVEL PDF STORAGE PERMISSIONS: Science teacher (Claire) downloads actual PDF bytes (200); Math (Sam), unassigned (Leo), wrong-school (Kai) DENIED (403)
+PASS [6] 5. FILE-LEVEL PDF REVOCATION: revoking Claire immediately blocks actual PDF file byte downloads (403)
+
+ALL 6/6 SLICE D + STORAGE FILE-LEVEL PDF EMULATOR CHECKS PASSED!

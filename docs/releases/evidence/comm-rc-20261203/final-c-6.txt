@@ -1,0 +1,8 @@
+PASS [1] 1. Provisioned Science teacher (Claire) reads Science Dept space, Class 7B space, and canonical PDF
+PASS [2] 2. Claire posts idempotent message in Science Dept space; duplicate clientMessageId is DENIED
+PASS [3] 3. Same-school Math-only teacher (Sam) is DENIED from Science Dept space, Class 7B space, and Science PDF
+PASS [4] 4. Unassigned (Leo) and wrong-school (Kai, even with science-dept!) are DENIED from School A spaces & docs
+PASS [5] 5. MID-CONVERSATION REVOCATION: revoking Claire immediately blocks space reads, posts, and canonical PDF reads
+PASS [6] 6. Legacy communicationChannels remain strictly DENIED
+
+ALL 6/6 SLICE C EMULATOR SECURITY & CANONICAL DOC CHECKS PASSED!

@@ -246,24 +246,29 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
           const SizedBox(height: 14),
         ],
         Expanded(
-          child: switch (_activeTab) {
-            'notices' => SchoolNoticesWorkspace(
-                initialNoticeId: widget.initialNoticeId,
-              ),
-            'messages' => UnifiedMessagesWorkspace(
+          // Retain the existing message composer while changing Centre tabs.
+          // Other workspaces are built only when active (notices mark read).
+          child: IndexedStack(
+            index: _activeTab == 'messages' ? 0 : 1,
+            sizing: StackFit.expand,
+            children: [
+              UnifiedMessagesWorkspace(
                 initialThreadId: widget.initialThreadId,
                 initialClassId: widget.initialClassId,
               ),
-            'documents' => const StaffDocumentsWorkspace(),
-            'attendance' => AttendanceOfficeWorkspace(
-                allowTeacherFollowUps: true,
-                onBackToInbox: () => _selectTab('messages'),
-              ),
-            _ => UnifiedMessagesWorkspace(
-                initialThreadId: widget.initialThreadId,
-                initialClassId: widget.initialClassId,
-              ),
-          },
+              switch (_activeTab) {
+                'notices' => SchoolNoticesWorkspace(
+                    initialNoticeId: widget.initialNoticeId,
+                  ),
+                'documents' => const StaffDocumentsWorkspace(),
+                'attendance' => AttendanceOfficeWorkspace(
+                    allowTeacherFollowUps: true,
+                    onBackToInbox: () => _selectTab('messages'),
+                  ),
+                _ => const SizedBox.shrink(),
+              },
+            ],
+          ),
         ),
       ],
     );

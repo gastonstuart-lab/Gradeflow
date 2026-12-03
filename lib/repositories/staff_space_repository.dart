@@ -129,43 +129,50 @@ class FirestoreStaffSpaceRepository implements StaffSpaceRepository {
         .doc(spaceId)
         .collection('messages')
         .doc(safeClientId);
-    final existing = await msgRef.get();
-    if (existing.exists) {
-      final parsed = StaffSpaceMessage.tryFromData(
-        existing.id,
-        spaceId,
-        senderGrant.schoolKey,
-        existing.data(),
+    return _db.runTransaction<StaffSpaceMessage>((transaction) async {
+      final existing = await transaction.get(msgRef);
+      if (existing.exists) {
+        final parsed = StaffSpaceMessage.tryFromData(
+          existing.id,
+          spaceId,
+          senderGrant.schoolKey,
+          existing.data(),
+        );
+        if (parsed == null ||
+            parsed.senderUid != senderGrant.uid ||
+            parsed.body != trimmed) {
+          throw StateError('Retry must match the persisted sender and body.');
+        }
+        return parsed;
+      }
+
+      transaction.set(msgRef, {
+        'senderUid': senderGrant.uid,
+        'senderName': senderGrant.displayName,
+        'body': trimmed,
+        'clientMessageId': safeClientId,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      final preview =
+          trimmed.length > 120 ? '${trimmed.substring(0, 117)}...' : trimmed;
+      transaction.update(_spacesRef(senderGrant.schoolKey).doc(spaceId), {
+        'lastMessagePreview': preview,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        'lastSenderUid': senderGrant.uid,
+      });
+
+      return StaffSpaceMessage(
+        messageId: safeClientId,
+        spaceId: spaceId,
+        schoolKey: senderGrant.schoolKey,
+        senderUid: senderGrant.uid,
+        senderName: senderGrant.displayName,
+        body: trimmed,
+        clientMessageId: safeClientId,
+        createdAt: now,
       );
-      if (parsed != null) return parsed;
-    }
-
-    await msgRef.set({
-      'senderUid': senderGrant.uid,
-      'senderName': senderGrant.displayName,
-      'body': trimmed,
-      'clientMessageId': safeClientId,
-      'createdAt': Timestamp.fromDate(now),
     });
-
-    final preview =
-        trimmed.length > 120 ? '${trimmed.substring(0, 117)}...' : trimmed;
-    await _spacesRef(senderGrant.schoolKey).doc(spaceId).update({
-      'lastMessagePreview': preview,
-      'lastMessageAt': Timestamp.fromDate(now),
-      'lastSenderUid': senderGrant.uid,
-    });
-
-    return StaffSpaceMessage(
-      messageId: safeClientId,
-      spaceId: spaceId,
-      schoolKey: senderGrant.schoolKey,
-      senderUid: senderGrant.uid,
-      senderName: senderGrant.displayName,
-      body: trimmed,
-      clientMessageId: safeClientId,
-      createdAt: now,
-    );
   }
 
   @override
@@ -225,7 +232,8 @@ class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
           for (final d in documents ?? const <CanonicalStaffDocument>[])
             d.docId: d,
         },
-        _pdfBytesCache = Map<String, Uint8List>.from(pdfBytesByDocId ?? const {});
+        _pdfBytesCache =
+            Map<String, Uint8List>.from(pdfBytesByDocId ?? const {});
 
   final Map<String, NoticeAccessGrant> _grants;
   final Map<String, StaffSpace> _spaces;
@@ -254,7 +262,8 @@ class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
   }
 
   @override
-  Stream<List<StaffSpace>> watchSpaces({required NoticeAccessGrant grant}) async* {
+  Stream<List<StaffSpace>> watchSpaces(
+      {required NoticeAccessGrant grant}) async* {
     yield _visibleSpaces(grant);
     await for (final _ in _changes.stream) {
       yield _visibleSpaces(grant);
