@@ -33,7 +33,7 @@ All Apps
 
 Running in emulator mode. Do not use with production credentials.
 PASS integrated Office deep link
-teacher COMM_REVIEW_MESSAGE_ERROR: [cloud_firestore/permission-denied] 
+teacher COMM_REVIEW_MESSAGE_ERROR: [cloud_firestore/permission-denied]
 office COMM_REVIEW_MESSAGE_COUNT: 0
 office COMM_REVIEW_MESSAGE_COUNT: 1
 office COMM_REVIEW_MESSAGE_COUNT: 1
