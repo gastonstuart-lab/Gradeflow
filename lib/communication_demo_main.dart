@@ -906,6 +906,11 @@ class _CommunicationSlicesDemoAppState
                                         ),
                                         child: CommunicationCentreView(
                                           initialTab: _initialTab,
+                                          onTabChanged: (tab) {
+                                            if (_initialTab != tab) {
+                                              setState(() => _initialTab = tab);
+                                            }
+                                          },
                                         ),
                                       ),
                                     ),

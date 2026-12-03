@@ -17,7 +17,9 @@ import 'package:gradeflow/services/student_trash_service.dart';
 import 'package:gradeflow/models/deleted_student_entry.dart';
 import 'package:flutter/services.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
 import 'package:gradeflow/components/roster_import_dialog.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 
 enum _SortBy { studentId, seat, chinese, english }
 
@@ -914,12 +916,39 @@ class _StudentListScreenState extends State<StudentListScreen> {
             const SizedBox(height: WorkspaceSpacing.sm),
             Align(
               alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                key: const ValueKey('roster-add-student'),
-                onPressed: _showAddStudentDialog,
-                icon: const Icon(Icons.person_add_alt_1_rounded),
-                label: const Text('Add student'),
-                style: WorkspaceButtonStyles.filled(context),
+              child: Wrap(
+                spacing: WorkspaceSpacing.sm,
+                runSpacing: WorkspaceSpacing.xs,
+                alignment: WrapAlignment.end,
+                children: [
+                  if (context.watch<AttendanceFollowUpService?>()?.hasAccess ==
+                      true)
+                    OutlinedButton.icon(
+                      key: const ValueKey('roster-record-attendance'),
+                      onPressed: () {
+                        final cls = context
+                            .read<ClassService>()
+                            .getClassById(widget.classId);
+                        final students = context.read<StudentService>().students;
+                        showLessonAttendanceSheet(
+                          context,
+                          classId: widget.classId,
+                          className: cls?.className ?? widget.classId,
+                          students: students,
+                        );
+                      },
+                      icon: const Icon(Icons.fact_check_outlined, size: 18),
+                      label: const Text('Record attendance'),
+                      style: WorkspaceButtonStyles.outlined(context),
+                    ),
+                  FilledButton.icon(
+                    key: const ValueKey('roster-add-student'),
+                    onPressed: _showAddStudentDialog,
+                    icon: const Icon(Icons.person_add_alt_1_rounded),
+                    label: const Text('Add student'),
+                    style: WorkspaceButtonStyles.filled(context),
+                  ),
+                ],
               ),
             ),
           ],

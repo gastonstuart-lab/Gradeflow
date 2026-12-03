@@ -1,0 +1,27 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Defense-in-depth file-level PDF rules for staging/release candidate:
+    // While the Flutter client fetches authorized PDFs through the
+    // getAuthorizedStaffDocumentPdf Cloud Function (no client signed URLs),
+    // any direct Storage read on /schools/{schoolKey}/sharedDocuments/{docId}/{fileName}
+    // is also file-level gated via live Firestore communicationAccess/{uid}
+    // and sharedDocuments/{docId}.audienceIds. All client writes are denied.
+    match /schools/{schoolKey}/sharedDocuments/{docId}/{fileName} {
+      allow read: if request.auth != null &&
+        firestore.exists(/databases/(default)/documents/communicationAccess/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.active == true &&
+        firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.schoolKey == schoolKey &&
+        firestore.exists(/databases/(default)/documents/schools/$(schoolKey)/sharedDocuments/$(docId)) &&
+        firestore.get(/databases/(default)/documents/schools/$(schoolKey)/sharedDocuments/$(docId)).data.audienceIds.hasAny(
+          firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.audienceIds
+        );
+
+      allow write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

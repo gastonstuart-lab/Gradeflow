@@ -10,10 +10,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/components/communication/communication_design.dart';
+import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
 import 'package:gradeflow/config/instructos_design.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/student_service.dart';
@@ -301,6 +305,134 @@ class _ClassSurfaceState extends State<ClassSurface> {
                                                             ])))))
                                     ]);
                               }),
+                              _ClassCommunicationShortcutBar(
+                                classId: widget.classId,
+                                className: item.className,
+                              ),
                             ]))))));
+  }
+}
+
+class _ClassCommunicationShortcutBar extends StatelessWidget {
+  const _ClassCommunicationShortcutBar({
+    required this.classId,
+    required this.className,
+  });
+
+  final String classId;
+  final String className;
+
+  @override
+  Widget build(BuildContext context) {
+    final inTeachMode =
+        Provider.of<GradeFlowOSController?>(context)?.activeSurface ==
+            OSSurface.teach;
+    final spaceSvc = Provider.of<StaffSpaceService?>(context);
+    final attSvc = Provider.of<AttendanceFollowUpService?>(context);
+    final hasSpaceAccess = spaceSvc?.hasAccess == true;
+    final hasAttAccess = attSvc?.hasAccess == true;
+
+    if (inTeachMode || (!hasSpaceAccess && !hasAttAccess)) {
+      return const SizedBox.shrink();
+    }
+
+    final classDocs = hasSpaceAccess
+        ? spaceSvc!.documentsForClass(classId)
+        : const [];
+    final hasClassSpace = hasSpaceAccess &&
+        (classDocs.isNotEmpty ||
+            spaceSvc!.spaces.any(
+              (s) => s.classId == classId || s.audienceId == 'class-$classId',
+            ));
+    final openFollowUps = hasAttAccess ? attSvc!.openFollowUpCount : 0;
+    final p = CommPalette.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: CommSurfacePanel(
+        key: ValueKey('class-comm-shortcuts:$classId'),
+        radius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.forum_outlined, size: 20, color: p.teal),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Class staff coordination',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
+                      ),
+                    ),
+                    Text(
+                      'Staff-only notes, canonical PDFs, and Office attendance follow-up.',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (hasClassSpace || hasSpaceAccess)
+                  OutlinedButton.icon(
+                    key: ValueKey('class-shortcut-staff-docs:$classId'),
+                    onPressed: () => context.go(
+                      '${AppRoutes.communication}?tab=messages&classId=${Uri.encodeComponent(classId)}',
+                    ),
+                    icon: const Icon(Icons.menu_book_outlined, size: 17),
+                    label: Text(
+                      classDocs.isEmpty
+                          ? 'Staff notes & spaces'
+                          : 'Staff notes & PDFs (${classDocs.length})',
+                    ),
+                  ),
+                if (hasAttAccess)
+                  FilledButton.icon(
+                    key: ValueKey('class-shortcut-attendance:$classId'),
+                    onPressed: () {
+                      final students = context.read<StudentService>().students;
+                      showLessonAttendanceSheet(
+                        context,
+                        classId: classId,
+                        className: className,
+                        students: students,
+                      );
+                    },
+                    icon: const Icon(Icons.fact_check_outlined, size: 17),
+                    label: const Text('Record attendance'),
+                  ),
+                if (hasAttAccess)
+                  OutlinedButton.icon(
+                    key: ValueKey('class-shortcut-office-view:$classId'),
+                    onPressed: () => context.go(
+                      '${AppRoutes.communication}?tab=attendance',
+                    ),
+                    icon: const Icon(Icons.assignment_ind_outlined, size: 17),
+                    label: Text(
+                      openFollowUps > 0
+                          ? 'Office follow-ups ($openFollowUps)'
+                          : 'Office View',
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

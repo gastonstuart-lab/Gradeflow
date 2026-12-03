@@ -17,7 +17,9 @@ import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
+import 'package:gradeflow/repositories/staff_space_repository.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
+import 'package:gradeflow/services/staff_document_cloud_loader.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -67,9 +69,17 @@ class AppProviders extends StatelessWidget {
           },
         ),
         ChangeNotifierProxyProvider<AuthService, StaffSpaceService>(
-          create: (_) => StaffSpaceService(),
+          create: (_) => StaffSpaceService(
+            repository: FirestoreStaffSpaceRepository(
+              pdfBytesLoader: loadAuthorizedStaffDocumentPdfViaCloudFunction,
+            ),
+          ),
           update: (_, auth, service) {
-            service ??= StaffSpaceService();
+            service ??= StaffSpaceService(
+              repository: FirestoreStaffSpaceRepository(
+                pdfBytesLoader: loadAuthorizedStaffDocumentPdfViaCloudFunction,
+              ),
+            );
             service.syncAuth(auth);
             return service;
           },

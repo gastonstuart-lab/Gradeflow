@@ -27,12 +27,16 @@ class CommunicationCentreView extends StatefulWidget {
     this.initialNoticeId,
     this.initialThreadId,
     this.initialClassId,
+    this.leadingAction,
+    this.onTabChanged,
   });
 
   final String initialTab;
   final String? initialNoticeId;
   final String? initialThreadId;
   final String? initialClassId;
+  final Widget? leadingAction;
+  final ValueChanged<String>? onTabChanged;
 
   @override
   State<CommunicationCentreView> createState() =>
@@ -46,6 +50,12 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
   void initState() {
     super.initState();
     _activeTab = _resolveInitialTab();
+  }
+
+  void _selectTab(String tab) {
+    if (_activeTab == tab) return;
+    setState(() => _activeTab = tab);
+    widget.onTabChanged?.call(tab);
   }
 
   String _resolveInitialTab() {
@@ -114,14 +124,26 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final narrow = constraints.maxWidth < 560;
-                    final title = Text(
-                      'Communication',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: p.text,
-                        letterSpacing: -0.3,
-                      ),
+                    final title = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.leadingAction != null) ...[
+                          widget.leadingAction!,
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: Text(
+                            'Communication',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: p.text,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                        ),
+                      ],
                     );
                     final pills = Wrap(
                       spacing: 8,
@@ -137,8 +159,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
                             count: openFollowUps > 0
                                 ? openFollowUps
                                 : totalFollowUps,
-                            onTap: () =>
-                                setState(() => _activeTab = 'attendance'),
+                            onTap: () => _selectTab('attendance'),
                           ),
                         CommPill(
                           label: 'Staff only',
@@ -191,7 +212,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
                           count: noticeAttention,
                           urgentBadge: noticeAttention > 0,
                           active: _activeTab == 'notices',
-                          onTap: () => setState(() => _activeTab = 'notices'),
+                          onTap: () => _selectTab('notices'),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -202,7 +223,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
                           count: dmUnread,
                           urgentBadge: false,
                           active: _activeTab == 'messages',
-                          onTap: () => setState(() => _activeTab = 'messages'),
+                          onTap: () => _selectTab('messages'),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -213,7 +234,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
                           count: docsCount,
                           urgentBadge: false,
                           active: _activeTab == 'documents',
-                          onTap: () => setState(() => _activeTab = 'documents'),
+                          onTap: () => _selectTab('documents'),
                         ),
                       ),
                     ],
@@ -236,7 +257,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
             'documents' => const StaffDocumentsWorkspace(),
             'attendance' => AttendanceOfficeWorkspace(
                 allowTeacherFollowUps: true,
-                onBackToInbox: () => setState(() => _activeTab = 'messages'),
+                onBackToInbox: () => _selectTab('messages'),
               ),
             _ => UnifiedMessagesWorkspace(
                 initialThreadId: widget.initialThreadId,

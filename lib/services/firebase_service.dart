@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:gradeflow/config/planner_v2_emulator_safety.dart';
 import 'package:flutter/foundation.dart';
 import 'package:gradeflow/config/planner_v2_firebase_config.dart';
@@ -71,6 +72,7 @@ class FirebaseService {
           );
         }
         firestore.useFirestoreEmulator('127.0.0.1', 8180);
+        FirebaseFunctions.instance.useFunctionsEmulator('127.0.0.1', 5001);
         // Firebase Auth restores web persistence asynchronously. Wait until
         // the first emulator-backed auth state has been resolved before the
         // application's AuthService reads currentUser or GoRouter redirects.

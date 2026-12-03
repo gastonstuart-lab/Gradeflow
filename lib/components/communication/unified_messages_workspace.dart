@@ -697,7 +697,7 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
             thread.lastMessagePreview.isEmpty
                 ? 'No messages yet'
                 : thread.lastMessagePreview,
-            maxLines: 1,
+            maxLines: isConf ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12.5,

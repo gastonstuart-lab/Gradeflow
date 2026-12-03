@@ -271,6 +271,12 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
                     initialNoticeId: widget.initialNoticeId,
                     initialThreadId: widget.initialThreadId,
                     initialClassId: widget.initialClassId,
+                    leadingAction: IconButton(
+                      key: const ValueKey('comm-back-to-home-btn'),
+                      tooltip: 'Back to Home',
+                      onPressed: () => context.go(AppRoutes.osHome),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                    ),
                   ),
                 ),
               ),

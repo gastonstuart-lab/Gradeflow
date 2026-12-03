@@ -167,6 +167,7 @@ class SchoolNotice {
       case 'all-staff':
         return 'All Demo Academy staff';
       case 'science-team':
+      case 'science-dept':
         return 'Science Department staff';
       default:
         return audienceId;

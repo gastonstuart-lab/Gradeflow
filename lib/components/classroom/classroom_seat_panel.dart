@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
 import 'package:gradeflow/models/seating_layout.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/services/seating_service.dart';
@@ -87,6 +88,16 @@ class _ClassroomSeatPanelState extends State<ClassroomSeatPanel> {
                                 studentId: student.studentId,
                                 initialCategory: widget.scoreCategory))))),
           const SizedBox(height: 12),
+          if (student != null) ...[
+            ClassroomSeatAttendanceCard(
+              key: ValueKey(
+                'seat-attendance-section:${widget.classId}:${student.studentId}',
+              ),
+              classId: widget.classId,
+              student: student,
+            ),
+            const SizedBox(height: 12),
+          ],
           Text('Check-in status',
               style: Theme.of(context).textTheme.titleSmall),
           Wrap(spacing: 6, children: [

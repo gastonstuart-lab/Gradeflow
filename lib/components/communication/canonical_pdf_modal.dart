@@ -204,6 +204,7 @@ class _CanonicalPdfReaderDialogState extends State<_CanonicalPdfReaderDialog> {
   bool _loadingBytes = false;
   bool _showEmbeddedPdf = kIsWeb;
   bool _downloaded = false;
+  String? _loadError;
 
   @override
   void initState() {
@@ -214,17 +215,26 @@ class _CanonicalPdfReaderDialogState extends State<_CanonicalPdfReaderDialog> {
   Future<void> _loadBytes() async {
     final loader = widget.pdfBytesLoader;
     if (loader == null) return;
-    setState(() => _loadingBytes = true);
+    setState(() {
+      _loadingBytes = true;
+      _loadError = null;
+    });
     try {
       final bytes = await loader(widget.doc);
       if (!mounted) return;
+      final svc = Provider.of<StaffSpaceService?>(context, listen: false);
+      final svcError = (bytes == null && svc?.error != null) ? svc!.error : null;
       setState(() {
         _pdfBytes = bytes;
+        _loadError = svcError;
         _loadingBytes = false;
       });
-    } catch (_) {
+    } catch (err) {
       if (!mounted) return;
-      setState(() => _loadingBytes = false);
+      setState(() {
+        _loadError = err.toString();
+        _loadingBytes = false;
+      });
     }
   }
 
@@ -487,7 +497,23 @@ class _CanonicalPdfReaderDialogState extends State<_CanonicalPdfReaderDialog> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (!hasRealBytes && widget.pdfBytesLoader != null) ...[
+        if (!hasRealBytes && _loadError != null) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.dangerBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.danger.withValues(alpha: 0.35)),
+            ),
+            child: Text(
+              _loadError!.contains('PERMISSION_DENIED')
+                  ? 'Access denied or revoked for this PDF. Re-check your school staff provisioning.'
+                  : 'Unable to load PDF bytes: $_loadError',
+              style: TextStyle(fontSize: 12, color: p.dangerText, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ] else if (!hasRealBytes && widget.pdfBytesLoader != null) ...[
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -497,7 +523,7 @@ class _CanonicalPdfReaderDialogState extends State<_CanonicalPdfReaderDialog> {
               border: Border.all(color: p.warn.withValues(alpha: 0.35)),
             ),
             child: Text(
-              'Structured text preview shown. Live Firebase Storage binary download activates once firebase_storage is enabled.',
+              'Structured text preview shown. Authorized PDF bytes load automatically once stored on the server.',
               style: TextStyle(fontSize: 12, color: p.warnText),
             ),
           ),
