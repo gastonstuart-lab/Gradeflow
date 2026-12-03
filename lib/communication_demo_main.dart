@@ -3,10 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
-import 'package:gradeflow/components/attendance_office_workspace.dart';
-import 'package:gradeflow/components/direct_messages_workspace.dart';
-import 'package:gradeflow/components/school_notices_workspace.dart';
-import 'package:gradeflow/components/staff_spaces_documents_workspace.dart';
+import 'package:gradeflow/components/communication/communication_centre_view.dart';
+import 'package:gradeflow/components/communication/communication_design.dart';
+import 'package:gradeflow/config/instructos_design.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/direct_message_models.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
@@ -20,14 +19,15 @@ import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
+import 'package:gradeflow/theme.dart';
 
-/// Compiled Flutter Web Interactive Demo for Communication Centre Slices B1–D.
+/// Compiled Flutter Web Interactive Demo for Communication Centre Slices B1–D
+/// implementing the approved A3 InstructOS visual design.
 ///
-/// Uses the real Flutter services and widgets (NOT the frozen A3 HTML mockup)
-/// with fictional staff accounts on isolated in-memory repositories so Stuart
-/// and Dave can inspect two-teacher 1:1 messaging, unread indicators,
-/// mid-conversation revocation, reconnect retry, Spaces & Canonical PDFs,
-/// Office View, and Teach Mode across Desktop, Surface, and Mobile viewports.
+/// Renders the EXACT same shared [CommunicationCentreView] and InstructOS
+/// [lightTheme] / [darkTheme] used by production `CommunicationHubScreen`,
+/// wrapped only in a compact InstructOS shell bar and default-collapsed
+/// `Review controls` drawer for zero-Firebase interactive QA.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   if (kIsWeb) {
@@ -49,7 +49,7 @@ class _CommunicationSlicesDemoAppState
   static const _claire = NoticeAccessGrant(
     uid: 'uid_claire',
     schoolKey: 'school-a',
-    displayName: 'Claire Lin',
+    displayName: 'Ms. Claire Lin',
     role: NoticeStaffRole.teacher,
     audienceIds: ['all-staff', 'science-dept', 'class-7b'],
     canPublishAudiences: [],
@@ -57,15 +57,15 @@ class _CommunicationSlicesDemoAppState
   static const _mei = NoticeAccessGrant(
     uid: 'uid_mei',
     schoolKey: 'school-a',
-    displayName: 'Mei Chen',
-    role: NoticeStaffRole.teacher,
+    displayName: 'Ms. Mei Lin',
+    role: NoticeStaffRole.deptLead,
     audienceIds: ['all-staff', 'science-dept', 'class-7b'],
-    canPublishAudiences: [],
+    canPublishAudiences: ['science-dept'],
   );
   static const _grace = NoticeAccessGrant(
     uid: 'uid_grace',
     schoolKey: 'school-a',
-    displayName: 'Grace Office',
+    displayName: 'Principal Grace Wu',
     role: NoticeStaffRole.admin,
     audienceIds: ['all-staff', 'attendance-office', 'science-dept'],
     canPublishAudiences: ['all-staff', 'science-dept'],
@@ -83,8 +83,10 @@ class _CommunicationSlicesDemoAppState
   late final GradeFlowOSController _osCtrl;
 
   String _activeUid = 'uid_claire';
-  String _activeTab = 'messages';
+  String _initialTab = 'messages';
   bool _meiRevoked = false;
+  bool _darkMode = false;
+  bool _reviewControlsOpen = false;
   bool _ready = false;
 
   @override
@@ -101,26 +103,29 @@ class _CommunicationSlicesDemoAppState
         StaffDirectoryMember(
           uid: 'uid_claire',
           schoolKey: 'school-a',
-          displayName: 'Claire Lin',
+          displayName: 'Ms. Claire Lin',
           roleLabel: 'Teacher',
           department: 'Science',
         ),
         StaffDirectoryMember(
           uid: 'uid_mei',
           schoolKey: 'school-a',
-          displayName: 'Mei Chen',
-          roleLabel: 'Teacher',
+          displayName: 'Ms. Mei Lin',
+          roleLabel: 'Science Dept Lead',
           department: 'Science',
         ),
         StaffDirectoryMember(
           uid: 'uid_grace',
           schoolKey: 'school-a',
-          displayName: 'Grace Office',
-          roleLabel: 'Attendance Office & Admin',
-          department: 'Office',
+          displayName: 'Principal Grace Wu',
+          roleLabel: 'Principal & Attendance Office',
+          department: 'Administration',
         ),
       ],
     };
+
+    final claireMeiThreadId =
+        canonicalDirectThreadId(_claire.uid, _mei.uid);
 
     _noticeRepo = _DemoSchoolNoticeRepository(grants: grants);
     _dmRepo = InMemoryDirectMessageRepository(
@@ -136,41 +141,93 @@ class _CommunicationSlicesDemoAppState
           kind: StaffSpaceKind.department,
           name: 'Science Department',
           audienceId: 'science-dept',
-          description: 'Lab planning & shared rubrics',
-          lastMessagePreview: 'Lab 3 goggles checked.',
-          lastMessageAt: now,
+          description: 'Science Department (7) · Lab planning & rubrics',
+          lastMessagePreview:
+              'Ms. Mei Lin: All 18 slide trays and bilingual vocabulary sheets are staged.',
+          lastMessageAt: now.subtract(const Duration(minutes: 14)),
           lastSenderUid: 'uid_mei',
         ),
         StaffSpace(
           spaceId: 'class-7b',
           schoolKey: 'school-a',
           kind: StaffSpaceKind.classSpace,
-          name: '7B Science Staff',
+          name: 'Grade 7 Science · 7B',
           audienceId: 'class-7b',
           classId: '7b-sci',
-          description: '7B teaching team',
-          lastMessagePreview: 'Period 2 lab stations ready.',
-          lastMessageAt: now,
+          description: '7B Science staff (3) · Shared class coordination',
+          lastMessagePreview:
+              'Ms. Claire Lin: Station 4 microscope lamp replaced before Period 3.',
+          lastMessageAt: now.subtract(const Duration(minutes: 28)),
           lastSenderUid: 'uid_claire',
         ),
       ],
       documents: [
         CanonicalStaffDocument(
+          docId: 'doc_term2_practical_v1',
+          schoolKey: 'school-a',
+          displayTitle: 'Term 2 Practical Assessment Instructions',
+          rawFileName: 'Science_Term2_Assessment_Instructions.pdf',
+          versionLabel: 'v1',
+          pageCount: 2,
+          audienceIds: const ['science-dept'],
+          spaceIds: const ['science-dept'],
+          classIds: const [],
+          noticeIds: const ['ntc_2026_045'],
+          uploadedByName: 'Ms. Mei Lin',
+          updatedAt: now.subtract(const Duration(minutes: 35)),
+          storagePath:
+              'schools/school-a/sharedDocuments/doc_term2_practical_v1/Science_Term2_Assessment_Instructions.pdf',
+          fileSizeBytes: 552960,
+          summaryText:
+              'Standardized Term 2 practical assessment instructions, lab timing, and moderation rubric for Grade 7–9 Science.',
+          previewPages: const [
+            'Part A (15 min): Independent microscope setup and slide focusing check (standard rubric).\nPart B (25 min): Structured observation log — bilingual vocabulary sheet permitted at bench.\nSafety: Goggles and lab coats required before unlocking specimen trays.',
+            'Moderation checklist:\n- Complete paper moderation before Friday 16:00.\n- Individual student scores stay strictly inside private teacher gradebooks.',
+          ],
+        ),
+        CanonicalStaffDocument(
           docId: 'doc_lab3_rubric_v2',
           schoolKey: 'school-a',
-          displayTitle: 'Lab 3 Safety & Rubric (v2)',
+          displayTitle: '7B Lab 3 Safety & Rubric',
           rawFileName: '7B_Lab3_Safety_and_Rubric_v2.pdf',
           versionLabel: 'v2',
           pageCount: 2,
           audienceIds: const ['science-dept', 'class-7b'],
           spaceIds: const ['science-dept', 'class-7b'],
           classIds: const ['7b-sci'],
-          uploadedByName: 'Mei Chen',
-          updatedAt: now,
-          summaryText: 'Updated goggles checklist and grading rubric.',
+          threadIds: [claireMeiThreadId],
+          uploadedByName: 'Ms. Mei Lin',
+          updatedAt: now.subtract(const Duration(minutes: 18)),
+          storagePath:
+              'schools/school-a/sharedDocuments/doc_lab3_rubric_v2/7B_Lab3_Safety_and_Rubric_v2.pdf',
+          fileSizeBytes: 428032,
+          summaryText:
+              'Updated bench safety checklist and Criteria A–D rubric for Grade 7B Lab 3.',
           previewPages: const [
-            'Page 1: Safety goggles required for all bench stations.',
-            'Page 2: Rubric criteria A-D for Lab 3.',
+            'Page 1 — Bench Safety Protocol:\n- Safety goggles required for all bench stations.\n- Station 4 lamp verified with low-heat LED module.',
+            'Page 2 — Criteria A–D Practical Rubric:\n- Criterion A: Apparatus setup accuracy (0–4)\n- Criterion B: Observation clarity and units (0–4)\n- Criterion C: Safe cleanup and tray return (0–2)',
+          ],
+        ),
+        CanonicalStaffDocument(
+          docId: 'doc_friday_pd_v1',
+          schoolKey: 'school-a',
+          displayTitle: 'Friday Staff PD & Term 2 Dates',
+          rawFileName: 'DemoAcademy_Friday_PD_Term2_Dates.pdf',
+          versionLabel: 'v1',
+          pageCount: 1,
+          audienceIds: const ['all-staff'],
+          spaceIds: const [],
+          classIds: const [],
+          noticeIds: const ['ntc_2026_044'],
+          uploadedByName: 'Principal Grace Wu',
+          updatedAt: now.subtract(const Duration(minutes: 55)),
+          storagePath:
+              'schools/school-a/sharedDocuments/doc_friday_pd_v1/DemoAcademy_Friday_PD_Term2_Dates.pdf',
+          fileSizeBytes: 312400,
+          summaryText:
+              'Department workshop room assignments and key Term 2 assessment moderation dates.',
+          previewPages: const [
+            'Friday 15:30 Department Workshops:\n- Science Department: Lab B\n- Humanities Department: Room 204\n- Mathematics Department: Room 108\nAll rooms open at 15:15 with refreshments in the staff lounge.',
           ],
         ),
       ],
@@ -188,42 +245,141 @@ class _CommunicationSlicesDemoAppState
   }
 
   Future<void> _seedAndBind() async {
+    // 1. Seed Notices (ordinary, department, urgent with confirmation)
     await _noticeRepo.publishNotice(
       grant: _grace,
       draft: const NoticePublishDraft(
-        clientNoticeId: 'notice_demo_1',
-        title: 'Friday Assembly Schedule Update',
-        body: 'Period 3 starts 10 minutes later for all Grade 7 classes.',
+        clientNoticeId: 'ntc_2026_046',
+        title: 'Thursday timetable shift — Period 4 starts 10:40',
+        body:
+            'Due to the whole-school fire drill at 10:15, Period 4 begins at 10:40 across all Grade 7–9 classes. Please confirm you have noted the adjusted bell times.',
         audienceId: 'all-staff',
         requiresAck: true,
+        urgent: true,
+        urgencyReason: 'Bell time shift affects all Period 4 classes tomorrow.',
       ),
     );
-    final thread = await _dmRepo.ensureDirectThread(
+    await _noticeRepo.publishNotice(
+      grant: _mei,
+      draft: const NoticePublishDraft(
+        clientNoticeId: 'ntc_2026_045',
+        title: 'Science Dept: Term 2 practical assessment instructions published',
+        body:
+            'The standardized Term 2 practical assessment instructions and bench safety notes are now available in Science Department resources and Shared Documents.',
+        audienceId: 'science-dept',
+        requiresAck: false,
+      ),
+    );
+    await _noticeRepo.publishNotice(
+      grant: _grace,
+      draft: const NoticePublishDraft(
+        clientNoticeId: 'ntc_2026_044',
+        title: 'Friday staff PD rooms & Term 2 calendar reminder',
+        body:
+            'Department workshops start at 15:30 this Friday. Science meets in Lab B; Humanities meets in Room 204.\n\nThis is an ordinary informational notice — no confirmation click is required. Full room schedule is attached below.',
+        audienceId: 'all-staff',
+        requiresAck: false,
+      ),
+    );
+
+    // 2. Seed 1:1 Colleague + Confidential Admin threads
+    final claireMei = await _dmRepo.ensureDirectThread(
       senderGrant: _claire,
       colleague: const StaffDirectoryMember(
         uid: 'uid_mei',
         schoolKey: 'school-a',
-        displayName: 'Mei Chen',
+        displayName: 'Ms. Mei Lin',
+        roleLabel: 'Science Dept Lead',
+        department: 'Science',
+      ),
+    );
+    await _dmRepo.sendMessage(
+      senderGrant: _mei,
+      threadId: claireMei.threadId,
+      body:
+          'Hi Claire — quick follow-up for Period 3 7B: did Station 4 get the replacement microscope lamp before lab starts? Also attached the updated 7B safety rubric PDF.',
+      clientMessageId: 'seed_dm_mei_001',
+    );
+
+    final claireGrace = await _dmRepo.ensureDirectThread(
+      senderGrant: _grace,
+      colleague: const StaffDirectoryMember(
+        uid: 'uid_claire',
+        schoolKey: 'school-a',
+        displayName: 'Ms. Claire Lin',
         roleLabel: 'Teacher',
         department: 'Science',
       ),
     );
     await _dmRepo.sendMessage(
-      senderGrant: _claire,
-      threadId: thread.threadId,
-      body: 'Hi Mei, can we swap Lab 3 period tomorrow?',
-      clientMessageId: 'seed_msg_001',
+      senderGrant: _grace,
+      threadId: claireGrace.threadId,
+      body:
+          'Hi Claire — confidential note: would you be available for a 10-minute check-in on Thursday at 14:15 regarding Term 2 lab mentoring?',
+      clientMessageId: 'seed_dm_grace_001',
     );
-    await _attRepo.upsertAttendanceRecord(
+
+    // 3. Seed Department & Class space discussion notes
+    await _spaceRepo.sendMessage(
+      senderGrant: _mei,
+      spaceId: 'science-dept',
+      body:
+          'All 18 slide trays and bilingual vocabulary sheets are staged in Lab B for next week\'s practicals.',
+      clientMessageId: 'seed_space_sci_001',
+    );
+    await _spaceRepo.sendMessage(
+      senderGrant: _claire,
+      spaceId: 'class-7b',
+      body:
+          'Station 4 microscope lamp is replaced and all 6 bench kits are checked for Period 3.',
+      clientMessageId: 'seed_space_7b_001',
+    );
+
+    // 4. Seed Restricted Attendance Follow-Up records + Teacher<->Office replies + private note
+    final recChloe = await _attRepo.upsertAttendanceRecord(
       teacherGrant: _claire,
       classId: '7b-sci',
-      className: '7B Science',
-      dateIso: '2026-12-02',
-      period: 'P2',
-      studentCode: 'STU07',
-      studentDisplayName: 'Maya Lin',
+      className: 'Grade 7 Science · 7B',
+      dateIso: '2026-12-03',
+      period: 'P1',
+      studentCode: 'STU-7B-02',
+      studentDisplayName: 'Chloe Tsai (Fictional)',
+      status: LessonAttendanceStatus.absent,
+    );
+    await _attRepo.savePrivateNote(
+      ownerUid: _claire.uid,
+      recordKey: recChloe.recordKey,
+      note: 'Private teacher reminder: set aside Lab 3 handout for Chloe.',
+    );
+    await _attRepo.sendFollowUpMessage(
+      senderGrant: _claire,
+      recordKey: recChloe.recordKey,
+      body:
+          'Absent at Period 1 Science roll call; no prior absence note on file.',
+      clientMessageId: 'seed_att_msg_001',
+    );
+    await _attRepo.markRecordHandled(
+      officeGrant: _grace,
+      recordKey: recChloe.recordKey,
+    );
+
+    final recEthan = await _attRepo.upsertAttendanceRecord(
+      teacherGrant: _claire,
+      classId: '7b-sci',
+      className: 'Grade 7 Science · 7B',
+      dateIso: '2026-12-03',
+      period: 'P1',
+      studentCode: 'STU-7B-09',
+      studentDisplayName: 'Ethan Park (Fictional)',
       status: LessonAttendanceStatus.late,
     );
+    await _attRepo.sendFollowUpMessage(
+      senderGrant: _claire,
+      recordKey: recEthan.recordKey,
+      body: 'Arrived 12 minutes late to Period 1 Science without a late slip.',
+      clientMessageId: 'seed_att_msg_002',
+    );
+
     await _bindPersona(_activeUid);
     if (mounted) setState(() => _ready = true);
   }
@@ -238,6 +394,186 @@ class _CommunicationSlicesDemoAppState
       _attSvc.bindForUid(effectiveUid),
     ]);
     if (mounted) setState(() {});
+  }
+
+  void _openNotificationsModal(BuildContext context) {
+    final teachMode = _osCtrl.activeSurface == OSSurface.teach;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final p = CommPalette.of(dialogContext);
+        final myUid = _dmSvc.grant?.uid ?? '';
+        final unreadThreads = _dmSvc.hasAccess
+            ? _dmSvc.threads
+                .where((t) => _dmSvc.isThreadUnread(t.threadId))
+                .toList()
+            : const <DirectMessageThread>[];
+        final attentionNotices = _noticeSvc.isProvisioned
+            ? _noticeSvc.notices
+                .where(
+                  (n) =>
+                      _noticeSvc.isUnread(n) ||
+                      _noticeSvc.needsConfirmation(n),
+                )
+                .toList()
+            : const <SchoolNotice>[];
+        final openAtt = _attSvc.hasAccess ? _attSvc.openFollowUpCount : 0;
+
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 540),
+            child: CommSurfacePanel(
+              radius: 18,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.notifications_outlined,
+                          size: 20, color: p.teal),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Notifications (Redacted)',
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: p.text,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        icon: Icon(Icons.close_rounded, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    teachMode
+                        ? 'Teach Mode active — sender names, message bodies, filenames, and student details are redacted.'
+                        : 'Message bodies, filenames, and student details are never shown in OS notification previews.',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                  const SizedBox(height: 14),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final n in attentionNotices) ...[
+                          _notificationTile(
+                            p,
+                            icon: Icons.campaign_outlined,
+                            title: teachMode ? 'School notice update' : n.title,
+                            subtitle: teachMode
+                                ? 'Details hidden in Teach Mode'
+                                : (_noticeSvc.needsConfirmation(n)
+                                    ? 'Needs confirmation'
+                                    : 'Unread school notice'),
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              setState(() => _initialTab = 'notices');
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        for (final t in unreadThreads) ...[
+                          _notificationTile(
+                            p,
+                            icon: Icons.mark_chat_unread_outlined,
+                            title: teachMode
+                                ? 'New staff message'
+                                : 'Message from ${t.otherParticipantName(myUid)}',
+                            subtitle: teachMode
+                                ? 'Details hidden in Teach Mode'
+                                : 'Private 1:1 · Staff only',
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              _dmSvc.selectThread(t.threadId);
+                              setState(() => _initialTab = 'messages');
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        if (openAtt > 0)
+                          _notificationTile(
+                            p,
+                            icon: Icons.assignment_turned_in_outlined,
+                            title: teachMode
+                                ? 'Attendance follow-up update'
+                                : 'Attendance follow-up update (7B)',
+                            subtitle: teachMode
+                                ? 'Details hidden in Teach Mode'
+                                : '$openAtt open · Restricted view',
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              setState(() => _initialTab = 'attendance');
+                            },
+                          ),
+                        if (attentionNotices.isEmpty &&
+                            unreadThreads.isEmpty &&
+                            openAtt == 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Text(
+                              'You are all caught up.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _notificationTile(
+    CommPalette p, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return CommSelectableCard(
+      selected: false,
+      leftAccentColor: p.teal,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: p.teal),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.text,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -264,150 +600,467 @@ class _CommunicationSlicesDemoAppState
         ChangeNotifierProvider<GradeFlowOSController>.value(value: _osCtrl),
       ],
       child: MaterialApp(
-        title: 'GradeFlow Communication Centre — Compiled B1–D Demo',
+        title: 'GradeFlow / InstructOS — Communication Centre (Compiled B1–D)',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorSchemeSeed: const Color(0xFF2563EB),
-          useMaterial3: true,
-        ),
-        home: Scaffold(
-          appBar: AppBar(
-            title: const Text('Communication Centre (Compiled B1–D)'),
-            actions: [
-              PopupMenuButton<String>(
-                key: const ValueKey('demo-persona-menu'),
-                tooltip: 'Switch demo persona',
-                onSelected: (uid) => unawaited(_bindPersona(uid)),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'uid_claire', child: Text('Claire (Teacher)')),
-                  PopupMenuItem(value: 'uid_mei', child: Text('Mei (Teacher)')),
-                  PopupMenuItem(value: 'uid_grace', child: Text('Grace (Office/Admin)')),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Chip(
-                    label: Text(
-                      _activeUid == 'uid_claire'
-                          ? 'Claire'
-                          : (_activeUid == 'uid_mei'
-                              ? (_meiRevoked ? 'Mei (Revoked)' : 'Mei')
-                              : 'Grace (Office)'),
-                    ),
-                  ),
-                ),
+        theme: lightTheme,
+        darkTheme: darkTheme,
+        themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
+        home: Builder(
+          builder: (appContext) {
+            final p = CommPalette.of(appContext);
+            return AnimatedBuilder(
+              animation: Listenable.merge(
+                [_noticeSvc, _dmSvc, _spaceSvc, _attSvc, _osCtrl],
               ),
-              IconButton(
-                key: const ValueKey('demo-revoke-mei-btn'),
-                tooltip: _meiRevoked ? 'Restore Mei access' : 'Revoke Mei access',
-                icon: Icon(
-                  _meiRevoked ? Icons.lock_open_rounded : Icons.block_rounded,
-                ),
-                onPressed: () {
-                  setState(() => _meiRevoked = !_meiRevoked);
-                  if (_activeUid == 'uid_mei') {
-                    unawaited(_bindPersona('uid_mei'));
-                  }
-                },
-              ),
-              IconButton(
-                key: const ValueKey('demo-teach-mode-btn'),
-                tooltip: 'Toggle Teach Mode',
-                icon: Icon(
-                  _osCtrl.activeSurface == OSSurface.teach
-                      ? Icons.visibility_off_rounded
-                      : Icons.cast_for_education_outlined,
-                ),
-                onPressed: () {
-                  setState(() {
-                    _osCtrl.setSurface(
-                      _osCtrl.activeSurface == OSSurface.teach
-                          ? OSSurface.home
-                          : OSSurface.teach,
-                    );
-                  });
-                },
-              ),
-            ],
-          ),
-          body: !_ready
-              ? const Center(child: CircularProgressIndicator())
-              : AnimatedBuilder(
-                  animation: Listenable.merge(
-                    [_noticeSvc, _dmSvc, _spaceSvc, _attSvc, _osCtrl],
-                  ),
-                  builder: (context, _) {
-                    final showOffice = _attSvc.canAccessOfficeView;
-                    final effectiveTab =
-                        (_activeTab == 'office' && !showOffice)
-                            ? 'messages'
-                            : _activeTab;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: SegmentedButton<String>(
-                              segments: [
-                                ButtonSegment(
-                                  value: 'notices',
-                                  label: Text(
-                                    _noticeSvc.totalAttentionCount > 0
-                                        ? 'Notices (${_noticeSvc.totalAttentionCount})'
-                                        : 'Notices',
-                                  ),
+              builder: (context, _) {
+                final totalNotifs = _noticeSvc.totalAttentionCount +
+                    _dmSvc.totalUnreadCount +
+                    (_attSvc.hasAccess ? _attSvc.openFollowUpCount : 0);
+                final isOffice = _attSvc.canAccessOfficeView;
+                final teachMode = _osCtrl.activeSurface == OSSurface.teach;
+
+                return Scaffold(
+                  backgroundColor: Colors.transparent,
+                  body: DecoratedBox(
+                    decoration: BoxDecoration(gradient: p.backdrop),
+                    child: SafeArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Compact InstructOS Shell Top Bar (matching A3)
+                          Container(
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              border: Border(
+                                bottom: BorderSide(color: p.line),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: p.shadowColor,
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
                                 ),
-                                ButtonSegment(
-                                  value: 'messages',
-                                  label: Text(
-                                    _dmSvc.totalUnreadCount > 0
-                                        ? 'Messages (${_dmSvc.totalUnreadCount})'
-                                        : 'Messages',
-                                  ),
-                                ),
-                                const ButtonSegment(
-                                  value: 'spaces',
-                                  label: Text('Spaces'),
-                                ),
-                                const ButtonSegment(
-                                  value: 'documents',
-                                  label: Text('Documents'),
-                                ),
-                                if (showOffice)
-                                  ButtonSegment(
-                                    value: 'office',
-                                    label: Text(
-                                      _attSvc.openFollowUpCount > 0
-                                          ? 'Office (${_attSvc.openFollowUpCount})'
-                                          : 'Office',
-                                    ),
-                                  ),
                               ],
-                              selected: {effectiveTab},
-                              onSelectionChanged: (sel) {
-                                if (sel.isNotEmpty) {
-                                  setState(() => _activeTab = sel.first);
-                                }
-                              },
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 1400),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                  child: LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final narrowBar =
+                                          constraints.maxWidth < 680;
+                                      final brand = Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const InstructOSBrandMark(size: 34),
+                                          const SizedBox(width: 10),
+                                          Flexible(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  'GradeFlow',
+                                                  style: TextStyle(
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: p.text,
+                                                  ),
+                                                ),
+                                                if (!narrowBar)
+                                                  Text(
+                                                    'Compiled B1–D · Demo Academy (Fictional)',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: p.textMuted,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                      final actions = Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          _ShellActionButton(
+                                            key: const ValueKey(
+                                              'demo-notifications-btn',
+                                            ),
+                                            onTap: () =>
+                                                _openNotificationsModal(
+                                                    context),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.notifications_rounded,
+                                                  size: 15,
+                                                  color: p.warn,
+                                                ),
+                                                if (!narrowBar) ...[
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    'Notifications',
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: p.text,
+                                                    ),
+                                                  ),
+                                                ],
+                                                if (totalNotifs > 0) ...[
+                                                  const SizedBox(width: 6),
+                                                  CommCountBadge(
+                                                    count: totalNotifs,
+                                                    background: p.danger,
+                                                    foreground: Colors.white,
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                          _ShellActionButton(
+                                            key: const ValueKey(
+                                              'demo-theme-toggle',
+                                            ),
+                                            onTap: () => setState(
+                                              () => _darkMode = !_darkMode,
+                                            ),
+                                            child: Text(
+                                              _darkMode ? 'Light' : 'Dark',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: p.text,
+                                              ),
+                                            ),
+                                          ),
+                                          _ShellActionButton(
+                                            key: const ValueKey(
+                                              'demo-review-controls-btn',
+                                            ),
+                                            highlighted: _reviewControlsOpen,
+                                            onTap: () => setState(
+                                              () => _reviewControlsOpen =
+                                                  !_reviewControlsOpen,
+                                            ),
+                                            child: Text(
+                                              _reviewControlsOpen
+                                                  ? 'Hide review controls'
+                                                  : 'Review controls',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: _reviewControlsOpen
+                                                    ? p.tealOnSoft
+                                                    : p.text,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+
+                                      if (narrowBar) {
+                                        return Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            brand,
+                                            const SizedBox(height: 8),
+                                            actions,
+                                          ],
+                                        );
+                                      }
+                                      return Row(
+                                        children: [
+                                          Expanded(child: brand),
+                                          const SizedBox(width: 12),
+                                          actions,
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                        const Divider(height: 1),
-                        Expanded(
-                          child: switch (effectiveTab) {
-                            'notices' => const SchoolNoticesWorkspace(),
-                            'messages' => const DirectMessagesWorkspace(),
-                            'spaces' => const StaffSpacesWorkspace(),
-                            'documents' => const StaffDocumentsWorkspace(),
-                            'office' => const AttendanceOfficeWorkspace(),
-                            _ => const DirectMessagesWorkspace(),
-                          },
-                        ),
-                      ],
-                    );
-                  },
-                ),
+
+                          // Default-collapsed Review Controls Bar (matching A3)
+                          if (_reviewControlsOpen)
+                            Container(
+                              decoration: BoxDecoration(
+                                color: p.surfaceMuted,
+                                border: Border(
+                                  bottom: BorderSide(color: p.line),
+                                ),
+                              ),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 1400),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
+                                    ),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          'Persona:',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                        CommFilterPill(
+                                          label: 'Ms. Claire Lin (Teacher)',
+                                          selected: _activeUid == 'uid_claire',
+                                          onTap: () =>
+                                              unawaited(_bindPersona('uid_claire')),
+                                        ),
+                                        CommFilterPill(
+                                          label: _meiRevoked
+                                              ? 'Ms. Mei Lin (Revoked)'
+                                              : 'Ms. Mei Lin (Dept Lead)',
+                                          selected: _activeUid == 'uid_mei',
+                                          onTap: () =>
+                                              unawaited(_bindPersona('uid_mei')),
+                                        ),
+                                        CommFilterPill(
+                                          label: 'Principal Grace Wu (Office)',
+                                          selected: _activeUid == 'uid_grace',
+                                          onTap: () =>
+                                              unawaited(_bindPersona('uid_grace')),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        CommFilterPill(
+                                          label: _meiRevoked
+                                              ? 'Restore Mei access'
+                                              : 'Revoke Mei access',
+                                          selected: _meiRevoked,
+                                          onTap: () {
+                                            setState(
+                                              () => _meiRevoked = !_meiRevoked,
+                                            );
+                                            if (_activeUid == 'uid_mei') {
+                                              unawaited(_bindPersona('uid_mei'));
+                                            }
+                                          },
+                                        ),
+                                        CommFilterPill(
+                                          label: teachMode
+                                              ? 'Teach Mode: ON'
+                                              : 'Teach Mode: OFF',
+                                          selected: teachMode,
+                                          onTap: () {
+                                            _osCtrl.setSurface(
+                                              teachMode
+                                                  ? OSSurface.home
+                                                  : OSSurface.teach,
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                          // Shared Production CommunicationCentreView
+                          Expanded(
+                            child: !_ready
+                                ? const Center(
+                                    child: CircularProgressIndicator(),
+                                  )
+                                : Center(
+                                    child: ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(maxWidth: 1400),
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          14,
+                                          16,
+                                          10,
+                                        ),
+                                        child: CommunicationCentreView(
+                                          initialTab: _initialTab,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                          ),
+
+                          // Compact floating InstructOS Dock preview (matching A3)
+                          if (!teachMode)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: 12,
+                                left: 16,
+                                right: 16,
+                              ),
+                              child: Center(
+                                child: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: p.surface.withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: p.line),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: p.shadowColor,
+                                        blurRadius: 20,
+                                        offset: const Offset(0, 6),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _DockPillItem(
+                                        label: 'Home',
+                                        active: false,
+                                        onTap: () {},
+                                      ),
+                                      if (!isOffice) ...[
+                                        _DockPillItem(
+                                          label: 'Planner',
+                                          active: false,
+                                          onTap: () {},
+                                        ),
+                                        _DockPillItem(
+                                          label: 'Classes',
+                                          active: false,
+                                          onTap: () {},
+                                        ),
+                                      ],
+                                      _DockPillItem(
+                                        label: 'Communication',
+                                        active: _initialTab != 'attendance',
+                                        onTap: () => setState(
+                                          () => _initialTab = 'messages',
+                                        ),
+                                      ),
+                                      if (isOffice)
+                                        _DockPillItem(
+                                          label: 'Office',
+                                          active: _initialTab == 'attendance',
+                                          onTap: () => setState(
+                                            () => _initialTab = 'attendance',
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ShellActionButton extends StatelessWidget {
+  const _ShellActionButton({
+    super.key,
+    required this.onTap,
+    required this.child,
+    this.highlighted = false,
+  });
+
+  final VoidCallback onTap;
+  final Widget child;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = CommPalette.of(context);
+    return Material(
+      color: highlighted ? p.tealSoft : p.surface,
+      borderRadius: BorderRadius.circular(11),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(11),
+        hoverColor: p.surfaceHover,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 36),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: highlighted ? p.teal : p.lineStrong,
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _DockPillItem extends StatelessWidget {
+  const _DockPillItem({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = CommPalette.of(context);
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: active ? p.headerGrad : null,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: active ? Colors.white : p.text,
+            ),
+          ),
         ),
       ),
     );
@@ -503,7 +1156,7 @@ class _DemoSchoolNoticeRepository implements SchoolNoticeRepository {
       title: draft.title,
       body: draft.body,
       audienceId: draft.audienceId,
-      audienceLabel: draft.audienceId,
+      audienceLabel: SchoolNotice.audienceLabelFor(draft.audienceId),
       requiresAck: draft.requiresAck,
       urgent: draft.urgent,
       urgencyReason: draft.urgencyReason,

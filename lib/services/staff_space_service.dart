@@ -63,6 +63,33 @@ class StaffSpaceService extends ChangeNotifier {
     return _documents.where((d) => d.classIds.contains(classId)).toList();
   }
 
+  List<CanonicalStaffDocument> documentsForNotice(String noticeId) {
+    return _documents.where((d) => d.noticeIds.contains(noticeId)).toList();
+  }
+
+  List<CanonicalStaffDocument> documentsForThread(String threadId) {
+    return _documents.where((d) => d.threadIds.contains(threadId)).toList();
+  }
+
+  Future<Uint8List?> loadDocumentPdfBytes(CanonicalStaffDocument document) async {
+    final g = _grant;
+    if (g == null) return null;
+    if (document.schoolKey != g.schoolKey ||
+        !document.audienceIds.any(g.canReadAudience)) {
+      return null;
+    }
+    try {
+      return await _repository.loadDocumentPdfBytes(
+        grant: g,
+        document: document,
+      );
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return null;
+    }
+  }
+
   CanonicalStaffDocument? findDocumentById(String docId) {
     for (final d in _documents) {
       if (d.docId == docId) return d;

@@ -26,10 +26,15 @@ class AttendanceFollowUpService extends ChangeNotifier {
   int _generation = 0;
   bool _loading = false;
   String? _error;
+  int _seq = 0;
 
   NoticeAccessGrant? _grant;
   List<AttendanceFollowUpRecord> _records = const [];
+  String? _selectedRecordKey;
+  List<AttendanceFollowUpMessage> _selectedMessages = const [];
+  final Set<String> _recordsWithReplies = <String>{};
   StreamSubscription<List<AttendanceFollowUpRecord>>? _recordsSub;
+  StreamSubscription<List<AttendanceFollowUpMessage>>? _messagesSub;
 
   bool get _cloudEnabled =>
       _useCloudBackendOverride ?? FirebaseService.isAvailable;
@@ -41,6 +46,23 @@ class AttendanceFollowUpService extends ChangeNotifier {
   bool get canAccessOfficeView =>
       _grant != null && grantHasOfficeAccess(_grant!);
   List<AttendanceFollowUpRecord> get records => _records;
+  String? get selectedRecordKey => _selectedRecordKey;
+  List<AttendanceFollowUpMessage> get selectedMessages => _selectedMessages;
+
+  List<AttendanceFollowUpRecord> get followUpRecords => _records
+      .where((r) => r.status != LessonAttendanceStatus.present)
+      .toList(growable: false);
+
+  AttendanceFollowUpRecord? get selectedRecord {
+    final key = _selectedRecordKey;
+    if (key == null) return null;
+    for (final r in _records) {
+      if (r.recordKey == key) return r;
+    }
+    return null;
+  }
+
+  bool hasReply(String recordKey) => _recordsWithReplies.contains(recordKey);
 
   int get openFollowUpCount => _records
       .where(
@@ -48,6 +70,26 @@ class AttendanceFollowUpService extends ChangeNotifier {
             r.status != LessonAttendanceStatus.present &&
             r.followUpStatus == OfficeFollowUpStatus.open,
       )
+      .length;
+
+  int get newFollowUpCount => followUpRecords
+      .where(
+        (r) =>
+            r.followUpStatus == OfficeFollowUpStatus.open &&
+            !_recordsWithReplies.contains(r.recordKey),
+      )
+      .length;
+
+  int get repliedInProgressCount => followUpRecords
+      .where(
+        (r) =>
+            r.followUpStatus == OfficeFollowUpStatus.open &&
+            _recordsWithReplies.contains(r.recordKey),
+      )
+      .length;
+
+  int get handledFollowUpCount => followUpRecords
+      .where((r) => r.followUpStatus == OfficeFollowUpStatus.handled)
       .length;
 
   void syncAuth(AuthService auth) {
@@ -77,10 +119,15 @@ class AttendanceFollowUpService extends ChangeNotifier {
   void _resetState() {
     unawaited(_recordsSub?.cancel());
     _recordsSub = null;
+    unawaited(_messagesSub?.cancel());
+    _messagesSub = null;
     _loading = false;
     _error = null;
     _grant = null;
     _records = const [];
+    _selectedRecordKey = null;
+    _selectedMessages = const [];
+    _recordsWithReplies.clear();
   }
 
   Future<void> _bindUser(String uid, int gen) async {
@@ -101,6 +148,19 @@ class AttendanceFollowUpService extends ChangeNotifier {
         (items) {
           if (gen != _generation) return;
           _records = items;
+          final followUps = followUpRecords;
+          if (_selectedRecordKey == null && followUps.isNotEmpty) {
+            selectRecord(followUps.first.recordKey);
+          } else if (_selectedRecordKey != null &&
+              !_records.any((r) => r.recordKey == _selectedRecordKey)) {
+            _selectedRecordKey =
+                followUps.isNotEmpty ? followUps.first.recordKey : null;
+            if (_selectedRecordKey != null) {
+              _subscribeMessages(_selectedRecordKey!);
+            } else {
+              _selectedMessages = const [];
+            }
+          }
           _loading = false;
           notifyListeners();
         },
@@ -116,6 +176,60 @@ class AttendanceFollowUpService extends ChangeNotifier {
       _error = err.toString();
       _loading = false;
       notifyListeners();
+    }
+  }
+
+  void selectRecord(String recordKey) {
+    if (_grant == null) return;
+    if (_selectedRecordKey == recordKey && _messagesSub != null) return;
+    _selectedRecordKey = recordKey;
+    _subscribeMessages(recordKey);
+    notifyListeners();
+  }
+
+  void _subscribeMessages(String recordKey) {
+    final g = _grant;
+    if (g == null) return;
+    _selectedMessages = const [];
+    unawaited(_messagesSub?.cancel());
+    final gen = _generation;
+    _messagesSub = _repository
+        .watchMessages(grant: g, recordKey: recordKey)
+        .listen((messages) {
+      if (gen != _generation) return;
+      _selectedMessages = messages;
+      if (messages.isNotEmpty) {
+        _recordsWithReplies.add(recordKey);
+      }
+      notifyListeners();
+    });
+  }
+
+  Future<bool> sendFollowUpReply(
+    String rawBody, {
+    String? recordKey,
+    String? clientMessageId,
+  }) async {
+    final g = _grant;
+    final targetKey = recordKey ?? _selectedRecordKey;
+    final body = rawBody.trim();
+    if (g == null || targetKey == null || body.isEmpty) return false;
+    final id = clientMessageId ??
+        'attmsg_${g.uid}_${DateTime.now().microsecondsSinceEpoch}_${++_seq}';
+    try {
+      await _repository.sendFollowUpMessage(
+        senderGrant: g,
+        recordKey: targetKey,
+        body: body,
+        clientMessageId: id,
+      );
+      _recordsWithReplies.add(targetKey);
+      notifyListeners();
+      return true;
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return false;
     }
   }
 

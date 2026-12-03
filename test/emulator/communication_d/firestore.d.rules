@@ -63,6 +63,28 @@ service cloud.firestore {
       );
 
       allow delete: if false;
+
+      // Teacher <-> Attendance Office follow-up replies (immutable, scoped strictly
+      // to reporting teacher + authorized Office/Admin roles; private notes stay isolated).
+      match /messages/{messageId} {
+        allow read: if hasOfficeAccess(schoolKey) || (
+          hasActiveSchoolAccess(schoolKey) &&
+          get(/databases/$(database)/documents/schools/$(schoolKey)/attendanceRecords/$(recordKey)).data.reportedByUid == request.auth.uid
+        );
+
+        allow create: if (
+          hasOfficeAccess(schoolKey) || (
+            hasActiveSchoolAccess(schoolKey) &&
+            get(/databases/$(database)/documents/schools/$(schoolKey)/attendanceRecords/$(recordKey)).data.reportedByUid == request.auth.uid
+          )
+        ) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.clientMessageId == messageId &&
+          request.resource.data.body is string &&
+          request.resource.data.body.size() > 0;
+
+        allow update, delete: if false;
+      }
     }
 
     // Strictly private teacher attendance notes: NEVER readable by Office, Admin, or other teachers.

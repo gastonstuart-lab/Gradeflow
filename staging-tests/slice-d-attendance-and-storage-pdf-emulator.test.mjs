@@ -142,6 +142,53 @@ await check('2. Office staff (Grace) automatically sees operational attendance a
   assert.equal(privNote.status, 403);
 });
 
+await check('2b. Teacher (Claire) & Office (Grace) exchange immutable attendance follow-up replies; Sam/Leo/Kai DENIED (403)', async () => {
+  const teacherReply = await userCreate(
+    `schools/school-a/attendanceRecords/${recordKey}/messages`,
+    'attmsg_claire_1',
+    {
+      senderUid: s(claire.uid),
+      senderName: s('Claire Lin'),
+      senderRoleLabel: s('Class Teacher'),
+      body: s('Arrived 12 minutes late to Period 2 Science.'),
+      clientMessageId: s('attmsg_claire_1'),
+      createdAt: ts(new Date().toISOString()),
+    },
+    claire.token,
+  );
+  assert.equal(teacherReply.status, 200, await teacherReply.clone().text());
+
+  const officeReply = await userCreate(
+    `schools/school-a/attendanceRecords/${recordKey}/messages`,
+    'attmsg_grace_1',
+    {
+      senderUid: s(grace.uid),
+      senderName: s('Grace Office'),
+      senderRoleLabel: s('Attendance Office'),
+      body: s('Received by Attendance Office.'),
+      clientMessageId: s('attmsg_grace_1'),
+      createdAt: ts(new Date().toISOString()),
+    },
+    grace.token,
+  );
+  assert.equal(officeReply.status, 200, await officeReply.clone().text());
+
+  // Claire reads Grace's reply; Sam, Leo, Kai are DENIED (403).
+  assert.equal((await userGet(`schools/school-a/attendanceRecords/${recordKey}/messages/attmsg_grace_1`, claire.token)).status, 200);
+  assert.equal((await userGet(`schools/school-a/attendanceRecords/${recordKey}/messages/attmsg_grace_1`, sam.token)).status, 403);
+  assert.equal((await userGet(`schools/school-a/attendanceRecords/${recordKey}/messages/attmsg_grace_1`, leo.token)).status, 403);
+  assert.equal((await userGet(`schools/school-a/attendanceRecords/${recordKey}/messages/attmsg_grace_1`, kai.token)).status, 403);
+
+  // Immutable: editing an existing follow-up reply is DENIED (403).
+  const editAttempt = await userPatch(
+    `schools/school-a/attendanceRecords/${recordKey}/messages/attmsg_claire_1`,
+    { body: s('Tampered text') },
+    claire.token,
+    ['body'],
+  );
+  assert.equal(editAttempt.status, 403);
+});
+
 await check('3. Another teacher (Sam), unassigned (Leo), and wrong-school admin (Kai) are DENIED from attendance record & private notes', async () => {
   assert.equal((await userGet(`schools/school-a/attendanceRecords/${recordKey}`, sam.token)).status, 403);
   assert.equal((await userGet(`schools/school-a/attendanceRecords/${recordKey}`, leo.token)).status, 403);

@@ -127,7 +127,7 @@ void main() {
         expect(find.byKey(const ValueKey('office-access-denied')), findsOneWidget);
         expect(find.textContaining('Maya Lin'), findsNothing);
 
-        // Office role sees Maya Lin and marks as handled neutrally.
+        // Office role sees Maya Lin (in queue & detail) and marks as handled neutrally.
         await tester.pumpWidget(
           MultiProvider(
             providers: [
@@ -142,7 +142,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.textContaining('Maya Lin'), findsOneWidget);
+        expect(find.textContaining('Maya Lin'), findsWidgets);
         await tester.tap(find.text('Mark as handled'));
         await tester.pumpAndSettle();
         expect(find.text('Handled'), findsOneWidget);

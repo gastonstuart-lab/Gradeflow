@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
@@ -30,6 +31,7 @@ class OSNotificationShade extends StatelessWidget {
     final communication = context.watch<CommunicationService>();
     final notices = Provider.of<SchoolNoticeService?>(context);
     final directMessages = Provider.of<DirectMessageService?>(context);
+    final attendance = Provider.of<AttendanceFollowUpService?>(context);
     final osCtrl = Provider.of<GradeFlowOSController?>(context);
     final teachMode = osCtrl?.activeSurface == OSSurface.teach;
 
@@ -65,6 +67,7 @@ class OSNotificationShade extends StatelessWidget {
             communication: communication,
             notices: notices,
             directMessages: directMessages,
+            attendance: attendance,
             teachMode: teachMode,
             shellCtrl: shellCtrl,
             dark: dark,
@@ -213,6 +216,7 @@ class _ShadeNotificationList extends StatelessWidget {
     required this.communication,
     required this.notices,
     required this.directMessages,
+    required this.attendance,
     required this.teachMode,
     required this.shellCtrl,
     required this.dark,
@@ -223,6 +227,7 @@ class _ShadeNotificationList extends StatelessWidget {
   final CommunicationService communication;
   final SchoolNoticeService? notices;
   final DirectMessageService? directMessages;
+  final AttendanceFollowUpService? attendance;
   final bool teachMode;
   final GlobalSystemShellController shellCtrl;
   final bool dark;
@@ -304,6 +309,30 @@ class _ShadeNotificationList extends StatelessWidget {
           ),
         );
       }
+    }
+
+    // Slice D Restricted Attendance Follow-Up Updates (never exposes student
+    // names, attendance status, or private notes in notification previews).
+    if (attendance != null &&
+        attendance!.hasAccess &&
+        attendance!.openFollowUpCount > 0) {
+      final firstOpen = attendance!.followUpRecords.first;
+      items.add(
+        _ShadeNotificationTile(
+          icon: Icons.assignment_turned_in_outlined,
+          iconColor: OSColors.attention,
+          title: teachMode
+              ? 'Attendance follow-up update'
+              : 'Attendance follow-up update (${firstOpen.className})',
+          subtitle: teachMode
+              ? 'Details hidden in Teach Mode'
+              : '${attendance!.openFollowUpCount} open · Restricted staff view',
+          onTap: () {
+            onDismiss();
+            context.go('${AppRoutes.communication}?tab=office');
+          },
+        ),
+      );
     }
 
     // Legacy messages unread (redacted — never prints raw body text)

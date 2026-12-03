@@ -31,6 +31,18 @@ abstract class AttendanceFollowUpRepository {
     required String recordKey,
   });
 
+  Stream<List<AttendanceFollowUpMessage>> watchMessages({
+    required NoticeAccessGrant grant,
+    required String recordKey,
+  });
+
+  Future<AttendanceFollowUpMessage> sendFollowUpMessage({
+    required NoticeAccessGrant senderGrant,
+    required String recordKey,
+    required String body,
+    required String clientMessageId,
+  });
+
   Future<PrivateAttendanceNote?> loadPrivateNote({
     required String ownerUid,
     required String recordKey,
@@ -169,6 +181,84 @@ class FirestoreAttendanceFollowUpRepository
   }
 
   @override
+  Stream<List<AttendanceFollowUpMessage>> watchMessages({
+    required NoticeAccessGrant grant,
+    required String recordKey,
+  }) {
+    return _recordsRef(grant.schoolKey)
+        .doc(recordKey)
+        .collection('messages')
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map((snap) {
+      final list = <AttendanceFollowUpMessage>[];
+      for (final doc in snap.docs) {
+        final parsed = AttendanceFollowUpMessage.tryFromData(
+          doc.id,
+          recordKey,
+          grant.schoolKey,
+          doc.data(),
+        );
+        if (parsed != null) list.add(parsed);
+      }
+      return list;
+    });
+  }
+
+  @override
+  Future<AttendanceFollowUpMessage> sendFollowUpMessage({
+    required NoticeAccessGrant senderGrant,
+    required String recordKey,
+    required String body,
+    required String clientMessageId,
+  }) async {
+    final trimmed = body.trim();
+    final safeClientId = clientMessageId.trim();
+    if (trimmed.isEmpty || safeClientId.isEmpty) {
+      throw ArgumentError('Body and clientMessageId are required.');
+    }
+    final now = DateTime.now();
+    final roleLabel = grantHasOfficeAccess(senderGrant)
+        ? 'Attendance Office'
+        : 'Class Teacher';
+    final msgRef = _recordsRef(senderGrant.schoolKey)
+        .doc(recordKey)
+        .collection('messages')
+        .doc(safeClientId);
+    final existing = await msgRef.get();
+    if (existing.exists) {
+      final parsed = AttendanceFollowUpMessage.tryFromData(
+        existing.id,
+        recordKey,
+        senderGrant.schoolKey,
+        existing.data(),
+      );
+      if (parsed != null) return parsed;
+    }
+
+    await msgRef.set({
+      'senderUid': senderGrant.uid,
+      'senderName': senderGrant.displayName,
+      'senderRoleLabel': roleLabel,
+      'body': trimmed,
+      'clientMessageId': safeClientId,
+      'createdAt': Timestamp.fromDate(now),
+    });
+
+    return AttendanceFollowUpMessage(
+      messageId: safeClientId,
+      recordKey: recordKey,
+      schoolKey: senderGrant.schoolKey,
+      senderUid: senderGrant.uid,
+      senderName: senderGrant.displayName,
+      senderRoleLabel: roleLabel,
+      body: trimmed,
+      clientMessageId: safeClientId,
+      createdAt: now,
+    );
+  }
+
+  @override
   Future<PrivateAttendanceNote?> loadPrivateNote({
     required String ownerUid,
     required String recordKey,
@@ -209,6 +299,8 @@ class InMemoryAttendanceFollowUpRepository
   final Map<String, NoticeAccessGrant> _grants;
   final Map<String, Map<String, AttendanceFollowUpRecord>> _recordsBySchool =
       {};
+  final Map<String, Map<String, Map<String, AttendanceFollowUpMessage>>>
+      _messagesBySchoolAndRecord = {};
   final Map<String, Map<String, PrivateAttendanceNote>> _privateNotesByOwner =
       {};
   final StreamController<void> _changes = StreamController<void>.broadcast();
@@ -303,6 +395,82 @@ class InMemoryAttendanceFollowUpRepository
       updatedAt: now,
     );
     _emit();
+  }
+
+  bool _canAccessRecord(NoticeAccessGrant grant, AttendanceFollowUpRecord rec) {
+    if (rec.schoolKey != grant.schoolKey) return false;
+    return grantHasOfficeAccess(grant) || rec.reportedByUid == grant.uid;
+  }
+
+  List<AttendanceFollowUpMessage> _currentMessages(
+    NoticeAccessGrant grant,
+    String recordKey,
+  ) {
+    final rec = _recordsBySchool[grant.schoolKey]?[recordKey];
+    if (rec == null || !_canAccessRecord(grant, rec)) {
+      return const <AttendanceFollowUpMessage>[];
+    }
+    final map = _messagesBySchoolAndRecord[grant.schoolKey]?[recordKey];
+    final list = List<AttendanceFollowUpMessage>.from(
+      map?.values ?? const <AttendanceFollowUpMessage>[],
+    );
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  @override
+  Stream<List<AttendanceFollowUpMessage>> watchMessages({
+    required NoticeAccessGrant grant,
+    required String recordKey,
+  }) async* {
+    yield _currentMessages(grant, recordKey);
+    await for (final _ in _changes.stream) {
+      yield _currentMessages(grant, recordKey);
+    }
+  }
+
+  @override
+  Future<AttendanceFollowUpMessage> sendFollowUpMessage({
+    required NoticeAccessGrant senderGrant,
+    required String recordKey,
+    required String body,
+    required String clientMessageId,
+  }) async {
+    final rec = _recordsBySchool[senderGrant.schoolKey]?[recordKey];
+    if (rec == null || !_canAccessRecord(senderGrant, rec)) {
+      throw StateError('PERMISSION_DENIED: Not authorized for this record.');
+    }
+    final trimmed = body.trim();
+    final safeClientId = clientMessageId.trim();
+    if (trimmed.isEmpty || safeClientId.isEmpty) {
+      throw ArgumentError('Body and clientMessageId are required.');
+    }
+    final schoolMsgs = _messagesBySchoolAndRecord.putIfAbsent(
+      senderGrant.schoolKey,
+      () => {},
+    );
+    final recMsgs = schoolMsgs.putIfAbsent(recordKey, () => {});
+    final existing = recMsgs[safeClientId];
+    if (existing != null) return existing;
+
+    final now = DateTime.now();
+    final roleLabel = grantHasOfficeAccess(senderGrant)
+        ? 'Attendance Office'
+        : 'Class Teacher';
+    final msg = AttendanceFollowUpMessage(
+      messageId: safeClientId,
+      recordKey: recordKey,
+      schoolKey: senderGrant.schoolKey,
+      senderUid: senderGrant.uid,
+      senderName: senderGrant.displayName,
+      senderRoleLabel: roleLabel,
+      body: trimmed,
+      clientMessageId: safeClientId,
+      createdAt: now,
+    );
+    recMsgs[safeClientId] = msg;
+    _emit();
+    return msg;
   }
 
   @override

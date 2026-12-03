@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:gradeflow/components/attendance_office_workspace.dart';
 import 'package:gradeflow/components/command_surface.dart';
-import 'package:gradeflow/components/direct_messages_workspace.dart';
-import 'package:gradeflow/components/school_notices_workspace.dart';
-import 'package:gradeflow/components/staff_spaces_documents_workspace.dart';
+import 'package:gradeflow/components/communication/communication_centre_view.dart';
 import 'package:gradeflow/components/tool_first_app_surface.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
+import 'package:gradeflow/config/instructos_design.dart';
 import 'package:gradeflow/models/communication_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
@@ -247,6 +245,41 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final noticeService = Provider.of<SchoolNoticeService?>(context);
+    final directMessageService = Provider.of<DirectMessageService?>(context);
+    final staffSpaceService = Provider.of<StaffSpaceService?>(context);
+    final attendanceService = Provider.of<AttendanceFollowUpService?>(context);
+    final hasProvisionedCommunication = noticeService != null ||
+        directMessageService != null ||
+        staffSpaceService != null ||
+        attendanceService != null;
+
+    if (hasProvisionedCommunication) {
+      final dark = InstructOSDesign.dark(context);
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: DecoratedBox(
+          decoration: BoxDecoration(gradient: InstructOSDesign.backdrop(dark)),
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1400),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: CommunicationCentreView(
+                    initialTab: _activeTab,
+                    initialNoticeId: widget.initialNoticeId,
+                    initialThreadId: widget.initialThreadId,
+                    initialClassId: widget.initialClassId,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final communicationService = context.watch<CommunicationService>();
 
     return ToolFirstAppSurface(
@@ -269,102 +302,7 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
         activityCount: communicationService.activityCount,
         onRefresh: _load,
       ),
-      workspace: _buildCommunicationBody(context, communicationService),
-    );
-  }
-
-  Widget _buildCommunicationBody(
-    BuildContext context,
-    CommunicationService communicationService,
-  ) {
-    final noticeService = Provider.of<SchoolNoticeService?>(context);
-    final directMessageService = Provider.of<DirectMessageService?>(context);
-    final staffSpaceService = Provider.of<StaffSpaceService?>(context);
-    final attendanceService = Provider.of<AttendanceFollowUpService?>(context);
-    if (noticeService == null &&
-        directMessageService == null &&
-        staffSpaceService == null &&
-        attendanceService == null) {
-      return _buildSplitViewWorkspace(context, communicationService);
-    }
-
-    final dmUnread = directMessageService?.totalUnreadCount ?? 0;
-    final showOfficeTab = attendanceService?.canAccessOfficeView == true;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<String>(
-              segments: [
-                ButtonSegment<String>(
-                  value: 'notices',
-                  icon: const Icon(Icons.campaign_outlined, size: 18),
-                  label: Text(
-                    (noticeService?.totalAttentionCount ?? 0) > 0
-                        ? 'Notices (${noticeService!.totalAttentionCount})'
-                        : 'Notices',
-                  ),
-                ),
-                ButtonSegment<String>(
-                  value: 'messages',
-                  icon: const Icon(Icons.forum_outlined, size: 18),
-                  label: Text(
-                    dmUnread > 0 ? 'Messages ($dmUnread)' : 'Messages',
-                  ),
-                ),
-                if (staffSpaceService != null) ...const [
-                  ButtonSegment<String>(
-                    value: 'spaces',
-                    icon: Icon(Icons.groups_outlined, size: 18),
-                    label: Text('Spaces'),
-                  ),
-                  ButtonSegment<String>(
-                    value: 'documents',
-                    icon: Icon(Icons.description_outlined, size: 18),
-                    label: Text('Documents'),
-                  ),
-                ],
-                if (showOfficeTab)
-                  ButtonSegment<String>(
-                    value: 'office',
-                    icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
-                    label: Text(
-                      attendanceService!.openFollowUpCount > 0
-                          ? 'Office (${attendanceService.openFollowUpCount})'
-                          : 'Office',
-                    ),
-                  ),
-              ],
-              selected: {_activeTab},
-              onSelectionChanged: (sel) {
-                if (sel.isNotEmpty) setState(() => _activeTab = sel.first);
-              },
-            ),
-          ),
-        ),
-        Expanded(
-          child: switch (_activeTab) {
-            'notices' when noticeService != null => SchoolNoticesWorkspace(
-                initialNoticeId: widget.initialNoticeId,
-              ),
-            'messages' when directMessageService != null =>
-              DirectMessagesWorkspace(
-                initialThreadId: widget.initialThreadId,
-              ),
-            'spaces' when staffSpaceService != null => StaffSpacesWorkspace(
-                initialClassId: widget.initialClassId,
-              ),
-            'documents' when staffSpaceService != null =>
-              const StaffDocumentsWorkspace(),
-            'office' when showOfficeTab => const AttendanceOfficeWorkspace(),
-            _ => _buildSplitViewWorkspace(context, communicationService),
-          },
-        ),
-      ],
+      workspace: _buildSplitViewWorkspace(context, communicationService),
     );
   }
 

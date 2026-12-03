@@ -170,6 +170,10 @@ class CanonicalStaffDocument {
     required this.updatedAt,
     required this.summaryText,
     this.previewPages = const [],
+    this.storagePath,
+    this.fileSizeBytes,
+    this.noticeIds = const [],
+    this.threadIds = const [],
   });
 
   final String docId;
@@ -185,6 +189,30 @@ class CanonicalStaffDocument {
   final DateTime updatedAt;
   final String summaryText;
   final List<String> previewPages;
+  final String? storagePath;
+  final int? fileSizeBytes;
+  final List<String> noticeIds;
+  final List<String> threadIds;
+
+  String get audienceDisplayLabel {
+    if (audienceIds.contains('all-staff')) return 'All school staff';
+    if (audienceIds.contains('science-dept') &&
+        audienceIds.contains('class-7b')) {
+      return 'Science Dept & 7B Staff';
+    }
+    if (audienceIds.contains('science-dept')) return 'Science Department';
+    if (audienceIds.contains('class-7b')) return '7B Science Staff';
+    return audienceIds.isEmpty ? 'Staff only' : audienceIds.join(' · ');
+  }
+
+  String get formattedFileSize {
+    final bytes = fileSizeBytes;
+    if (bytes == null || bytes <= 0) return 'PDF';
+    if (bytes < 1024) return '$bytes B';
+    final kb = (bytes / 1024).round();
+    if (kb < 1024) return '$kb KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
 
   static CanonicalStaffDocument? tryFromData(
     String docId,
@@ -216,6 +244,10 @@ class CanonicalStaffDocument {
       updatedAt: _parseSpaceTimestamp(data['updatedAt'], DateTime.now()),
       summaryText: (data['summaryText'] as String?)?.trim() ?? '',
       previewPages: _parseStringList(data['previewPages']),
+      storagePath: (data['storagePath'] as String?)?.trim(),
+      fileSizeBytes: (data['fileSizeBytes'] as num?)?.toInt(),
+      noticeIds: _parseStringList(data['noticeIds']),
+      threadIds: _parseStringList(data['threadIds']),
     );
   }
 }

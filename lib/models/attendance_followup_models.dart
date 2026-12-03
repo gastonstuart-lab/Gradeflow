@@ -169,6 +169,64 @@ class AttendanceFollowUpRecord {
   }
 }
 
+/// Immutable Teacher <-> Attendance Office follow-up message stored at
+/// `schools/{schoolKey}/attendanceRecords/{recordKey}/messages/{clientMessageId}`.
+///
+/// Readable and writable ONLY by the reporting teacher (`reportedByUid`) or
+/// authorized Attendance Office / Admin roles. Private teacher notes stay
+/// strictly isolated under `/users/{uid}/privateAttendanceNotes/{recordKey}`.
+class AttendanceFollowUpMessage {
+  const AttendanceFollowUpMessage({
+    required this.messageId,
+    required this.recordKey,
+    required this.schoolKey,
+    required this.senderUid,
+    required this.senderName,
+    required this.senderRoleLabel,
+    required this.body,
+    required this.clientMessageId,
+    required this.createdAt,
+  });
+
+  final String messageId;
+  final String recordKey;
+  final String schoolKey;
+  final String senderUid;
+  final String senderName;
+  final String senderRoleLabel;
+  final String body;
+  final String clientMessageId;
+  final DateTime createdAt;
+
+  static AttendanceFollowUpMessage? tryFromData(
+    String messageId,
+    String recordKey,
+    String schoolKey,
+    Map<String, dynamic>? data,
+  ) {
+    if (data == null) return null;
+    final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+    final senderName = (data['senderName'] as String?)?.trim() ?? 'Staff';
+    final senderRoleLabel =
+        (data['senderRoleLabel'] as String?)?.trim() ?? 'Staff';
+    final body = (data['body'] as String?)?.trim() ?? '';
+    final clientMessageId =
+        (data['clientMessageId'] as String?)?.trim() ?? messageId;
+    if (senderUid.isEmpty || body.isEmpty) return null;
+    return AttendanceFollowUpMessage(
+      messageId: messageId,
+      recordKey: recordKey,
+      schoolKey: schoolKey,
+      senderUid: senderUid,
+      senderName: senderName.isEmpty ? 'Staff' : senderName,
+      senderRoleLabel: senderRoleLabel.isEmpty ? 'Staff' : senderRoleLabel,
+      body: body,
+      clientMessageId: clientMessageId,
+      createdAt: _parseAttTimestamp(data['createdAt'], DateTime.now()),
+    );
+  }
+}
+
 /// Strictly private teacher note stored under
 /// `users/{uid}/privateAttendanceNotes/{recordKey}`.
 /// Never visible to Attendance Office, Admin, other teachers, or students.

@@ -1,7 +1,14 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
 import 'package:gradeflow/models/staff_space_models.dart';
+import 'package:gradeflow/services/staff_document_pdf_builder.dart';
+
+typedef StaffDocumentPdfBytesLoader = Future<Uint8List?> Function(
+  NoticeAccessGrant grant,
+  CanonicalStaffDocument document,
+);
 
 abstract class StaffSpaceRepository {
   Future<NoticeAccessGrant?> loadAccessGrant(String uid);
@@ -25,13 +32,25 @@ abstract class StaffSpaceRepository {
   Stream<List<CanonicalStaffDocument>> watchDocuments({
     required NoticeAccessGrant grant,
   });
+
+  /// Loads authorized `%PDF-1.4` bytes for [document] when available.
+  /// Returns `null` if the current backend does not yet have binary PDF
+  /// storage wired (e.g. pending `firebase_storage` dependency approval).
+  Future<Uint8List?> loadDocumentPdfBytes({
+    required NoticeAccessGrant grant,
+    required CanonicalStaffDocument document,
+  });
 }
 
 class FirestoreStaffSpaceRepository implements StaffSpaceRepository {
-  FirestoreStaffSpaceRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore;
+  FirestoreStaffSpaceRepository({
+    FirebaseFirestore? firestore,
+    StaffDocumentPdfBytesLoader? pdfBytesLoader,
+  })  : _firestore = firestore,
+        _pdfBytesLoader = pdfBytesLoader;
 
   final FirebaseFirestore? _firestore;
+  final StaffDocumentPdfBytesLoader? _pdfBytesLoader;
 
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
 
@@ -176,6 +195,20 @@ class FirestoreStaffSpaceRepository implements StaffSpaceRepository {
       return list;
     });
   }
+
+  @override
+  Future<Uint8List?> loadDocumentPdfBytes({
+    required NoticeAccessGrant grant,
+    required CanonicalStaffDocument document,
+  }) async {
+    if (document.schoolKey != grant.schoolKey ||
+        !document.audienceIds.any(grant.canReadAudience)) {
+      throw StateError('PERMISSION_DENIED: Not authorized for this document.');
+    }
+    final loader = _pdfBytesLoader;
+    if (loader == null) return null;
+    return loader(grant, document);
+  }
 }
 
 class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
@@ -183,6 +216,7 @@ class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
     Map<String, NoticeAccessGrant>? grants,
     List<StaffSpace>? spaces,
     List<CanonicalStaffDocument>? documents,
+    Map<String, Uint8List>? pdfBytesByDocId,
   })  : _grants = Map<String, NoticeAccessGrant>.from(grants ?? const {}),
         _spaces = {
           for (final s in spaces ?? const <StaffSpace>[]) s.spaceId: s,
@@ -190,11 +224,13 @@ class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
         _documents = {
           for (final d in documents ?? const <CanonicalStaffDocument>[])
             d.docId: d,
-        };
+        },
+        _pdfBytesCache = Map<String, Uint8List>.from(pdfBytesByDocId ?? const {});
 
   final Map<String, NoticeAccessGrant> _grants;
   final Map<String, StaffSpace> _spaces;
   final Map<String, CanonicalStaffDocument> _documents;
+  final Map<String, Uint8List> _pdfBytesCache;
   final Map<String, Map<String, StaffSpaceMessage>> _messagesBySpace = {};
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
@@ -302,6 +338,24 @@ class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
     await for (final _ in _changes.stream) {
       yield _visibleDocuments(grant);
     }
+  }
+
+  @override
+  Future<Uint8List?> loadDocumentPdfBytes({
+    required NoticeAccessGrant grant,
+    required CanonicalStaffDocument document,
+  }) async {
+    final stored = _documents[document.docId];
+    if (stored == null ||
+        stored.schoolKey != grant.schoolKey ||
+        !stored.audienceIds.any(grant.canReadAudience)) {
+      throw StateError('PERMISSION_DENIED: Not authorized for this document.');
+    }
+    final cached = _pdfBytesCache[document.docId];
+    if (cached != null) return cached;
+    final generated = await buildCanonicalStaffPdfBytes(stored);
+    _pdfBytesCache[document.docId] = generated;
+    return generated;
   }
 
   void dispose() {
