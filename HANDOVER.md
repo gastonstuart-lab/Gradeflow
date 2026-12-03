@@ -1,5 +1,20 @@
 # GradeFlow / InstructOS handover
 
+## Checkpoint — 3 December 2026 (Afternoon) · Extended browser acceptance complete on `review/comm-rc-7bba624`
+
+- **Updated review branch:** `review/comm-rc-7bba624` @ `391622bf48f0562c4dc710169cfd4a38ce1d0a9c` (advances Work checkpoint `890d2c7efda55c23c0a3d79550d61ef5c124a52a`; zero app, rules, or Functions source changes; zero merges, deployments, or lockfile edits).
+- **Assignment completed:** [issue #198 comment](https://github.com/gastonstuart-lab/Gradeflow/issues/198#issuecomment-7371050460).
+- **Draft-retention investigation & browser test fixes (`staging-tests/communication-browser-review.mjs`):**
+  - Inspected the failing draft-retention assertion at runtime on `890d2c7` (`build/web-comm-emulator`): the app retains `"Private draft retained across tabs"` visually and in `TextEditingController` via `IndexedStack`; Flutter Web clears the unfocused offstage `<textarea>` DOM `.value` until the composer is clicked/focused. Updated `communication-browser-review.mjs` to click the composer before asserting `toHaveValue`.
+  - Updated the account-switch trigger locator from `getByLabel('Account and settings')` to `text(t, /Account and settings/)` because `Tooltip` merges into the button text.
+- **Full extended browser suite (`COMM_REVIEW_EXTENDED=true`) — 15/15 PASS** against loopback emulators (`demo-gradeflow-v2-staging`) and `build/web-comm-emulator`:
+  - Office deep link; teacher attendance + private sentinel + Office live update/reply/handling; handled absence corrected to present; simultaneous first creation; cross-context delivery; direct replies & unread/read clearing; draft retention across Centre tabs; offline failure & explicit retry with 1 durable message; lost commit ack retry with 1 body & consistent preview; rapid thread switching; department (`science`) & class (`class-7b`) live conversations; callable PDF iframe & byte-identical download; real sign-out/account switching (`Mei Synthetic`) & scoped 403 server denials; reopened PDF denied after revocation; revoked saved conversation link exposes no private pane or thread.
+  - `INDEPENDENT_CONTEXTS 2`, `CLOUD_REQUESTS 0`, `PAGE_ERRORS []`.
+- **Evidence recorded on `review/comm-rc-7bba624` (`391622b`):** [independent review addendum](https://github.com/gastonstuart-lab/Gradeflow/blob/391622bf48f0562c4dc710169cfd4a38ce1d0a9c/docs/releases/communication-rc-independent-review-20261203.md), [extended-browser-pass.txt](https://github.com/gastonstuart-lab/Gradeflow/blob/391622bf48f0562c4dc710169cfd4a38ce1d0a9c/docs/releases/evidence/comm-rc-20261203/extended-browser-pass.txt), and missing actual main-app screenshots `integrated-class-staff-conversation.png` + `account-switch-isolation.png`. Prior `890d2c7` checks (77 focused Flutter tests, clean analysis, B2/C/D 9+6+6, unified 13, Functions 10) remain unchanged and valid.
+- **Remaining gates:** owner review of `review/comm-rc-7bba624`, physical two-computer acceptance, Node 20 deployed-runtime parity, and explicit owner approval for a named isolated staging project.
+
+---
+
 ## Checkpoint — 3 December 2026 · Independent Work review preserved
 
 - Verified remote security/integration checkpoint: `review/comm-rc-7bba624` @ `728d6c352c070571fbbf0d56eb09cc26e81bda77`, based on candidate `7bba624e3947f8a38b1f8c8ae1f52ffedd99feeb`. Original candidate branch remains unchanged; no merge/deployment/cloud provisioning occurred.
