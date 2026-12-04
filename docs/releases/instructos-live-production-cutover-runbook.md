@@ -345,3 +345,10 @@ This section supersedes the preparation-only status in sections 12-13. Deploymen
 - **Remaining acceptance:** owner chooses a class and checks adoption, rollover/previous-score vault, historical Excel export and existing grades. No autonomous authenticated production-data probe, migration, adoption, rollover, grade change or deletion performed. Stage 2B participation flag and Stage 3 remain OFF pending separate acceptance/approval. No Antigravity execution used.
 
 [Raw metadata, release receipt, rollback receipt and independent checks](evidence/stage2a-production-20261204/).
+
+
+## 15. Planner incident: Hosting rollback
+
+Recorded 2026-12-04T03:35:34.032040+00:00. Owner reported classroom planner no longer works as before. Immediately cloned `before-stage2a-47257237174` back to live using the recorded rollback procedure. CLI succeeded; independent public manifest verified restored Stage 1 SHA `acadaa7ec93166c9be16d9173b4dbcfb64801f57`, run `47247201883`, 822 files. Narrow rules and backend functions are retained; grading vault and real data untouched. Further activation paused.
+
+Stage 2A did not change planner source; this does not rule out a regression from runtime behavior or the earlier combined Stage 1 release. Asked owner for exact symptoms/page. Root cause and signed-in planner recovery remain unconfirmed. The successful deployment/HTTP checks did not prove signed-in planner acceptance. Investigate the reported behavior before any reactivation; do not replay real-data grading operations.
