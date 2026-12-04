@@ -246,4 +246,35 @@ Executed under owner-approved budget (`NT$100` setup / `NT$50/mo` recurring). Ze
   - Version: `projects/gradeflow-20260113/sites/gradeflow-20260113/versions/e09a4b22f2dd7094` (`825` files, `35,711,460` bytes, `2026-12-04T01:59:04Z`)
   - `review-manifest.json`: `commit = acadaa7ec93166c9be16d9173b4dbcfb64801f57`, `tree = 9b644e36d06ed677bbc792834c750cd3b6e1b783`, `flutter = 3.38.9`, `run = 47247201883`, `822` tracked files
   - Routes byte-verified (`200 OK` + SHA-256 match): `/`, `/os/home`, `/main.dart.js`, `/flutter_bootstrap.js`, `/teaching-studio/`, `/teaching-studio/index.html`, `/teaching-studio/pdfjs/web/viewer.html`, `/teaching-studio/pdfjs/web/gradeflow-pen.mjs`, `/teaching-studio/pdfjs/web/gradeflow-pen.css`, `/teaching-studio/pdfjs/build/pdf.worker.mjs`
+  - **Targeted Stage 1 Browser Acceptance (unauthenticated, zero real grades touched):** `/` sign-in view, `/os/home` SPA rewrite, `/teaching-studio/` whiteboard/toolbars, `/teaching-studio/pdfjs/web/viewer.html` + `gradeflow-pen.mjs` (`23/23` HTTP 200), and `/review-manifest.json` all rendered cleanly with `0` console errors and `0` failed requests.
 - **Stage 2 & Stage 3 Isolation Confirmed:** Active Firestore ruleset remains `bd02ad94-41f9-4b5d-a5d5-178a41cbeea3` (`2026-11-16T15:54:42Z`), deployed Cloud Functions remain `askInstructOS` only, and cloud grading-period/participation flags remain `false`.
+
+---
+
+## 12. Stage 2A Staging Verification & Exact Stage 2A / 2B Production Activation Approvals
+
+### A. Stage 2A Verification on `gradeflow-staging-20261204` (`2026-12-04`)
+
+- **Blocker Found & Fixed (PR [#202](https://github.com/gastonstuart-lab/Gradeflow/pull/202)):** Deploying Functions failed on `"node": "20"` (`Error: Runtime Node.js 20 was decommissioned on 2026-10-30`). Upgrading `functions/package.json` `engines.node` to `"22"` passed `tsc --noEmit` + `13/13` unit tests and deployed all 4 Stage 2 Cloud Functions (`us-central1`, `nodejs22`, `ACTIVE`) to `gradeflow-staging-20261204` with a 1-day Artifact Registry cleanup policy.
+- **Scoped Stage 2A Staging Rules:** Deployed owner-only `/users/{userId}/{document=**}`, `gradingPeriodBooks/{uid}/classes/{classId}` + `/periods/{periodId}` (`allow get` owner-only; `allow list, write: if false`), and kept Communication Centre closed.
+- **Live Staging Verification (`PASS 1`–`PASS 6`, synthetic records purged afterward):**
+  1. Unauthenticated (`401`) and cross-teacher (`403`) `ensureClassroomParticipationPeriod` denied.
+  2. Legacy class adoption read-only, idempotent (`created: true` → `false`), preserving existing `/users/{uid}/classes/{classId}` scores (`80`) and exams (`90`) verbatim.
+  3. Scoped rules verified: owner `get` (`200`), owner `list` (`403`), direct `PATCH`/`DELETE` (`403`), cross-teacher/unauth `get` (`403`), Communication paths (`403`).
+  4. Server rollover sealed `period-initial` (`results.s1.finalGrade = 85`, `s2 = null`), seeded 20-item `term-2` (`2/6/6/6`) preserving custom weights (`35/25/20/20`, `50/50` split), handled replay (`replayed: true`) and stale/mismatched CAS (`409`).
+  5. Active edits (`revision: 2`), sealed immutability (`409`), `schemaVersion: 2` old-client fence, and `recordClassroomParticipation` (`start`/`deduct`/`undo` + server ledger preservation) passed.
+  6. Sealed archive survived deletion of `/users/{uid}/classes/{classId}`.
+- **Historical Excel Parity & Old-Client Compatibility:** Reused verified Dart suites `test/grading_period_test.dart` & `test/period_gradebook_workspace_test.dart` (exact `ExportService` cell-for-cell XLSX parity for legacy/native periods and rejection of unsupported `schemaVersion`).
+
+### B. Exact Production Activation Approval Needed (Stage 2A, Then Stage 2B)
+
+> **Hold Boundary:** Keep Communication Centre (`Stage 3`: `communicationAccess`, `schools/**`, `storage.rules`, `getAuthorizedStaffDocumentPdf`) **completely un-deployed and separate**.
+
+1. **Stage 2A Approval (Grading Periods, Previous-Score Vault & Historical Excel — `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION` stays `false`):**
+   - Approve merging PR [#202](https://github.com/gastonstuart-lab/Gradeflow/pull/202) (`functions/package.json` `engines.node: "22"`).
+   - Approve adding **only** the 8-line `gradingPeriodBooks` read-only (`allow get`, `allow list, write: if false`) rule to `firestore.rules` and deploying `firestore:rules` to `gradeflow-20260113`.
+   - Approve deploying `ensureClassroomParticipationPeriod`, `rolloverGradingPeriod`, `updateActiveGradingPeriod`, and `recordClassroomParticipation` (`nodejs22`) to `gradeflow-20260113` (retaining `askInstructOS` with `OPENAI_API_KEY`).
+   - Approve rebuilding & deploying Stage 2A Hosting (`--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true`, leaving `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=false`) via a reviewed release workflow, followed by owner smoke-test of adoption, rollover, and historical Excel export.
+2. **Stage 2B Approval (Persistent Classroom Participation — Separate Sign-Off After Stage 2A Smoke Pass):**
+   - After owner confirms Stage 2A smoke test passes in live GradeFlow, separately approve rebuilding & deploying Hosting with both `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true` and `--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true`.
+   - Rollback trigger restores the prior Hosting version (`firebase hosting:clone`) while leaving `gradingPeriodBooks/**` archives and receipts intact.
