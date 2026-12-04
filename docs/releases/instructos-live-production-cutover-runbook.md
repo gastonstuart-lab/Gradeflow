@@ -227,4 +227,23 @@ Executed under owner-approved budget (`NT$100` setup / `NT$50/mo` recurring). Ze
 | **5. Pre-Cutover Firestore Export** | `gs://gradeflow-20260113-backups-ae1/pre-cutover-20261204`, op `ASAwNTJkZjE0NThlYTUtMzJiOC0yZWM0LWNiNDUtZTk3OTE4ZjIkGnNlbmlsZXBpcAkKMxI`, **`SUCCESSFUL`** (`2026-12-04T01:33:03Z`–`01:34:02Z`), **`8,307` documents** (`3,959,465` bytes). |
 | **6. Encrypted Off-Repo Auth Recovery** | Stored locally off-repo under `%USERPROFILE%\GradeFlow-Recovery\20261204\` via Windows DPAPI (`CurrentUser`), plaintext temp files deleted:<br>- `auth-users-20261204.json.dpapi` (`3` accounts, SHA-256: `D6915F769B52E96BAFAA27D9A392318B92FCD624D97EFF9BF02E43340525DE0F`)<br>- `auth-hash-config-20261204.json.dpapi` (`SCRYPT`, `rounds=8`, `memoryCost=14`, SHA-256: `A9AD89F4E8F820E1933D4D7D0B9F4E38B3DB4475759F5D374118462547DB86D9`) |
 | **7. Isolated Staging Environment** | `gradeflow-staging-20261204` (`77921732172`), linked to `billingAccounts/01346F-EE182F-1C5E5B`, `(default)` Firestore in `asia-east1` (`PITR` disabled), locked closed `firestore.rules` (`allow read, write: if false;`), Auth Email/Password initialized. |
-| **8. Staging Restore Verification & Purge** | - Firestore import op `AiA0MTE1YTBmYzAyMjYtNTgzYi1kZjY0LWI5ZjUtNTc4YWRhNTEkGnNlbmlsZXBpcAkKMxI` (**`SUCCESSFUL`**, `01:39:09Z`–`01:40:26Z`): **`8,307` / `8,307` documents** (`4,025,941` bytes).<br>- Auth `SCRYPT` import into staging: **`3` / `3` accounts** imported cleanly.<br>- Post-rehearsal cleanup: restored `schools`/`users` collections and all `3` staging Auth accounts purged (`0` Auth users and `0` restored Firestore docs remaining in staging). |
+| **8. Staging Restore Verification & Purge** | - Firestore import op `AiA0MTE1YTBmYzAyMjYtNTgzYi1kZjY0LWI5ZjUtNTc4YWRhNTEkGnNlbmlsZXBpcAkKMxI` (**`SUCCESSFUL`**, `01:39:09Z`–`01:40:26Z`): **`8,307` / `8,307` documents** (`4,025,941` bytes).<br>- Auth `SCRYPT` import into staging: **`3` / `3` accounts** imported cleanly; synthetic `SCRYPT` probe verified real `accounts:signInWithPassword` (`scryptSignInVerified: true`) and was purged.<br>- Post-rehearsal cleanup: restored `schools`/`users` collections and all staging Auth accounts purged (`0` Auth users and `0` restored Firestore docs remaining in staging). |
+
+---
+
+## 11. Stage 1 Production Publication Receipt (`2026-12-04` — Published)
+
+- **Existing Live Application URL:** `https://gradeflow-20260113.web.app`
+- **PR #200 Merged to `main`:** `acadaa7ec93166c9be16d9173b4dbcfb64801f57`
+- **Protected Workflow Run:** [`47247201883`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47247201883) (**`success`** — Job 1 `144753391151` + Job 2 `144755432937` approved via `production` environment)
+  - Candidate artifact: `instructos-hosting-candidate-47247201883` (`15794258381`, `35,984,960` bytes, `sha256:e1117e393bf3444586db037f752b55cdcfe9e11b36ce5690043f4de8147262d1`)
+  - Receipt artifact: `instructos-production-release-receipt` (`15794851718`, `859` bytes, `sha256:db5458c14f8aa3358d8f223a8725e82fcd1101ab9afeb0b0e7081756d9ef2bc4`)
+- **Pre-Publish Rollback Release:**
+  - Channel: `before-instructos-47247201883` (`https://gradeflow-20260113--before-instructos-47247201883-jfasbb6m.web.app`)
+  - Cloned Version: `projects/gradeflow-20260113/sites/gradeflow-20260113/versions/4f40a8ddcfe87768` (`2026-12-04T01:58:54Z`, expires `2026-12-11T01:58:54Z`)
+  - Rollback Command: `firebase hosting:clone gradeflow-20260113:before-instructos-47247201883 gradeflow-20260113:live --project gradeflow-20260113`
+- **Live Hosting Release & Verification:**
+  - Version: `projects/gradeflow-20260113/sites/gradeflow-20260113/versions/e09a4b22f2dd7094` (`825` files, `35,711,460` bytes, `2026-12-04T01:59:04Z`)
+  - `review-manifest.json`: `commit = acadaa7ec93166c9be16d9173b4dbcfb64801f57`, `tree = 9b644e36d06ed677bbc792834c750cd3b6e1b783`, `flutter = 3.38.9`, `run = 47247201883`, `822` tracked files
+  - Routes byte-verified (`200 OK` + SHA-256 match): `/`, `/os/home`, `/main.dart.js`, `/flutter_bootstrap.js`, `/teaching-studio/`, `/teaching-studio/index.html`, `/teaching-studio/pdfjs/web/viewer.html`, `/teaching-studio/pdfjs/web/gradeflow-pen.mjs`, `/teaching-studio/pdfjs/web/gradeflow-pen.css`, `/teaching-studio/pdfjs/build/pdf.worker.mjs`
+- **Stage 2 & Stage 3 Isolation Confirmed:** Active Firestore ruleset remains `bd02ad94-41f9-4b5d-a5d5-178a41cbeea3` (`2026-11-16T15:54:42Z`), deployed Cloud Functions remain `askInstructOS` only, and cloud grading-period/participation flags remain `false`.
