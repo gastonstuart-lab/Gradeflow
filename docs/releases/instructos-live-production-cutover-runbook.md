@@ -25,23 +25,42 @@ Workflow: `.github/workflows/publish-instructos-live-candidate-20261203.yml`
 
 Before approving ANY production deployment (`database_backup_verified=true`), the owner/operator must complete and record receipts for:
 
+### A. Observed Environment & Access Readiness (2026-12-03)
+
+- **Workstation CLIs:** `firebase` (`15.5.1`) is logged in (`gastonstuart@googlemail.com`); **`gcloud` CLI is not installed locally**, and Firestore/Hosting Admin API REST calls failed from the restricted shell (`Failed to make request`), so live PITR/schedule/channel state could **not** be queried locally without owner Console / Cloud Shell verification.
+- **Staging project inventory:** `firebase projects:list` confirmed `gradeflow-20260113` exists and **zero dedicated GradeFlow staging Firebase projects exist yet** under `gastonstuart@googlemail.com`.
+- **GitHub protections:** `production` GitHub environment is active with `branch_policy` + required reviewer (`gastonstuart-lab`) and WIF variables `GRADEFLOW_WIF_PROVIDER` / `GRADEFLOW_WIF_SERVICE_ACCOUNT`. Note `main` branch protection rules return 404 (unprotected at branch level), so merge discipline relies on PR review + `production` environment approval.
+
+### B. Required IAM Permissions, Resources & Chargeable Operations (Approval Needed First)
+
+> **Chargeable / Real-Data Gate:** Enabling Firestore PITR, creating scheduled/on-demand backups, storing GCS exports, and creating/restoring to a Blaze staging project all require the **Blaze (Pay-as-you-go) Plan** with **no free backup/PITR/restore quota** and handle real teacher/student/credential records. **Obtain explicit owner approval before executing any command below.**
+
+| Operation | Required Permissions / Roles | Required Resources | Cost / Billing Impact |
+| --- | --- | --- | --- |
+| **1. Firestore PITR & Scheduled Backups** | `roles/datastore.owner` (or `roles/datastore.backupsAdmin` + `roles/datastore.backupSchedulesAdmin`) | Blaze billing on `gradeflow-20260113` | Billed per GiB/month for retained PITR window & backup snapshots + per GiB restored |
+| **2. Manual Managed Firestore Export** | `datastore.databases.export` + `roles/storage.objectAdmin` on target bucket | Private, non-Requester-Pays GCS bucket (`gs://<private-backup-bucket>`) + `gcloud` / Cloud Shell | Standard GCS storage & operation charges (not covered by free Spark tier) |
+| **3. Firebase Auth Account Export & Hash Params** | **Firebase Project Owner or Editor** (required to read password hashes) | Firebase CLI + Firebase Console (`Authentication → Users → Password hash parameters`) | No direct export fee; produces sensitive PII & `SCRYPT` key material (store encrypted off-repo!) |
+| **4. Staging Restore Rehearsal** | `roles/datastore.importExportAdmin` / Owner on separate staging project | **Dedicated staging Firebase project** (not yet provisioned; Blaze plan if testing Functions/backups) | Firestore import/write operations + Function invocations in staging |
+
+### C. Execution Checklist (Run Only After Owner Approval of Billing & Data Access)
+
 1. **Managed Firestore Backup / PITR Check (`gradeflow-20260113`):**
-   - Confirm Firestore Point-in-Time Recovery (PITR) or daily scheduled backup is enabled on `gradeflow-20260113`, AND trigger an on-demand managed export into a private GCS backup bucket prior to cutover:
+   - Enable PITR and/or daily scheduled backups in Firebase Console / `gcloud firestore backups schedules create`, AND run an on-demand managed export into a private GCS bucket:
      ```bash
      gcloud firestore export gs://<private-backup-bucket>/gradeflow-pre-cutover-YYYYMMDD \
        --project=gradeflow-20260113
      ```
    - Record the GCS operation ID & output URI (`operationId` / timestamp).
-2. **Firebase Auth Account Inventory Export:**
-   - Export existing Auth user metadata so UID mappings are recoverable:
+2. **Firebase Auth Export + Password Hash Parameters (`gradeflow-20260113`):**
+   - Export existing Auth user accounts:
      ```bash
      firebase auth:export auth-backup-YYYYMMDD.json --format=JSON --project=gradeflow-20260113
      ```
-   - Store encrypted off-repo (never commit real user data to GitHub).
-3. **Staging Recovery Rehearsal:**
-   - Import the exported backup (or an isolated anonymized snapshot) into a **non-production staging/scratch project** and confirm existing teacher `/users/{uid}/classes/*`, `students/*`, `categories/*`, `gradeItems/*`, `scores/*`, and `exams/*` read back accurately.
+   - Record `base64_signer_key`, `base64_salt_separator`, `rounds`, and `mem_cost` from Firebase Console → **Authentication → Users → ⋮ → Password hash parameters** (required for `firebase auth:import ... --hash-algo=SCRYPT` recovery), and encrypt both files off-repo.
+3. **Staging Recovery Rehearsal (On Dedicated Staging Project):**
+   - Import the exported Firestore/Auth backup into the dedicated staging project (isolated from live traffic; clean synthetic/restricted access only) and verify existing `/users/{uid}/classes/*`, `students/*`, `categories/*`, `gradeItems/*`, `scores/*`, and `exams/*` plus password sign-in restore cleanly.
 4. **Live Hosting Rollback Clone (Automated inside workflow):**
-   - `publish-instructos-live-candidate-20261203.yml` clones `gradeflow-20260113:live` to `gradeflow-20260113:before-instructos-$GITHUB_RUN_ID` and verifies the backup channel response before deploying Hosting.
+   - `publish-instructos-live-candidate-20261203.yml` verifies baseline Hosting, clones `gradeflow-20260113:live` to `gradeflow-20260113:before-instructos-$GITHUB_RUN_ID`, and verifies the backup channel URL & metadata before deploying Hosting.
 
 ---
 
