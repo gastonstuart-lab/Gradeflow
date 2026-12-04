@@ -1,5 +1,18 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — 4 December 2026 (Afternoon) · Classroom V2 Production Recovery Deployed to Live Hosting (`172bf1d` / Run `47278479114`)
+
+- **Live Hosting recovery completed:** Owner approved and merged [PR #205](https://github.com/gastonstuart-lab/Gradeflow/pull/205) (`993459188ca9c5a02d43c8e7014deaebdd08739a`) into `main` at `172bf1d08ef835f2f7fd569b6910df37c04ae841` (identical tree `2d047d2dcf4bc47a24519f22dbe237a8e7e80fe9`). Executed `publish-instructos-live-candidate-20261203.yml` ([run `47278479114`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47278479114), `action=deploy`, `confirmation=REPLACE`, `database_backup_verified=true`, `expected_commit=172bf1d08ef835f2f7fd569b6910df37c04ae841`) with `production` deployment (`8278270324`) approved — Hosting-only (`--only hosting`).
+- **Live verification (`https://gradeflow-20260113.web.app`):**
+  - `review-manifest.json`: `commit=172bf1d08ef835f2f7fd569b6910df37c04ae841`, `tree=2d047d2dcf4bc47a24519f22dbe237a8e7e80fe9`, `flutter=3.38.9`, `liveClassroomV2=True`, `run=47278479114`, `822` files; artifact `instructos-hosting-candidate-47278479114` (ID `15814651931`, `35,989,189` bytes, `sha256:b0a884f564a39fb18045933c187fb8b8b37d6d03529878b1674ccf9c695d1ada`).
+  - Public routes verified `200 OK`: `/` (`6,825` bytes), `/os/home` (`6,825` bytes), `/teaching-studio/` (`604` bytes), `/teaching-studio/pdfjs/web/viewer.html` (`67,963` bytes).
+  - Grading periods (`GRADEFLOW_CLOUD_GRADING_PERIODS`), persistent participation (`GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION`), and Communication Centre remain **disabled**; zero changes to Firestore records, Cloud Functions, or security rules.
+- **Verified rollback channel (`before-instructos-47278479114`):**
+  - Artifact `instructos-production-release-receipt` (ID `15814502916`) confirms baseline `e09a4b22f2dd7094` cloned to `https://gradeflow-20260113--before-instructos-47278479114-l5q2ra15.web.app` (`expires: 2026-12-11T06:09:55.549190417Z`).
+  - Independent probe confirmed rollback channel serves prior Stage 1 `review-manifest.json` (`commit=acadaa7ec93166c9be16d9173b4dbcfb64801f57`, `run=47247201883`, `822` files).
+- **Next owner step:** Signed-in smoke check on `https://gradeflow-20260113.web.app` (clean classroom canvas without borders/windows/doors, zoom controls, fullscreen student selection, seating layout, and dragging).
+
+---
 ## Checkpoint — 4 December 2026 (Afternoon) · Classroom V2 Production Regression Recovery Ready for Owner Hosting Approval (`9934591`)
 
 - **Incident & rollback baseline:** Both Stage 1 (`acadaa7`, PR #200, Hosting run `47247201883`) and Stage 2A (`0b1ec9e`, PR #203, Hosting run `47257237174`) omitted `--dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true` (unlike approved Nov 30 `9cf9151`), leaving `PlannerV2StagingSafety.authenticatedV2Mode == false` (`cleanCanvas` and `plannerV2` in `lib/nav.dart:248-249` disabled, causing unwanted borders/windows/doors, missing zoom controls, and disabled V2 presentation/fullscreen behavior). Hosting was rolled back to `before-stage2a-47257237174` (Stage 1 `acadaa7`, recorded on `docs/stage2a-production-receipt-20261204` at `e848383`), while Stage 2A narrow rules (`8bccbd7c-3e80-465d-9562-d7c6706e846f`) and the 4 `nodejs22` grading/participation Cloud Functions remain deployed without Hosting activation.
