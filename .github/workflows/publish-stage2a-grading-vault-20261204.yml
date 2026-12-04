@@ -1,0 +1,332 @@
+name: Publish Stage 2A grading vault candidate
+# Pull requests on main and dispatch action=check run read-only verification and build the immutable candidate package.
+# Production Hosting writes require manual workflow_dispatch on main, production environment approval,
+# database backup verification, exact confirmation, required expected_commit SHA pinning, and WIF identity for gradeflow-20260113.
+# Firestore rules, Storage rules, and Cloud Functions remain Red-gated and are NEVER deployed by this workflow.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      database_backup_verified:
+        description: Confirm REAL production Firestore + Auth backup/PITR and restore verification (emulator tests do NOT count)
+        type: boolean
+        default: false
+      backend_ready_verified:
+        description: Confirm owner-approved Stage 2A rules and four functions are deployed and verified; askInstructOS unchanged
+        type: boolean
+        default: false
+      action:
+        description: 'check = read-only; deploy = protected Hosting-only production publication'
+        type: choice
+        required: true
+        default: check
+        options: [check, deploy]
+      confirmation:
+        description: 'For deploy, type ACTIVATE_STAGE_2A exactly'
+        type: string
+        required: false
+      expected_commit:
+        description: 'For deploy, exact 40-char commit SHA reviewed for release (must match HEAD)'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+concurrency:
+  group: gradeflow-existing-firebase-hosting-live
+  cancel-in-progress: false
+
+jobs:
+  verify-candidate-package:
+    name: Read-only Flutter + Studio + Functions CI, SHA manifest and Hosting-only check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Reject automatic or wrong-branch publication
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ inputs.action }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          DATABASE_BACKUP_VERIFIED: ${{ inputs.database_backup_verified }}
+          BACKEND_READY_VERIFIED: ${{ inputs.backend_ready_verified }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+            [[ "$ACTION" == check || "$ACTION" == deploy ]]
+            if [[ "$ACTION" == deploy ]]; then
+              [[ "$CONFIRMATION" == ACTIVATE_STAGE_2A && "$DATABASE_BACKUP_VERIFIED" == true && "$BACKEND_READY_VERIFIED" == true ]]
+              [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            fi
+          else
+            [[ "$EVENT" == pull_request ]]
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify exact pinned source commit when supplied
+        if: inputs.expected_commit != ''
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_COMMIT" ]]
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify Node 22 Cloud Functions build and unit suite
+        run: |
+          set -euo pipefail
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions run lint
+          npm --prefix functions test
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.9'
+          channel: 'stable'
+          cache: true
+
+      - name: Verify Hosting release scripts, dry-run provisioning CLI, and Hosting-only config
+        run: |
+          set -euo pipefail
+          bash -n scripts/verify-hosting-release.sh
+          node --test scripts/verify-hosting-release.test.mjs scripts/stage2a-release-guards.test.mjs
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          c = json.loads(Path('firebase.live.json').read_text())
+          assert list(c) == ['hosting'] and c['hosting']['public'] == 'build/web'
+          assert any(r.get('source') == '**' and r.get('destination') == '/index.html'
+                     for r in c['hosting']['rewrites'])
+          PY
+
+      - name: Enforce Flutter lockfile, run static checks, tests, and build release bundle
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub --no-fatal-infos
+          flutter test --no-pub \
+            test/grading_period_test.dart \
+            test/period_gradebook_workspace_test.dart \
+            test/step4_improvements_test.dart \
+            test/production_backend_compat_test.dart \
+            test/os_dock_activation_test.dart \
+            test/os_shell_surfaces_test.dart \
+            test/communication_rc_integration_test.dart \
+            test/school_notices_slice_b1_test.dart \
+            test/staff_spaces_docs_slice_c_test.dart \
+            test/user_timetable_cloud_store_test.dart
+          flutter build web --release --no-wasm-dry-run --no-pub \
+            --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true \
+            --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=false
+          npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
+          npm --prefix teacher-tools-preview run build
+          rm -rf build/web/teaching-studio
+          cp -r teacher-tools-preview/dist build/web/teaching-studio
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          root = Path('build/web')
+          git = lambda *a: subprocess.check_output(['git', *a], text=True).strip()
+          files = {}
+          for p in sorted(root.rglob('*')):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(root).as_posix()
+              if rel == 'review-manifest.json' or any(part.startswith('.') for part in p.relative_to(root).parts):
+                  continue
+              files[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+          for req in ('index.html', 'main.dart.js', 'flutter_bootstrap.js',
+                      'teaching-studio/index.html',
+                      'teaching-studio/pdfjs/web/viewer.html',
+                      'teaching-studio/pdfjs/web/gradeflow-pen.mjs',
+                      'teaching-studio/pdfjs/web/gradeflow-pen.css',
+                      'teaching-studio/pdfjs/build/pdf.worker.mjs'):
+              assert req in files, f'Missing required bundle asset: {req}'
+          manifest = {
+              'commit': git('rev-parse', 'HEAD'),
+              'tree': git('rev-parse', 'HEAD^{tree}'),
+              'flutter': '3.38.9',
+              'features': {'cloudGradingPeriods': True, 'cloudClassroomParticipation': False},
+              'run': os.environ['GITHUB_RUN_ID'],
+              'files': files,
+          }
+          (root / 'review-manifest.json').write_text(json.dumps(manifest, sort_keys=True))
+          print('Verified candidate manifest files:', len(files), 'commit:', manifest['commit'])
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage2a-hosting-candidate-${{ github.run_id }}
+          path: |
+            build/web/
+            firebase.live.json
+          retention-days: 14
+
+  verify-stage2a-rules:
+    name: Isolated candidate Firestore authorization checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npx --yes firebase-tools@14.27.0 emulators:exec --project demo-gradeflow-stage2a --config firebase.stage2a-test.json --only firestore,auth "node scripts/stage2a-rules-emulator.mjs"
+
+  deploy-with-human-approval:
+    name: Manual protected Hosting-only cutover, rollback backup and receipt
+    needs: [verify-candidate-package, verify-stage2a-rules]
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'deploy'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Enforce manual main dispatch confirmation and pinned commit
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          DATABASE_BACKUP_VERIFIED: ${{ inputs.database_backup_verified }}
+          BACKEND_READY_VERIFIED: ${{ inputs.backend_ready_verified }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$CONFIRMATION" == ACTIVATE_STAGE_2A && "$DATABASE_BACKUP_VERIFIED" == true && "$BACKEND_READY_VERIFIED" == true ]]
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_SHA" == "$EXPECTED_COMMIT" ]]
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage2a-hosting-candidate-${{ github.run_id }}
+          path: candidate
+
+      - name: Verify downloaded candidate SHA manifest, commit identity, and Hosting-only config
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          root = Path('candidate/build/web')
+          m = json.loads((root / 'review-manifest.json').read_text())
+          git = lambda *a: subprocess.check_output(['git', *a], text=True).strip()
+          assert m['commit'] == os.environ['EXPECTED_COMMIT'] == git('rev-parse', 'HEAD')
+          assert m['tree'] == git('rev-parse', 'HEAD^{tree}')
+          assert m['flutter'] == '3.38.9'
+          assert m['features'] == {'cloudGradingPeriods': True, 'cloudClassroomParticipation': False}
+          actual = {
+              p.relative_to(root).as_posix()
+              for p in root.rglob('*')
+              if p.is_file() and p.name != 'review-manifest.json'
+              and not any(part.startswith('.') for part in p.relative_to(root).parts)
+          }
+          assert len(actual) >= 800 and actual == set(m['files'])
+          for rel, h in m['files'].items():
+              assert hashlib.sha256((root / rel).read_bytes()).hexdigest() == h, rel
+          conf = json.loads(Path('candidate/firebase.live.json').read_text())
+          assert list(conf) == ['hosting'] and conf['hosting']['public'] == 'build/web'
+          PY
+
+      - name: Require short-lived WIF identity for ORIGINAL Firebase project only
+        env:
+          WIF_PROVIDER: ${{ vars.GRADEFLOW_WIF_PROVIDER }}
+          WIF_SERVICE_ACCOUNT: ${{ vars.GRADEFLOW_WIF_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          [[ "$WIF_PROVIDER" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$ ]]
+          [[ "$WIF_SERVICE_ACCOUNT" =~ ^[^@]+@gradeflow-20260113\.iam\.gserviceaccount\.com$ ]]
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GRADEFLOW_WIF_PROVIDER }}
+          service_account: ${{ vars.GRADEFLOW_WIF_SERVICE_ACCOUNT }}
+          project_id: gradeflow-20260113
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - run: npm install --global firebase-tools@14.27.0
+
+      - name: Save LIVE backup channel then deploy Hosting ONLY
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          backup="before-stage2a-$GITHUB_RUN_ID"
+          firebase hosting:channel:list --project gradeflow-20260113 --site gradeflow-20260113 --config firebase.live.json --json |
+            jq -e '.result.channels[] | select(.name | endswith("/live")) |
+              {name, release: .release.name, version: .release.version.name} |
+              select(.release and .version)' > baseline-release.json
+          firebase hosting:clone gradeflow-20260113:live "gradeflow-20260113:$backup" \
+            --project gradeflow-20260113 --config firebase.live.json --non-interactive
+          printf '%s\n' "$backup" > backup-channel.txt
+          firebase hosting:channel:list --project gradeflow-20260113 --site gradeflow-20260113 --config firebase.live.json --json |
+            jq -e --arg channel "$backup" '.result.channels[] | select(.name | endswith("/" + $channel)) |
+              {name, url, expireTime, release: .release.name, version: .release.version.name} |
+              select(.url and .release and .version and .expireTime)' > backup-release.json
+          jq -e --slurpfile baseline baseline-release.json '.version == $baseline[0].version' backup-release.json
+          echo "Rollback channel: $backup" >> "$GITHUB_STEP_SUMMARY"
+          echo "Rollback command: firebase hosting:clone gradeflow-20260113:$backup gradeflow-20260113:live --project gradeflow-20260113" >> "$GITHUB_STEP_SUMMARY"
+          firebase deploy --only hosting --project gradeflow-20260113 \
+            --config firebase.live.json --non-interactive
+
+      - name: Byte-verify published public endpoints and manifest
+        run: |
+          set -euo pipefail
+          bash scripts/verify-hosting-release.sh candidate/build/web \
+            https://gradeflow-20260113.web.app "stage2a-after-$GITHUB_RUN_ID"
+          curl -fsS --retry 5 --retry-all-errors --max-time 25 \
+            "https://gradeflow-20260113.web.app/review-manifest.json?release=$GITHUB_RUN_ID" |
+            cmp - candidate/build/web/review-manifest.json
+
+      - name: Record production Hosting release receipt
+        if: always()
+        run: |
+          mkdir -p release-receipt
+          for receipt in candidate/{baseline,backup}-release.json; do
+            if [[ -s "$receipt" ]]; then cp "$receipt" release-receipt/; fi
+          done
+          printf '%s\n' \
+            "Run: $GITHUB_RUN_ID" \
+            "Commit: $GITHUB_SHA" \
+            "Flutter: 3.38.9" \
+            "Flags: grading=true participation=false" \
+            "Target: gradeflow-20260113:live" \
+            "Backup: $(cat candidate/backup-channel.txt 2>/dev/null || echo NOT_CREATED)" \
+            > release-receipt/release.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage2a-production-release-receipt
+          path: release-receipt/
+          retention-days: 30
+          if-no-files-found: ignore

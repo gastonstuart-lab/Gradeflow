@@ -1,0 +1,7 @@
+PASS 1: unauthenticated and cross-teacher period bootstrap denied
+PASS 2: legacy grade adoption is verbatim, idempotent, and preserves existing grades
+PASS 3: Stage 2A gradingPeriodBooks rules & Communication separation enforced
+PASS 4: previous-score vault sealed (85.0/null), 20-item Term 2 created, replay/CAS verified
+PASS 5: active edits, sealed immutability, schemaVersion=2 fence, and Stage 2B participation ledger verified
+PASS 6: sealed archive survives class deletion
+CLEANUP: synthetic staging records and Auth users purged

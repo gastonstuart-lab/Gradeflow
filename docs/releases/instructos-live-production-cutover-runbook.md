@@ -278,3 +278,42 @@ Executed under owner-approved budget (`NT$100` setup / `NT$50/mo` recurring). Ze
 2. **Stage 2B Approval (Persistent Classroom Participation — Separate Sign-Off After Stage 2A Smoke Pass):**
    - After owner confirms Stage 2A smoke test passes in live GradeFlow, separately approve rebuilding & deploying Hosting with both `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true` and `--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true`.
    - Rollback trigger restores the prior Hosting version (`firebase hosting:clone`) while leaving `gradingPeriodBooks/**` archives and receipts intact.
+
+
+## 13. Codex Continuation
+
+### Reviewed checkpoint
+
+- PR #201 complete diff at `c99aeb21655119302139516742e80f0730de704d`: two documents only. Independently confirmed Stage 1 run successful and current live manifest at `acadaa7ec93166c9be16d9173b4dbcfb64801f57`, run `47247201883`, 822 files.
+- Draft #202 complete diff at `e50ed359a991ccd6cba4f0b230a5e4b2e0887c20`: runtime setting only. Found and aligned root lockfile engine and Functions CI to Node 22 without changing dependency versions.
+- Consolidated branch starts from current `main acadaa7` and carries both original PRs' content. Owner can merge the consolidated PR, then close #201/#202 as superseded. No merge performed.
+- Independently confirmed staging: four ACTIVE/nodejs22 functions; Firestore asia-east1; ruleset `8b36b955-8f02-4162-93d9-c5f8eff33d21`. Recovered/reviewed original probe, replayed PASS 1-6 without using Antigravity, then independently verified zero Auth users and zero documents in all fixture collection groups, including orphan subcollections. [Raw evidence](evidence/stage2a-20261204/README.md).
+- Local checks: clean locked Node 22.23.2 install, TypeScript lint/build, 13 function tests; 31 Dart grading-period/workspace/backend compatibility tests (historical Excel parity included); 4 Hosting byte-verification tests; 9 publication guard tests; YAML and all shell-block syntax; isolated emulator checks against the actual candidate firestore.rules. All PASS. Full Flutter/Studio release bundle remains a PR CI gate, not claimed locally.
+
+### Security review
+
+Candidate rules add owner get only on class books and period documents. Lists, writes, operations and rollover receipts remain denied. Existing users ownership and Communication containment stay intact. Storage rules, indexes, app code and Functions source are unchanged. Candidate emulator confirmed owner get/no-list/no-write, cross-owner/unauth denial, private receipts, Communication denial and retained legacy ownership.
+
+Production metadata read only: askInstructOS ACTIVE/nodejs20, revision `askinstructos-00005-zuk`, OPENAI_API_KEY binding version 1. No secret value read. Shared package engine 22 changes future deployments only: exact selective deployment must exclude askInstructOS and getAuthorizedStaffDocumentPdf.
+
+Separate `publish-stage2a-grading-vault-20261204.yml` fixes grading=true / participation=false, records flags in the manifest and rechecks the downloaded artifact. Deployment requires manual main dispatch, exact full SHA, ACTIVATE_STAGE_2A, backup and backend verification, both CI jobs and existing production owner approval. Confirmed production environment reviewer is the owner and allowed branch is main only. WIF stays scoped to original project. Hosting-only config and selector exclude rules/Functions/Storage. Rollback channel version must match baseline before live replacement. No IAM, secret, billing, production data or resource changed. Safe to proceed with review; production blocked on explicit owner approval and green candidate CI. Stage 2B/3 remain off.
+
+### Exact owner approval and activation order
+
+Owner must approve the final pushed checkpoint SHA shown in the PR/chat, covering:
+
+1. Merge the consolidated preparation PR. Confirm resulting main tree equals approved release tree; obtain renewed review if it differs. Record the resulting full main SHA as Hosting expected_commit.
+2. Confirm existing backup/recovery receipts are still suitable. Deploy only `firestore:rules` from approved source to `gradeflow-20260113`, compare active rules before/after. No indexes or Storage deployment.
+3. On Node 22, build Functions and deploy only this selector (never broad Functions or --force):
+
+   ```text
+   npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+   npm --prefix functions run build
+   firebase deploy --project gradeflow-20260113 --only functions:ensureClassroomParticipationPeriod,functions:rolloverGradingPeriod,functions:updateActiveGradingPeriod,functions:recordClassroomParticipation
+   ```
+
+   Four functions must be ACTIVE/nodejs22. Compare before/after askInstructOS runtime, revision and secret binding to baseline. No secret change or Stage 3 function approved.
+4. Dispatch Stage 2A Hosting workflow on resulting exact main SHA, action=deploy, confirmation=ACTIVATE_STAGE_2A, expected_commit=<full reviewed main SHA>, database_backup_verified=true and backend_ready_verified=true only after those checks pass. Owner approves production environment. Grading true; participation false.
+5. Owner performs live adoption, rollover and historical Excel comparison on an explicitly chosen class. Those actions create/seal real grading records and are not authorized by this preparation checkpoint. No autonomous real-data probes, migrations, bulk adoption, edits or deletion. Record acceptance before separate Stage 2B approval.
+
+Rollback: restore workflow-created `before-stage2a-<run>` Hosting channel. Preserve vault and receipts. Hosting rollback does not undo adoption/sealing; do not delete archives or remove read access without separate review. Do not redeploy askInstructOS to roll back Stage 2A. Stage 2B/3 remain disabled.
