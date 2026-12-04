@@ -198,18 +198,33 @@ Calculated against official Google Cloud `asia-east1` (Taiwan) rates and observe
   - `flutter analyze --no-pub --no-fatal-infos`: **0 issues** (`156.7s`).
   - `flutter test --no-pub` (10 candidate suites): **65/65 PASS** (`1m57s`).
 
-### B. Exact Owner Approval Request
+### B. Final Stage 1 Release Approval Request (All Pre-Cutover Gates Passed)
 
-To unblock **Stage 1 (Protected Hosting-Only Publication)** without touching Stage 2 or Stage 3 backend features, please confirm/approve:
+All approved pre-cutover protection, backup, encrypted Auth recovery, and isolated staging restore gates have been executed and verified within budget (`<$0.10` setup / `<$0.30/mo` recurring, well inside `NT$100` setup / `NT$50/mo` limits). **Stage 2 & Stage 3 remain strictly OFF / un-deployed.**
 
-1. **Cost & Billing Approval:** Authorize estimated **~$0.01 – $0.10 USD one-off** and **~$0.01 – $0.30 USD/month** recurring under `billingAccounts/01346F-EE182F-1C5E5B` (at current `0.0368 GiB` DB size; `~$0.20 – $0.54/mo` at `1 GiB`) for backup storage, scheduled snapshots, restore rehearsal, and one minimal isolated staging project.
-2. **CLI Access (Interactive Login) or Cloud Shell:** Run `gcloud auth login` locally (with newly installed Google Cloud CLI `594.0.1`) or open Google Cloud Shell (`https://shell.cloud.google.com/?project=gradeflow-20260113`) as `Gastonstuart@gmail.com`.
-3. **Production Data Protection & Pre-Cutover Backup Actions (Execute Only After Approval):**
-   - Enable `DELETE_PROTECTION_ENABLED` on `gradeflow-20260113/(default)`.
-   - Create private `asia-east1` GCS backup bucket (Uniform Bucket-Level Access + Public Access Prevention `enforced`) + run initial `gcloud firestore export` + create recurring Firestore backup schedule in `asia-east1`.
-   - Run `firebase auth:export` + record `SCRYPT` password hash parameters (store encrypted off-repo; zero PII in git/chat).
-   - Create isolated staging Firebase project (`asia-east1` Firestore + Auth + Hosting) and complete restore + sign-in rehearsal.
-4. **Stage 1 Cutover Authorization (After Step 3 Receipts Are Recorded):**
-   - Approve merging PR #200 (`release/instructos-live-candidate-20261203`) to `main`.
-   - Dispatch `.github/workflows/publish-instructos-live-candidate-20261203.yml` on `main` with `action=deploy`, `confirmation=REPLACE`, `database_backup_verified=true`, `expected_commit=<main-merge-sha>`, and approve the GitHub `production` environment gate.
-   - **Stage 2 & Stage 3 remain strictly OFF / un-deployed** pending separate post-Stage-1 approvals.
+To execute **Stage 1 (Protected Hosting-Only Publication)** into live `https://gradeflow-20260113.web.app`:
+
+1. **Merge PR #200** (`release/instructos-live-candidate-20261203` → `main`).
+2. **Dispatch** `.github/workflows/publish-instructos-live-candidate-20261203.yml` on `main` with:
+   - `action`: `deploy`
+   - `confirmation`: `REPLACE`
+   - `database_backup_verified`: `true`
+   - `expected_commit`: `<40-char main merge SHA>`
+3. **Approve** the GitHub `production` environment deployment gate (`gastonstuart-lab`).
+
+---
+
+## 10. Executed Pre-Cutover Protection, Backup & Staging Restore Receipts (2026-12-04)
+
+Executed under owner-approved budget (`NT$100` setup / `NT$50/mo` recurring). Zero real student records or Auth secrets were placed in Git, chat, or public environments.
+
+| Gate | Verified Receipt |
+| --- | --- |
+| **1. `gcloud` CLI Auth** | `gastonstuart@googlemail.com` authenticated (`Google Cloud SDK 594.0.1`), `core/project = gradeflow-20260113`. |
+| **2. Firestore Delete Protection** | `DELETE_PROTECTION_ENABLED` on `projects/gradeflow-20260113/databases/(default)` (`asia-east1`), op `BhBWxaq4EAbYyLCDCAsKDxo` (`updateTime: 2026-12-04T01:31:47Z`); PITR `POINT_IN_TIME_RECOVERY_ENABLED` (`604800s`). |
+| **3. Private GCS Backup Bucket** | `gs://gradeflow-20260113-backups-ae1` (`ASIA-EAST1`, `STANDARD`), `uniformBucketLevelAccess: enabled`, `publicAccessPrevention: enforced`. Temporary staging reader IAM binding was immediately revoked post-rehearsal (`get-iam-policy` verified). |
+| **4. Recurring Backup Schedules** | Daily (`604800s` / 7d): `backupSchedules/6a6a4446-66b9-496f-ad4f-9b940340a97c`.<br>Weekly (`8467200s` / 14w, Sunday): `backupSchedules/074b3275-d101-4077-aca9-c281da4df56d`. |
+| **5. Pre-Cutover Firestore Export** | `gs://gradeflow-20260113-backups-ae1/pre-cutover-20261204`, op `ASAwNTJkZjE0NThlYTUtMzJiOC0yZWM0LWNiNDUtZTk3OTE4ZjIkGnNlbmlsZXBpcAkKMxI`, **`SUCCESSFUL`** (`2026-12-04T01:33:03Z`–`01:34:02Z`), **`8,307` documents** (`3,959,465` bytes). |
+| **6. Encrypted Off-Repo Auth Recovery** | Stored locally off-repo under `%USERPROFILE%\GradeFlow-Recovery\20261204\` via Windows DPAPI (`CurrentUser`), plaintext temp files deleted:<br>- `auth-users-20261204.json.dpapi` (`3` accounts, SHA-256: `D6915F769B52E96BAFAA27D9A392318B92FCD624D97EFF9BF02E43340525DE0F`)<br>- `auth-hash-config-20261204.json.dpapi` (`SCRYPT`, `rounds=8`, `memoryCost=14`, SHA-256: `A9AD89F4E8F820E1933D4D7D0B9F4E38B3DB4475759F5D374118462547DB86D9`) |
+| **7. Isolated Staging Environment** | `gradeflow-staging-20261204` (`77921732172`), linked to `billingAccounts/01346F-EE182F-1C5E5B`, `(default)` Firestore in `asia-east1` (`PITR` disabled), locked closed `firestore.rules` (`allow read, write: if false;`), Auth Email/Password initialized. |
+| **8. Staging Restore Verification & Purge** | - Firestore import op `AiA0MTE1YTBmYzAyMjYtNTgzYi1kZjY0LWI5ZjUtNTc4YWRhNTEkGnNlbmlsZXBpcAkKMxI` (**`SUCCESSFUL`**, `01:39:09Z`–`01:40:26Z`): **`8,307` / `8,307` documents** (`4,025,941` bytes).<br>- Auth `SCRYPT` import into staging: **`3` / `3` accounts** imported cleanly.<br>- Post-rehearsal cleanup: restored `schools`/`users` collections and all `3` staging Auth accounts purged (`0` Auth users and `0` restored Firestore docs remaining in staging). |
