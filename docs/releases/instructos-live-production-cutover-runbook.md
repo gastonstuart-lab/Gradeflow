@@ -25,11 +25,24 @@ Workflow: `.github/workflows/publish-instructos-live-candidate-20261203.yml`
 
 Before approving ANY production deployment (`database_backup_verified=true`), the owner/operator must complete and record receipts for:
 
-### A. Observed Environment & Access Readiness (2026-12-03)
+### A. Observed Environment, Billing, Size & Access Readiness (2026-12-04)
 
-- **Workstation CLIs:** `firebase` (`15.5.1`) is logged in (`gastonstuart@googlemail.com`); **`gcloud` CLI is not installed locally**, and Firestore/Hosting Admin API REST calls failed from the restricted shell (`Failed to make request`), so live PITR/schedule/channel state could **not** be queried locally without owner Console / Cloud Shell verification.
-- **Staging project inventory:** `firebase projects:list` confirmed `gradeflow-20260113` exists and **zero dedicated GradeFlow staging Firebase projects exist yet** under `gastonstuart@googlemail.com`.
-- **GitHub protections:** `production` GitHub environment is active with `branch_policy` + required reviewer (`gastonstuart-lab`) and WIF variables `GRADEFLOW_WIF_PROVIDER` / `GRADEFLOW_WIF_SERVICE_ACCOUNT`. Note `main` branch protection rules return 404 (unprotected at branch level), so merge discipline relies on PR review + `production` environment approval.
+Verified read-only against live `gradeflow-20260113` via `firebase` CLI (`15.5.1`) and Google Cloud Control Plane / Monitoring APIs (zero writes, zero data exports, zero charges incurred):
+
+- **Billing Plan:** **Blaze (Pay-as-you-go)** confirmed via `cloudbilling.googleapis.com` (`billingEnabled: true`, linked to `billingAccounts/01346F-EE182F-1C5E5B`, `"Firebase Payment"`, `open: true`, `currencyCode: "TWD"`). The `(default)` Standard Edition Firestore database retains `freeTier: true` for base daily quotas (1 GiB storage, 50k reads, 20k writes, 20k deletes/day).
+- **Database Location, Size & 7-Day Activity (`(default)`):**
+  - Location & Edition: `asia-east1` (Taiwan), `FIRESTORE_NATIVE`, `STANDARD`, `PESSIMISTIC` concurrency.
+  - Observed Size (`2026-12-04T01:06Z` Cloud Monitoring): `data_and_index_storage_bytes` = **`39,511,757` bytes (~39.51 MB / 0.0368 GiB)**; `pitr_storage_bytes` = **`39,511,757` bytes (~39.51 MB / 0.0368 GiB)**; `backups_storage_bytes` = **none (`NO DATA`)**.
+  - 7-Day Usage (`2026-11-27`–`2026-12-04`): `7,962` query document reads, `24` document updates (`billable_read_units`/`billable_write_units` = `NO DATA`, within free daily quota); `6` Auth sign-ins (`identitytoolkit`, within 50k MAU free tier).
+- **Backup, Delete Protection & Recovery Coverage:**
+  - **Firestore PITR:** **ENABLED** (`versionRetentionPeriod: 604800s` / 7 days, `earliestVersionTime: 2026-11-30T13:29:00Z`).
+  - **Firestore Delete Protection:** **`DELETE_PROTECTION_DISABLED`** *(blocker gap: enable `DELETE_PROTECTION_ENABLED` before production cutover)*.
+  - **Firestore Managed Backups & Schedules:** **0 snapshots** (`firestore:backups:list` = `{}`) and **0 schedules** (`firestore:backups:schedules:list` = `[]`).
+  - **GCS Buckets & Storage:** Only Cloud Functions v2 buckets exist (`gcf-v2-sources-851087972500-us-central1`, `gcf-v2-uploads-851087972500.us-central1.cloudfunctions.appspot.com`). **No private Firestore backup bucket exists**, and **no default Firebase Storage bucket (`gradeflow-20260113.firebasestorage.app`) is provisioned** (`firebasestorage.googleapis.com` is not enabled — required later for Stage 3).
+  - **Firebase Auth Export:** Not yet exported (`auth:export` + `SCRYPT` hash parameters withheld pending owner approval).
+  - **Hosting & Rules Baseline:** Live `gradeflow-20260113:live` (`4f40a8ddcfe87768`, 825 files, `35,643,030` bytes, `2026-11-30T14:33:18Z`); rollback channel `before-classroom-46439417994` (expires `2026-12-07T14:33:05Z`). Active Firestore ruleset `bd02ad94-41f9-4b5d-a5d5-178a41cbeea3` matches repo `firestore.rules` (18 lines). Deployed Cloud Function: `askInstructOS` (`gcfv2`, `nodejs20`, `us-central1`).
+- **IAM & GitHub Protections:** `roles/owner` is `Gastonstuart@gmail.com` (`gastonstuart@googlemail.com` CLI alias); `gradeflow-github-deployer@gradeflow-20260113.iam.gserviceaccount.com` holds **only** `roles/firebasehosting.admin` and `roles/serviceusage.serviceUsageConsumer` (cannot write Firestore, Auth, Functions, or Storage). GitHub `production` environment enforces `branch_policy` + required reviewer (`gastonstuart-lab`) + WIF (`GRADEFLOW_WIF_PROVIDER` / `GRADEFLOW_WIF_SERVICE_ACCOUNT`).
+- **Workstation CLIs & Staging Inventory:** `firebase` (`15.5.1`) is logged in (`gastonstuart@googlemail.com`). **`gcloud` CLI (`594.0.1`) is now installed locally** (`%LOCALAPPDATA%\Google\Cloud SDK\google-cloud-sdk\bin`, `core/project = gradeflow-20260113`) and awaits interactive owner `gcloud auth login` (or pre-authenticated **Google Cloud Shell**: `https://shell.cloud.google.com/?project=gradeflow-20260113`). `firebase projects:list` confirms **0 dedicated GradeFlow staging projects exist yet**.
 
 ### B. Required IAM Permissions, Resources & Chargeable Operations (Approval Needed First)
 
@@ -137,3 +150,66 @@ Before any school staff member can use Notices, 1:1 DMs, Staff Spaces, Documents
 | **Stage 2A: Grading Period Backend & Rules** | Deploy `gradingPeriodBooks` read rule in `firestore.rules` + deploy `ensureClassroomParticipationPeriod`, `rolloverGradingPeriod`, `updateActiveGradingPeriod`, `recordClassroomParticipation` Functions | **Red/Black** | Explicit sign-off on rules diff & Cloud Functions deploy to `gradeflow-20260113`, then authorize Hosting rebuild with `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true`. |
 | **Stage 2B: Live Cloud Participation** | Rebuild/deploy Hosting with `--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true` | **Red** | Explicit owner smoke test pass of Stage 2A grading period adoption/rollover/Excel first, then sign-off to flip cloud participation flag. |
 | **Stage 3: Communication Centre Activation** | Deploy full `firestore.staging.rules` → `firestore.rules`, `storage.staging.rules` → `storage.rules`, deploy `getAuthorizedStaffDocumentPdf`, run `provision-communication-staff.mjs --apply` | **Red/Black** | Explicit owner sign-off on staff manifest, rules/Storage deployment, and two-computer live smoke + revocation check. |
+
+---
+
+## 7. Estimated One-Off & Monthly Costs (USD)
+
+Calculated against official Google Cloud `asia-east1` (Taiwan) rates and observed `gradeflow-20260113/(default)` size (`39,511,757` bytes ≈ **0.0368 GiB**), with a **1 GiB** growth sensitivity column:
+
+| Item | Unit Rate (`asia-east1`) | Est. at Current ~40 MB (`0.0368 GiB`) | Est. at `1 GiB` | Notes |
+| --- | --- | --- | --- | --- |
+| **One-off: Pre-cutover GCS export (`gcloud firestore export`)** | `$0.00` export fee + `$0.020/GB-mo` Standard + Class A ops (`$0.005/1k`) | **< $0.01** | **~$0.02** | Co-locate bucket in `asia-east1` (`$0` cross-region egress) |
+| **One-off: Staging restore rehearsal (`firestore:import` / restore)** | `$0.20/GiB` managed restore (or `$0` service fee on GCS `import`, write ops only) | **~$0.01** | **~$0.20** | Auth `auth:export`/`import` is `$0.00` |
+| **One-off: Staging initial Functions/Storage deploy (Stage 2/3)** | Blaze free tier + Artifact Registry | **$0.00 – $0.05** | **$0.00 – $0.05** | Stage 1 staging needs Hosting/Auth/Firestore only (`$0.00`) |
+| **Total One-Off Estimate** | — | **~$0.01 – $0.10** | **~$0.22 – $0.27** | Under ~NT$5 TWD at current DB size |
+| **Monthly: Production Firestore PITR (already active)** | `$0.15/GiB-mo` (no free tier) | **~$0.006/mo** | **$0.15/mo** | 7-day version retention already enabled |
+| **Monthly: Production Scheduled Backups (daily 7d / weekly 4w)** | `$0.03/GiB-mo` per snapshot retention line | **< $0.01/mo** | **~$0.03 – $0.12/mo** | Proportional to retained snapshots |
+| **Monthly: Private `asia-east1` GCS Backup Bucket** | `$0.020/GB-mo` Standard (`$0.010/GB-mo` Nearline, 30d min) | **< $0.01/mo** | **~$0.02/mo** | Pre-cutover + monthly portable exports |
+| **Monthly: Minimal Isolated Staging Project** | Free tier (`<1 GiB`, `<50k` reads/d, `<20k` writes/d, `minInstances: 0`) | **$0.00 – $0.25/mo** | **$0.00 – $0.25/mo** | Stage 1: `$0.00/mo`. Stage 2/3: Artifact Registry (`$0.10/GB-mo` >0.5 GB free) + test Storage (`<$0.02`); OpenAI spend only if `askInstructOS` invoked |
+| **Total Recurring Monthly Estimate** | — | **~$0.01 – $0.30/mo** | **~$0.20 – $0.54/mo** | Base Firestore storage (<1 GiB) & Auth (<50k MAU) stay in free tier |
+
+---
+
+## 8. Minimum Safe Infrastructure Required Per Stage
+
+| Stage | Minimum Safe Infrastructure | Current Status on `gradeflow-20260113` |
+| --- | --- | --- |
+| **Stage 1: Protected Hosting-Only Publication** | 1) Firestore `DELETE_PROTECTION_ENABLED` on `(default)` (`asia-east1`).<br>2) Private `asia-east1` GCS backup bucket (Uniform Bucket-Level Access + Public Access Prevention `enforced`) + initial `gcloud firestore export` + daily/weekly Firestore backup schedule (`asia-east1`).<br>3) Encrypted off-repo `firebase auth:export` + `SCRYPT` hash parameters.<br>4) 1 minimal isolated staging project (`asia-east1` Firestore + Auth + Hosting) with verified restore rehearsal.<br>5) PR #200 merge to `main` + `publish-instructos-live-candidate-20261203.yml` (`action=deploy`, `confirmation=REPLACE`, `database_backup_verified=true`, `expected_commit=<main-sha>`). | PITR active (`604800s`), Hosting WIF & rollback clone ready, client flags safely `false`. **Blockers remaining:** Delete Protection off, 0 backup schedules/snapshots, no GCS backup bucket, no Auth export, 0 staging projects/restore rehearsal. |
+| **Stage 2A & 2B: Grading Periods, Score Vault & Participation** | 1) Upgrade/use isolated Blaze staging project (`asia-east1` Firestore + `gradingPeriodBooks` rule + 4 grading/participation Cloud Functions v2).<br>2) **Region review note:** Live Firestore is in `asia-east1` while `functions/src/*.ts` & `EmulatorClassroomParticipation` target `us-central1` (matching `askInstructOS`); cross-region works functionally, or align region before Stage 2 deploy.<br>3) Stage 2A approval: merge `gradingPeriodBooks` rule segment into `firestore.rules`, deploy 4 functions, rebuild Hosting with `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true`, smoke-test adoption/rollover/XLSX.<br>4) Stage 2B approval: separately rebuild Hosting with `GRADEFLOW_CLOUD_GRADING_PERIODS=true` and `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true`. | **Held (Red/Black).** Verified on local emulators only; staging & production rules/functions untouched. |
+| **Stage 3: Communication Centre & Staff Documents** | 1) Enable `firebasestorage.googleapis.com` and provision default Storage bucket `gradeflow-20260113.firebasestorage.app` (not yet created).<br>2) Staging validation of full `firestore.staging.rules`, `storage.staging.rules`, `getAuthorizedStaffDocumentPdf`, and `scripts/provision-communication-staff.mjs`.<br>3) Owner-approved staff manifest JSON → dry-run → `--apply --project gradeflow-20260113 --confirm gradeflow-20260113` → two-account live smoke + `active: false` immediate revocation check. | **Held (Red/Black).** Default Storage bucket missing & API disabled; production rules keep `/communicationAccess/*` & legacy channels closed. |
+
+---
+
+## 9. Candidate Verification Status & Owner Approval Request (`7121fc0`)
+
+### A. Verification Status Against Latest Candidate (`7121fc0`)
+
+- **Obsolete Nov 30 check resolved:** Merging `origin/main` in `b210b77` eliminated the PR path diff on `.github/workflows/publish-reviewed-classroom-20261130.yml` (`git diff origin/main...7121fc0 -- .github/workflows/publish-reviewed-classroom-20261130.yml` is empty); `Publish verified GradeFlow classroom tools` no longer triggers on PR #200.
+- **GitHub PR #200 CI (`7121fc0`):**
+  - `Publish verified InstructOS / GradeFlow candidate` (`47240207203`): **PASS** (`3m40s`; artifact `instructos-hosting-candidate-47240207203`, ID `15790543653`, `35,984,966` bytes, `sha256:fd129749cd139618a31c6dbec82527cd60471ac514e6394891350cdd962f016b`).
+  - `Teacher appearance PR checks` (`47240207133`): **PASS** (`4m30s`, rerun after initial runner cancellation).
+  - `Vercel` / `Vercel Preview Comments`: **PASS**.
+  - `Verify Hosting release control` (`47086439819`) & `Check communication containment` (`47086439951`): **PASS** on `e17b226` (workflow/rule paths unchanged since).
+- **Local Verification (`7121fc0`):**
+  - `npm.cmd --prefix functions run lint && npm.cmd --prefix functions test`: **13/13 PASS**.
+  - `node --test scripts/verify-hosting-release.test.mjs`: **4/4 PASS** (with Git Bash on `PATH`).
+  - `npm.cmd --prefix teacher-tools-preview run build`: **PASS** (`tsc --noEmit` + Vite build `24.04s`).
+  - `flutter analyze --no-pub --no-fatal-infos`: **0 issues** (`156.7s`).
+  - `flutter test --no-pub` (10 candidate suites): **65/65 PASS** (`1m57s`).
+
+### B. Exact Owner Approval Request
+
+To unblock **Stage 1 (Protected Hosting-Only Publication)** without touching Stage 2 or Stage 3 backend features, please confirm/approve:
+
+1. **Cost & Billing Approval:** Authorize estimated **~$0.01 – $0.10 USD one-off** and **~$0.01 – $0.30 USD/month** recurring under `billingAccounts/01346F-EE182F-1C5E5B` (at current `0.0368 GiB` DB size; `~$0.20 – $0.54/mo` at `1 GiB`) for backup storage, scheduled snapshots, restore rehearsal, and one minimal isolated staging project.
+2. **CLI Access (Interactive Login) or Cloud Shell:** Run `gcloud auth login` locally (with newly installed Google Cloud CLI `594.0.1`) or open Google Cloud Shell (`https://shell.cloud.google.com/?project=gradeflow-20260113`) as `Gastonstuart@gmail.com`.
+3. **Production Data Protection & Pre-Cutover Backup Actions (Execute Only After Approval):**
+   - Enable `DELETE_PROTECTION_ENABLED` on `gradeflow-20260113/(default)`.
+   - Create private `asia-east1` GCS backup bucket (Uniform Bucket-Level Access + Public Access Prevention `enforced`) + run initial `gcloud firestore export` + create recurring Firestore backup schedule in `asia-east1`.
+   - Run `firebase auth:export` + record `SCRYPT` password hash parameters (store encrypted off-repo; zero PII in git/chat).
+   - Create isolated staging Firebase project (`asia-east1` Firestore + Auth + Hosting) and complete restore + sign-in rehearsal.
+4. **Stage 1 Cutover Authorization (After Step 3 Receipts Are Recorded):**
+   - Approve merging PR #200 (`release/instructos-live-candidate-20261203`) to `main`.
+   - Dispatch `.github/workflows/publish-instructos-live-candidate-20261203.yml` on `main` with `action=deploy`, `confirmation=REPLACE`, `database_backup_verified=true`, `expected_commit=<main-merge-sha>`, and approve the GitHub `production` environment gate.
+   - **Stage 2 & Stage 3 remain strictly OFF / un-deployed** pending separate post-Stage-1 approvals.
