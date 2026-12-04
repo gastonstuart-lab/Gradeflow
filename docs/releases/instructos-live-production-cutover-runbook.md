@@ -317,3 +317,31 @@ Owner must approve the final pushed checkpoint SHA shown in the PR/chat, coverin
 5. Owner performs live adoption, rollover and historical Excel comparison on an explicitly chosen class. Those actions create/seal real grading records and are not authorized by this preparation checkpoint. No autonomous real-data probes, migrations, bulk adoption, edits or deletion. Record acceptance before separate Stage 2B approval.
 
 Rollback: restore workflow-created `before-stage2a-<run>` Hosting channel. Preserve vault and receipts. Hosting rollback does not undo adoption/sealing; do not delete archives or remove read access without separate review. Do not redeploy askInstructOS to roll back Stage 2A. Stage 2B/3 remain disabled.
+
+
+## 14. Stage 2A Production Publication Receipt
+
+This section supersedes the preparation-only status in sections 12-13. Deployment complete; owner real-data acceptance pending.
+
+- **Approval:** Owner replied "i approve" to the exact approval covering checkpoint `203adde3a4b1eee73605dab459c2b0fc959d77ad`, merge, narrow production rules, four named Node22 functions, and protected SHA-pinned Hosting (grading true / participation false). Real-data acceptance remains owner-performed.
+- **Source:** PR #203 merged as `0b1ec9eaccc7001eef31f6398bf019ecdbbcf366`. Exact diff to approved checkpoint is empty; tree `f322e6d69953a5df0c99b154a0b7982f6e15dfba`. Original #201/#202 closed as superseded.
+- **Backup preflight:** deletion protection enabled, Firestore asia-east1, daily/weekly schedules present. Existing pre-cutover export independently confirmed SUCCESSFUL (8,307 documents; 77 objects). Encrypted Auth recovery-file SHA-256 values match section 10 receipts; files were hashed without decrypting or importing real accounts.
+- **Rules:** only firestore:rules deployed, source compiled, active ruleset `8bccbd7c-3e80-465d-9562-d7c6706e846f`, released `2026-12-04T03:07:45Z`. Read back and compared exactly to approved firestore.rules. No indexes or Storage rules deployed; Communication Centre remains closed.
+- **Functions:** clean locked install and build on Node 22.23.2; exact four-function selector deployed successfully. All ACTIVE/nodejs22, with revisions:
+  - ensureClassroomParticipationPeriod: `ensureclassroomparticipationperiod-00001-piy`
+  - rolloverGradingPeriod: `rollovergradingperiod-00001-suz`
+  - updateActiveGradingPeriod: `updateactivegradingperiod-00001-qom`
+  - recordClassroomParticipation: `recordclassroomparticipation-00001-yez`
+- **AI invariant:** askInstructOS ACTIVE/nodejs20, revision `askinstructos-00005-zuk`, OPENAI_API_KEY binding version 1, identical before/after. No secret values accessed. Stage 3 function not deployed. Unauthenticated calls with empty payloads to all four new endpoints returned 401/UNAUTHENTICATED, before data access.
+- **Hosting:** [protected workflow run 47257237174](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47257237174), action deploy, expected_commit exactly `0b1ec9eaccc7001eef31f6398bf019ecdbbcf366`. Candidate and emulator checks PASS. Existing production environment gate approved through the owner's authenticated account under the explicit chat approval; no protection bypass or configuration change. Publication and byte-verification PASS.
+- **Live:** https://gradeflow-20260113.web.app ; version `a17aa2e1140d422d`, released `2026-12-04T03:14:31Z` (11:14 Taipei). Public manifest: exact commit/tree/run, 822 files, cloudGradingPeriods=true / cloudClassroomParticipation=false. Independent 10 critical routes returned 200 and matched manifest SHA-256, including SPA, Flutter, Studio and PDF viewer/pen/worker assets.
+- **Rollback:** `before-stage2a-47257237174`, previous live Stage 1 version `e09a4b22f2dd7094`, expires `2026-12-11T03:14:13Z`. Workflow checked backup version equals baseline before publication. Command:
+
+  ```text
+  firebase hosting:clone gradeflow-20260113:before-stage2a-47257237174 gradeflow-20260113:live --project gradeflow-20260113
+  ```
+
+  Preserve period vault, operation receipts and owner-read access. Hosting rollback does not undo adoption or sealing; never delete real grading records as rollback.
+- **Remaining acceptance:** owner chooses a class and checks adoption, rollover/previous-score vault, historical Excel export and existing grades. No autonomous authenticated production-data probe, migration, adoption, rollover, grade change or deletion performed. Stage 2B participation flag and Stage 3 remain OFF pending separate acceptance/approval. No Antigravity execution used.
+
+[Raw metadata, release receipt, rollback receipt and independent checks](evidence/stage2a-production-20261204/).
