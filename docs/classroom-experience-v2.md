@@ -1,5 +1,13 @@
 # Classroom Experience V2
 
+## Current live checkpoint · 4 December 2026
+
+This checkpoint supersedes the historical release status below. Owner-approved Stage 2A Hosting-only reactivation is live at recovery SHA `172bf1d08ef835f2f7fd569b6910df37c04ae841`, protected [run 47280801319](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47280801319). Public manifest verifies Classroom V2 **true**, grading periods **true**, participation **false**. Rollback `before-stage2a-47280801319` preserves the approved recovery version `57baee551a377b3a` until 11 December; the workflow also retains the candidate and release receipts. Existing production rules and all four Node22 function revisions match the prior deployment; Ask InstructOS remains `askinstructos-00005-zuk` with its existing runtime/secret binding. No backend redeployment occurred.
+
+Targeted live synthetic verification passed: ownership/unauth denial, verbatim legacy adoption, rollover/replay/CAS, sealed `85.00`/missing scores, 20 new assessments, saved active edit and archive immutability. Actual signed-in live app verified Classroom V2 zoom/fit, seat inspector, presentation selection and timer; archived Gradebook and downloaded historical Excel matched the sealed values, archive identity and missing-score semantics (no formulas). Both synthetic Auth accounts and their scoped workspace/vault trees were removed. No real class records were accessed or changed. The reused fixture's fixed rollover timestamp preceded creation and was corrected; this was a test-data failure, not a release regression.
+
+Stage 2B is prepared behind explicit participation input, live-grading attestation, distinct `ACTIVATE_STAGE_2B` confirmation, pinned SHA and production approval. It is not yet enabled. Stage 3 preparation fixes trusted sender identity, publisher permissions, atomic staff grant/directory writes and Admin SDK loading; 20 focused provisioning/release checks pass. The configured production Storage bucket does not exist. Remaining consequential operations and staff-manifest approval are specified in the [provisioning runbook](releases/communication-production-provisioning-runbook.md#essential-live-activation-gate). No real staff provisioning or Stage 3 deployment has occurred.
+
 ## Authoritative completion checklist · 30 November 2026
 
 This section is the repository continuation record. Older sections below are historical evidence, not current assignments. External acceptance evidence remains linked from the [Release Readiness Tracker](https://chatgpt.com/space/page_4dd81127fdfc8191b3cd2ce9b3448bb3).

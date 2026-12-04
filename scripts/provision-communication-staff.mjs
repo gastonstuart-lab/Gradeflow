@@ -56,6 +56,9 @@ export function normalizeStaffRecord(raw) {
     throw new Error(`active must be a boolean for ${uid}.`);
   }
   const active = raw.active !== false;
+  if (raw.audienceIds !== undefined && !Array.isArray(raw.audienceIds)) {
+    throw new Error(`audienceIds must be an array for ${uid}.`);
+  }
   const rawAudiences = Array.isArray(raw.audienceIds)
     ? raw.audienceIds.map((v) => assertSafeSegment(v, 'audienceId'))
     : ['school_all'];
@@ -124,10 +127,13 @@ export function buildProvisioningPlan(records) {
   return plan;
 }
 
+export function loadAdminSdk() {
+  const require = createRequire(path.resolve('functions/package.json'));
+  return {adminApp: require('firebase-admin/app'), adminFs: require('firebase-admin/firestore')};
+}
+
 async function applyPlan(plan, projectId) {
-  const require = createRequire(import.meta.url);
-  const adminApp = require(path.resolve('functions/node_modules/firebase-admin/app'));
-  const adminFs = require(path.resolve('functions/node_modules/firebase-admin/firestore'));
+  const {adminApp, adminFs} = loadAdminSdk();
   if (adminApp.getApps().length === 0) {
     adminApp.initializeApp({ projectId });
   }

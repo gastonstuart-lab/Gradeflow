@@ -228,7 +228,7 @@ try {
     label: 'Term 2',
     operationId: 'op-roll-1',
     expectedRevision: 0,
-    at: '2026-12-04T02:00:00.000Z',
+    at: new Date().toISOString(),
     weights: null,
   };
   const roll1 = await callFn('rolloverGradingPeriod', rollReq, teacherA.token);

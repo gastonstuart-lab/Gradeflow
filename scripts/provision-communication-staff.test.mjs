@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildProvisioningPlan, normalizeStaffRecord} from './provision-communication-staff.mjs';
+import {buildProvisioningPlan, normalizeStaffRecord, loadAdminSdk} from './provision-communication-staff.mjs';
 
 const teacher = {uid: 'synthetic-teacher', schoolKey: 'synthetic-school', role: 'teacher', displayName: 'Synthetic Teacher'};
+
+test('apply resolves Admin SDK package exports from the Functions dependency tree', () => {
+  const {adminApp, adminFs} = loadAdminSdk();
+  assert.equal(typeof adminApp.initializeApp, 'function');
+  assert.equal(typeof adminFs.getFirestore, 'function');
+});
 
 test('provisions the same trusted message identity in access and directory', () => {
   const entry = normalizeStaffRecord(teacher);
@@ -23,6 +29,7 @@ test('rejects missing trusted identity and ambiguous activation or permission va
     assert.throws(() => normalizeStaffRecord({...teacher, displayName}), /displayName/);
   }
   assert.throws(() => normalizeStaffRecord({...teacher, active: 'false'}), /boolean/);
+  assert.throws(() => normalizeStaffRecord({...teacher, audienceIds: 'school_all'}), /array/);
   assert.throws(() => normalizeStaffRecord({...teacher, canPublishAudiences: 'school_all'}), /array/);
 });
 

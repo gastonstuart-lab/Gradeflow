@@ -1,4 +1,4 @@
-name: Publish Stage 2A grading vault candidate
+name: Publish Stage 2 grading and participation candidate
 # Pull requests on main and dispatch action=check run read-only verification and build the immutable candidate package.
 # Production Hosting writes require manual workflow_dispatch on main, production environment approval,
 # database backup verification, exact confirmation, required expected_commit SHA pinning, and WIF identity for gradeflow-20260113.
@@ -22,8 +22,16 @@ on:
         required: true
         default: check
         options: [check, deploy]
+      participation_enabled:
+        description: Enable Stage 2B persistent participation (requires successful live Stage 2A verification)
+        type: boolean
+        default: false
+      grading_acceptance_verified:
+        description: Confirm successful live Stage 2A adoption, rollover, historical Excel and Classroom V2 verification
+        type: boolean
+        default: false
       confirmation:
-        description: 'For deploy, type ACTIVATE_STAGE_2A exactly'
+        description: 'For deploy, type ACTIVATE_STAGE_2A or ACTIVATE_STAGE_2B to match participation_enabled'
         type: string
         required: false
       expected_commit:
@@ -53,6 +61,8 @@ jobs:
           CONFIRMATION: ${{ inputs.confirmation }}
           DATABASE_BACKUP_VERIFIED: ${{ inputs.database_backup_verified }}
           BACKEND_READY_VERIFIED: ${{ inputs.backend_ready_verified }}
+          PARTICIPATION_ENABLED: ${{ inputs.participation_enabled == true && 'true' || 'false' }}
+          GRADING_ACCEPTANCE_VERIFIED: ${{ inputs.grading_acceptance_verified }}
           EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
           set -euo pipefail
@@ -60,7 +70,12 @@ jobs:
             [[ "$GITHUB_REF" == refs/heads/main ]]
             [[ "$ACTION" == check || "$ACTION" == deploy ]]
             if [[ "$ACTION" == deploy ]]; then
-              [[ "$CONFIRMATION" == ACTIVATE_STAGE_2A && "$DATABASE_BACKUP_VERIFIED" == true && "$BACKEND_READY_VERIFIED" == true ]]
+              [[ "$DATABASE_BACKUP_VERIFIED" == true && "$BACKEND_READY_VERIFIED" == true ]]
+              if [[ "$PARTICIPATION_ENABLED" == true ]]; then
+                [[ "$CONFIRMATION" == ACTIVATE_STAGE_2B && "$GRADING_ACCEPTANCE_VERIFIED" == true ]]
+              else
+                [[ "$PARTICIPATION_ENABLED" == false && "$CONFIRMATION" == ACTIVATE_STAGE_2A ]]
+              fi
               [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
             fi
           else
@@ -100,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/verify-hosting-release.sh
-          node --test scripts/verify-hosting-release.test.mjs scripts/stage2a-release-guards.test.mjs
+          node --test scripts/verify-hosting-release.test.mjs scripts/stage2a-release-guards.test.mjs scripts/provision-communication-staff.test.mjs
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -111,6 +126,8 @@ jobs:
           PY
 
       - name: Enforce Flutter lockfile, run static checks, tests, and build release bundle
+        env:
+          PARTICIPATION_ENABLED: ${{ inputs.participation_enabled == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
           flutter pub get --enforce-lockfile
@@ -131,7 +148,7 @@ jobs:
             test/classroom_surface_test.dart
           flutter build web --release --no-wasm-dry-run --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true \
             --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true \
-            --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=false
+            --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION="$PARTICIPATION_ENABLED"
           npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
           npm --prefix teacher-tools-preview run build
           rm -rf build/web/teaching-studio
@@ -161,7 +178,7 @@ jobs:
               'tree': git('rev-parse', 'HEAD^{tree}'),
               'flutter': '3.38.9',
               'liveClassroomV2': True,
-              'features': {'cloudGradingPeriods': True, 'cloudClassroomParticipation': False},
+              'features': {'cloudGradingPeriods': True, 'cloudClassroomParticipation': os.environ['PARTICIPATION_ENABLED'] == 'true'},
               'run': os.environ['GITHUB_RUN_ID'],
               'files': files,
           }
@@ -211,12 +228,19 @@ jobs:
           CONFIRMATION: ${{ inputs.confirmation }}
           DATABASE_BACKUP_VERIFIED: ${{ inputs.database_backup_verified }}
           BACKEND_READY_VERIFIED: ${{ inputs.backend_ready_verified }}
+          PARTICIPATION_ENABLED: ${{ inputs.participation_enabled == true && 'true' || 'false' }}
+          GRADING_ACCEPTANCE_VERIFIED: ${{ inputs.grading_acceptance_verified }}
           EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           [[ "$GITHUB_REF" == refs/heads/main ]]
-          [[ "$CONFIRMATION" == ACTIVATE_STAGE_2A && "$DATABASE_BACKUP_VERIFIED" == true && "$BACKEND_READY_VERIFIED" == true ]]
+          [[ "$DATABASE_BACKUP_VERIFIED" == true && "$BACKEND_READY_VERIFIED" == true ]]
+          if [[ "$PARTICIPATION_ENABLED" == true ]]; then
+            [[ "$CONFIRMATION" == ACTIVATE_STAGE_2B && "$GRADING_ACCEPTANCE_VERIFIED" == true ]]
+          else
+            [[ "$PARTICIPATION_ENABLED" == false && "$CONFIRMATION" == ACTIVATE_STAGE_2A ]]
+          fi
           [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$GITHUB_SHA" == "$EXPECTED_COMMIT" ]]
 
@@ -231,6 +255,7 @@ jobs:
 
       - name: Verify downloaded candidate SHA manifest, commit identity, and Hosting-only config
         env:
+          PARTICIPATION_ENABLED: ${{ inputs.participation_enabled == true && 'true' || 'false' }}
           EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
           set -euo pipefail
@@ -244,7 +269,7 @@ jobs:
           assert m['tree'] == git('rev-parse', 'HEAD^{tree}')
           assert m['flutter'] == '3.38.9'
           assert m['liveClassroomV2'] is True
-          assert m['features'] == {'cloudGradingPeriods': True, 'cloudClassroomParticipation': False}
+          assert m['features'] == {'cloudGradingPeriods': True, 'cloudClassroomParticipation': os.environ['PARTICIPATION_ENABLED'] == 'true'}
           actual = {
               p.relative_to(root).as_posix()
               for p in root.rglob('*')
@@ -314,6 +339,8 @@ jobs:
 
       - name: Record production Hosting release receipt
         if: always()
+        env:
+          PARTICIPATION_ENABLED: ${{ inputs.participation_enabled == true && 'true' || 'false' }}
         run: |
           mkdir -p release-receipt
           for receipt in candidate/{baseline,backup}-release.json; do
@@ -323,7 +350,7 @@ jobs:
             "Run: $GITHUB_RUN_ID" \
             "Commit: $GITHUB_SHA" \
             "Flutter: 3.38.9" \
-            "Flags: grading=true participation=false" \
+            "Flags: ClassroomV2=true grading=true participation=$PARTICIPATION_ENABLED" \
             "Target: gradeflow-20260113:live" \
             "Backup: $(cat candidate/backup-channel.txt 2>/dev/null || echo NOT_CREATED)" \
             > release-receipt/release.txt
