@@ -52,7 +52,13 @@ export function normalizeStaffRecord(raw) {
   if (!ALLOWED_ROLES.has(role)) {
     throw new Error(`Invalid role "${role}" for ${uid}; expected admin, deptLead, or teacher.`);
   }
+  if (raw.active !== undefined && typeof raw.active !== 'boolean') {
+    throw new Error(`active must be a boolean for ${uid}.`);
+  }
   const active = raw.active !== false;
+  if (raw.audienceIds !== undefined && !Array.isArray(raw.audienceIds)) {
+    throw new Error(`audienceIds must be an array for ${uid}.`);
+  }
   const rawAudiences = Array.isArray(raw.audienceIds)
     ? raw.audienceIds.map((v) => assertSafeSegment(v, 'audienceId'))
     : ['school_all'];
@@ -60,6 +66,17 @@ export function normalizeStaffRecord(raw) {
   if (active) audienceSet.add('school_all');
 
   const displayName = typeof raw.displayName === 'string' ? raw.displayName.trim() : '';
+  if (!displayName || displayName.length > 160) {
+    throw new Error(`A displayName of 1–160 characters is required for ${uid}.`);
+  }
+  if (raw.canPublishAudiences !== undefined && !Array.isArray(raw.canPublishAudiences)) {
+    throw new Error(`canPublishAudiences must be an array for ${uid}.`);
+  }
+  const canPublishAudiences = [...new Set((raw.canPublishAudiences ?? [])
+    .map((v) => assertSafeSegment(v, 'canPublishAudience')))];
+  if (canPublishAudiences.some((audience) => !audienceSet.has(audience))) {
+    throw new Error(`Publishing permissions must be within audienceIds for ${uid}.`);
+  }
   const email = typeof raw.email === 'string' ? raw.email.trim() : '';
   const department = typeof raw.department === 'string' ? raw.department.trim() : '';
 
@@ -67,7 +84,9 @@ export function normalizeStaffRecord(raw) {
     active,
     schoolKey,
     role,
+    displayName,
     audienceIds: Array.from(audienceSet),
+    canPublishAudiences,
   };
   const directoryDoc = displayName
     ? {
@@ -108,25 +127,30 @@ export function buildProvisioningPlan(records) {
   return plan;
 }
 
+export function loadAdminSdk() {
+  const require = createRequire(path.resolve('functions/package.json'));
+  return {adminApp: require('firebase-admin/app'), adminFs: require('firebase-admin/firestore')};
+}
+
 async function applyPlan(plan, projectId) {
-  const require = createRequire(import.meta.url);
-  const adminApp = require(path.resolve('functions/node_modules/firebase-admin/app'));
-  const adminFs = require(path.resolve('functions/node_modules/firebase-admin/firestore'));
+  const {adminApp, adminFs} = loadAdminSdk();
   if (adminApp.getApps().length === 0) {
     adminApp.initializeApp({ projectId });
   }
   const db = adminFs.getFirestore();
   for (const item of plan) {
-    await db.doc(item.accessPath).set(
+    const batch = db.batch();
+    batch.set(db.doc(item.accessPath),
       { ...item.accessDoc, updatedAt: adminFs.FieldValue.serverTimestamp() },
       { merge: true },
     );
     if (item.directoryPath && item.directoryDoc) {
-      await db.doc(item.directoryPath).set(
+      batch.set(db.doc(item.directoryPath),
         { ...item.directoryDoc, updatedAt: adminFs.FieldValue.serverTimestamp() },
         { merge: true },
       );
     }
+    await batch.commit();
   }
 }
 
