@@ -29,3 +29,13 @@ test('Hosting publication is gated and carries only Stage 2A flags', () => {
   assert.match(source, /firebase deploy --only hosting --project gradeflow-20260113/);
   assert.doesNotMatch(source, /firebase deploy --only (functions|firestore|storage)/);
 });
+
+test('both live publication workflows preserve approved Classroom V2', () => {
+  for (const file of ['publish-instructos-live-candidate-20261203.yml', 'publish-stage2a-grading-vault-20261204.yml']) {
+    const workflow = readFileSync('.github/workflows/' + file, 'utf8');
+    const build = workflow.split('\n').find(line => line.trim().startsWith('flutter build web'));
+    assert.ok(build?.includes('--dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true'), file);
+    assert.match(workflow, /test\/live_classroom_release_mode_test.dart/);
+    assert.match(workflow, /assert m\['liveClassroomV2'\] is True/);
+  }
+});
