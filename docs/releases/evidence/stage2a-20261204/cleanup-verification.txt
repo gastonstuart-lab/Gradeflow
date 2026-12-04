@@ -1,0 +1,12 @@
+Auth users: 0
+users: 0
+gradingPeriodBooks: 0
+classes: 0
+periods: 0
+operations: 0
+rollovers: 0
+students: 0
+categories: 0
+gradeItems: 0
+scores: 0
+exams: 0

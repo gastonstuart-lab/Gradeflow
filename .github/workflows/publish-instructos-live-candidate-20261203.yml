@@ -76,9 +76,9 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - name: Verify Node 20 Cloud Functions build and unit suite
+      - name: Verify Node 22 Cloud Functions build and unit suite
         run: |
           set -euo pipefail
           npm --prefix functions ci --ignore-scripts --no-audit --no-fund

@@ -227,4 +227,93 @@ Executed under owner-approved budget (`NT$100` setup / `NT$50/mo` recurring). Ze
 | **5. Pre-Cutover Firestore Export** | `gs://gradeflow-20260113-backups-ae1/pre-cutover-20261204`, op `ASAwNTJkZjE0NThlYTUtMzJiOC0yZWM0LWNiNDUtZTk3OTE4ZjIkGnNlbmlsZXBpcAkKMxI`, **`SUCCESSFUL`** (`2026-12-04T01:33:03Z`–`01:34:02Z`), **`8,307` documents** (`3,959,465` bytes). |
 | **6. Encrypted Off-Repo Auth Recovery** | Stored locally off-repo under `%USERPROFILE%\GradeFlow-Recovery\20261204\` via Windows DPAPI (`CurrentUser`), plaintext temp files deleted:<br>- `auth-users-20261204.json.dpapi` (`3` accounts, SHA-256: `D6915F769B52E96BAFAA27D9A392318B92FCD624D97EFF9BF02E43340525DE0F`)<br>- `auth-hash-config-20261204.json.dpapi` (`SCRYPT`, `rounds=8`, `memoryCost=14`, SHA-256: `A9AD89F4E8F820E1933D4D7D0B9F4E38B3DB4475759F5D374118462547DB86D9`) |
 | **7. Isolated Staging Environment** | `gradeflow-staging-20261204` (`77921732172`), linked to `billingAccounts/01346F-EE182F-1C5E5B`, `(default)` Firestore in `asia-east1` (`PITR` disabled), locked closed `firestore.rules` (`allow read, write: if false;`), Auth Email/Password initialized. |
-| **8. Staging Restore Verification & Purge** | - Firestore import op `AiA0MTE1YTBmYzAyMjYtNTgzYi1kZjY0LWI5ZjUtNTc4YWRhNTEkGnNlbmlsZXBpcAkKMxI` (**`SUCCESSFUL`**, `01:39:09Z`–`01:40:26Z`): **`8,307` / `8,307` documents** (`4,025,941` bytes).<br>- Auth `SCRYPT` import into staging: **`3` / `3` accounts** imported cleanly.<br>- Post-rehearsal cleanup: restored `schools`/`users` collections and all `3` staging Auth accounts purged (`0` Auth users and `0` restored Firestore docs remaining in staging). |
+| **8. Staging Restore Verification & Purge** | - Firestore import op `AiA0MTE1YTBmYzAyMjYtNTgzYi1kZjY0LWI5ZjUtNTc4YWRhNTEkGnNlbmlsZXBpcAkKMxI` (**`SUCCESSFUL`**, `01:39:09Z`–`01:40:26Z`): **`8,307` / `8,307` documents** (`4,025,941` bytes).<br>- Auth `SCRYPT` import into staging: **`3` / `3` accounts** imported cleanly; synthetic `SCRYPT` probe verified real `accounts:signInWithPassword` (`scryptSignInVerified: true`) and was purged.<br>- Post-rehearsal cleanup: restored `schools`/`users` collections and all staging Auth accounts purged (`0` Auth users and `0` restored Firestore docs remaining in staging). |
+
+---
+
+## 11. Stage 1 Production Publication Receipt (`2026-12-04` — Published)
+
+- **Existing Live Application URL:** `https://gradeflow-20260113.web.app`
+- **PR #200 Merged to `main`:** `acadaa7ec93166c9be16d9173b4dbcfb64801f57`
+- **Protected Workflow Run:** [`47247201883`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47247201883) (**`success`** — Job 1 `144753391151` + Job 2 `144755432937` approved via `production` environment)
+  - Candidate artifact: `instructos-hosting-candidate-47247201883` (`15794258381`, `35,984,960` bytes, `sha256:e1117e393bf3444586db037f752b55cdcfe9e11b36ce5690043f4de8147262d1`)
+  - Receipt artifact: `instructos-production-release-receipt` (`15794851718`, `859` bytes, `sha256:db5458c14f8aa3358d8f223a8725e82fcd1101ab9afeb0b0e7081756d9ef2bc4`)
+- **Pre-Publish Rollback Release:**
+  - Channel: `before-instructos-47247201883` (`https://gradeflow-20260113--before-instructos-47247201883-jfasbb6m.web.app`)
+  - Cloned Version: `projects/gradeflow-20260113/sites/gradeflow-20260113/versions/4f40a8ddcfe87768` (`2026-12-04T01:58:54Z`, expires `2026-12-11T01:58:54Z`)
+  - Rollback Command: `firebase hosting:clone gradeflow-20260113:before-instructos-47247201883 gradeflow-20260113:live --project gradeflow-20260113`
+- **Live Hosting Release & Verification:**
+  - Version: `projects/gradeflow-20260113/sites/gradeflow-20260113/versions/e09a4b22f2dd7094` (`825` files, `35,711,460` bytes, `2026-12-04T01:59:04Z`)
+  - `review-manifest.json`: `commit = acadaa7ec93166c9be16d9173b4dbcfb64801f57`, `tree = 9b644e36d06ed677bbc792834c750cd3b6e1b783`, `flutter = 3.38.9`, `run = 47247201883`, `822` tracked files
+  - Routes byte-verified (`200 OK` + SHA-256 match): `/`, `/os/home`, `/main.dart.js`, `/flutter_bootstrap.js`, `/teaching-studio/`, `/teaching-studio/index.html`, `/teaching-studio/pdfjs/web/viewer.html`, `/teaching-studio/pdfjs/web/gradeflow-pen.mjs`, `/teaching-studio/pdfjs/web/gradeflow-pen.css`, `/teaching-studio/pdfjs/build/pdf.worker.mjs`
+  - **Targeted Stage 1 Browser Acceptance (unauthenticated, zero real grades touched):** `/` sign-in view, `/os/home` SPA rewrite, `/teaching-studio/` whiteboard/toolbars, `/teaching-studio/pdfjs/web/viewer.html` + `gradeflow-pen.mjs` (`23/23` HTTP 200), and `/review-manifest.json` all rendered cleanly with `0` console errors and `0` failed requests.
+- **Stage 2 & Stage 3 Isolation Confirmed:** Active Firestore ruleset remains `bd02ad94-41f9-4b5d-a5d5-178a41cbeea3` (`2026-11-16T15:54:42Z`), deployed Cloud Functions remain `askInstructOS` only, and cloud grading-period/participation flags remain `false`.
+
+---
+
+## 12. Stage 2A Staging Verification & Exact Stage 2A / 2B Production Activation Approvals
+
+### A. Stage 2A Verification on `gradeflow-staging-20261204` (`2026-12-04`)
+
+- **Blocker Found & Fixed (PR [#202](https://github.com/gastonstuart-lab/Gradeflow/pull/202)):** Deploying Functions failed on `"node": "20"` (`Error: Runtime Node.js 20 was decommissioned on 2026-10-30`). Upgrading `functions/package.json` `engines.node` to `"22"` passed `tsc --noEmit` + `13/13` unit tests and deployed all 4 Stage 2 Cloud Functions (`us-central1`, `nodejs22`, `ACTIVE`) to `gradeflow-staging-20261204` with a 1-day Artifact Registry cleanup policy.
+- **Scoped Stage 2A Staging Rules:** Deployed owner-only `/users/{userId}/{document=**}`, `gradingPeriodBooks/{uid}/classes/{classId}` + `/periods/{periodId}` (`allow get` owner-only; `allow list, write: if false`), and kept Communication Centre closed.
+- **Live Staging Verification (`PASS 1`–`PASS 6`, synthetic records purged afterward):**
+  1. Unauthenticated (`401`) and cross-teacher (`403`) `ensureClassroomParticipationPeriod` denied.
+  2. Legacy class adoption read-only, idempotent (`created: true` → `false`), preserving existing `/users/{uid}/classes/{classId}` scores (`80`) and exams (`90`) verbatim.
+  3. Scoped rules verified: owner `get` (`200`), owner `list` (`403`), direct `PATCH`/`DELETE` (`403`), cross-teacher/unauth `get` (`403`), Communication paths (`403`).
+  4. Server rollover sealed `period-initial` (`results.s1.finalGrade = 85`, `s2 = null`), seeded 20-item `term-2` (`2/6/6/6`) preserving custom weights (`35/25/20/20`, `50/50` split), handled replay (`replayed: true`) and stale/mismatched CAS (`409`).
+  5. Active edits (`revision: 2`), sealed immutability (`409`), `schemaVersion: 2` old-client fence, and `recordClassroomParticipation` (`start`/`deduct`/`undo` + server ledger preservation) passed.
+  6. Sealed archive survived deletion of `/users/{uid}/classes/{classId}`.
+- **Historical Excel Parity & Old-Client Compatibility:** Reused verified Dart suites `test/grading_period_test.dart` & `test/period_gradebook_workspace_test.dart` (exact `ExportService` cell-for-cell XLSX parity for legacy/native periods and rejection of unsupported `schemaVersion`).
+
+### B. Exact Production Activation Approval Needed (Stage 2A, Then Stage 2B)
+
+> **Hold Boundary:** Keep Communication Centre (`Stage 3`: `communicationAccess`, `schools/**`, `storage.rules`, `getAuthorizedStaffDocumentPdf`) **completely un-deployed and separate**.
+
+1. **Stage 2A Approval (Grading Periods, Previous-Score Vault & Historical Excel — `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION` stays `false`):**
+   - Approve merging PR [#202](https://github.com/gastonstuart-lab/Gradeflow/pull/202) (`functions/package.json` `engines.node: "22"`).
+   - Approve adding **only** the 8-line `gradingPeriodBooks` read-only (`allow get`, `allow list, write: if false`) rule to `firestore.rules` and deploying `firestore:rules` to `gradeflow-20260113`.
+   - Approve deploying `ensureClassroomParticipationPeriod`, `rolloverGradingPeriod`, `updateActiveGradingPeriod`, and `recordClassroomParticipation` (`nodejs22`) to `gradeflow-20260113` (retaining `askInstructOS` with `OPENAI_API_KEY`).
+   - Approve rebuilding & deploying Stage 2A Hosting (`--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true`, leaving `GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=false`) via a reviewed release workflow, followed by owner smoke-test of adoption, rollover, and historical Excel export.
+2. **Stage 2B Approval (Persistent Classroom Participation — Separate Sign-Off After Stage 2A Smoke Pass):**
+   - After owner confirms Stage 2A smoke test passes in live GradeFlow, separately approve rebuilding & deploying Hosting with both `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true` and `--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true`.
+   - Rollback trigger restores the prior Hosting version (`firebase hosting:clone`) while leaving `gradingPeriodBooks/**` archives and receipts intact.
+
+
+## 13. Codex Continuation
+
+### Reviewed checkpoint
+
+- PR #201 complete diff at `c99aeb21655119302139516742e80f0730de704d`: two documents only. Independently confirmed Stage 1 run successful and current live manifest at `acadaa7ec93166c9be16d9173b4dbcfb64801f57`, run `47247201883`, 822 files.
+- Draft #202 complete diff at `e50ed359a991ccd6cba4f0b230a5e4b2e0887c20`: runtime setting only. Found and aligned root lockfile engine and Functions CI to Node 22 without changing dependency versions.
+- Consolidated branch starts from current `main acadaa7` and carries both original PRs' content. Owner can merge the consolidated PR, then close #201/#202 as superseded. No merge performed.
+- Independently confirmed staging: four ACTIVE/nodejs22 functions; Firestore asia-east1; ruleset `8b36b955-8f02-4162-93d9-c5f8eff33d21`. Recovered/reviewed original probe, replayed PASS 1-6 without using Antigravity, then independently verified zero Auth users and zero documents in all fixture collection groups, including orphan subcollections. [Raw evidence](evidence/stage2a-20261204/README.md).
+- Local checks: clean locked Node 22.23.2 install, TypeScript lint/build, 13 function tests; 31 Dart grading-period/workspace/backend compatibility tests (historical Excel parity included); 4 Hosting byte-verification tests; 9 publication guard tests; YAML and all shell-block syntax; isolated emulator checks against the actual candidate firestore.rules. All PASS. Full Flutter/Studio release bundle remains a PR CI gate, not claimed locally.
+
+### Security review
+
+Candidate rules add owner get only on class books and period documents. Lists, writes, operations and rollover receipts remain denied. Existing users ownership and Communication containment stay intact. Storage rules, indexes, app code and Functions source are unchanged. Candidate emulator confirmed owner get/no-list/no-write, cross-owner/unauth denial, private receipts, Communication denial and retained legacy ownership.
+
+Production metadata read only: askInstructOS ACTIVE/nodejs20, revision `askinstructos-00005-zuk`, OPENAI_API_KEY binding version 1. No secret value read. Shared package engine 22 changes future deployments only: exact selective deployment must exclude askInstructOS and getAuthorizedStaffDocumentPdf.
+
+Separate `publish-stage2a-grading-vault-20261204.yml` fixes grading=true / participation=false, records flags in the manifest and rechecks the downloaded artifact. Deployment requires manual main dispatch, exact full SHA, ACTIVATE_STAGE_2A, backup and backend verification, both CI jobs and existing production owner approval. Confirmed production environment reviewer is the owner and allowed branch is main only. WIF stays scoped to original project. Hosting-only config and selector exclude rules/Functions/Storage. Rollback channel version must match baseline before live replacement. No IAM, secret, billing, production data or resource changed. Safe to proceed with review; production blocked on explicit owner approval and green candidate CI. Stage 2B/3 remain off.
+
+### Exact owner approval and activation order
+
+Owner must approve the final pushed checkpoint SHA shown in the PR/chat, covering:
+
+1. Merge the consolidated preparation PR. Confirm resulting main tree equals approved release tree; obtain renewed review if it differs. Record the resulting full main SHA as Hosting expected_commit.
+2. Confirm existing backup/recovery receipts are still suitable. Deploy only `firestore:rules` from approved source to `gradeflow-20260113`, compare active rules before/after. No indexes or Storage deployment.
+3. On Node 22, build Functions and deploy only this selector (never broad Functions or --force):
+
+   ```text
+   npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+   npm --prefix functions run build
+   firebase deploy --project gradeflow-20260113 --only functions:ensureClassroomParticipationPeriod,functions:rolloverGradingPeriod,functions:updateActiveGradingPeriod,functions:recordClassroomParticipation
+   ```
+
+   Four functions must be ACTIVE/nodejs22. Compare before/after askInstructOS runtime, revision and secret binding to baseline. No secret change or Stage 3 function approved.
+4. Dispatch Stage 2A Hosting workflow on resulting exact main SHA, action=deploy, confirmation=ACTIVATE_STAGE_2A, expected_commit=<full reviewed main SHA>, database_backup_verified=true and backend_ready_verified=true only after those checks pass. Owner approves production environment. Grading true; participation false.
+5. Owner performs live adoption, rollover and historical Excel comparison on an explicitly chosen class. Those actions create/seal real grading records and are not authorized by this preparation checkpoint. No autonomous real-data probes, migrations, bulk adoption, edits or deletion. Record acceptance before separate Stage 2B approval.
+
+Rollback: restore workflow-created `before-stage2a-<run>` Hosting channel. Preserve vault and receipts. Hosting rollback does not undo adoption/sealing; do not delete archives or remove read access without separate review. Do not redeploy askInstructOS to roll back Stage 2A. Stage 2B/3 remain disabled.

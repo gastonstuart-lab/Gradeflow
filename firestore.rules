@@ -8,6 +8,15 @@ service cloud.firestore {
     match /users/{userId}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
+    // Stage 2A: owner gets only; all vault writes remain server-owned.
+    match /gradingPeriodBooks/{uid}/classes/{classId} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+      match /periods/{periodId} {
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow list, write: if false;
+      }
+    }
     // Temporary containment: shared Messages stays closed until reviewed
     // school/channel grants and the verified client are ready together.
     match /schools/{schoolKey}/communicationChannels/{document=**} {
