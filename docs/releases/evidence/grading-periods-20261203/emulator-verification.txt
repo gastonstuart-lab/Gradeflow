@@ -1,0 +1,87 @@
+﻿i  emulators: Starting emulators: auth, functions, firestore
+i  emulators: Detected demo project ID "demo-gradeflow-v2-staging", emulated services will use a demo configuration and attempts to access non-emulated services for this project will fail.
+!  emulators: It seems that you are running multiple instances of the emulator suite for project demo-gradeflow-v2-staging. This may result in unexpected behavior.
+!  eventarc: Eventarc Emulator unable to start on port 9299, starting on 9300 instead.
+!  tasks: Cloud Tasks Emulator unable to start on port 9499, starting on 9500 instead.
+i  firestore: Firestore Emulator logging to firestore-debug.log
++  firestore: Firestore Emulator UI websocket is running on 19150.
+i  functions: Watching "C:\Users\Stuart\Projects\Gradeflow\functions" for Cloud Functions...
+!  functions: package.json indicates an outdated version of firebase-functions. Please upgrade using npm install --save firebase-functions@latest in your functions directory.
+!  functions: Please note that there will be breaking changes when you upgrade.
+!  functions: Your requested "node" version "20" doesn't match your global version "24". Using node@24 from host.
+Serving at port 8420
+
++  functions: Loaded functions definitions from source: recordClassroomParticipation, ensureClassroomParticipationPeriod, rolloverGradingPeriod, updateActiveGradingPeriod, getAuthorizedStaffDocumentPdf, askInstructOS.
++  functions[us-central1-recordClassroomParticipation]: http function initialized (http://127.0.0.1:15001/demo-gradeflow-v2-staging/us-central1/recordClassroomParticipation).
++  functions[us-central1-ensureClassroomParticipationPeriod]: http function initialized (http://127.0.0.1:15001/demo-gradeflow-v2-staging/us-central1/ensureClassroomParticipationPeriod).
++  functions[us-central1-rolloverGradingPeriod]: http function initialized (http://127.0.0.1:15001/demo-gradeflow-v2-staging/us-central1/rolloverGradingPeriod).
++  functions[us-central1-updateActiveGradingPeriod]: http function initialized (http://127.0.0.1:15001/demo-gradeflow-v2-staging/us-central1/updateActiveGradingPeriod).
++  functions[us-central1-getAuthorizedStaffDocumentPdf]: http function initialized (http://127.0.0.1:15001/demo-gradeflow-v2-staging/us-central1/getAuthorizedStaffDocumentPdf).
++  functions[us-central1-askInstructOS]: http function initialized (http://127.0.0.1:15001/demo-gradeflow-v2-staging/us-central1/askInstructOS).
+i  Running script: node staging-tests/grading-periods-participation-emulator.test.mjs
+i  functions: Beginning execution of "us-central1-ensureClassroomParticipationPeriod"
+>  {"verifications":{"app":"MISSING","auth":"MISSING"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-ensureClassroomParticipationPeriod" in 18.1971ms
+i  functions: Beginning execution of "us-central1-ensureClassroomParticipationPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-ensureClassroomParticipationPeriod" in 1557.0478ms
+PASS 1: unauthenticated and cross-teacher period bootstrap denied
+i  functions: Beginning execution of "us-central1-ensureClassroomParticipationPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"RyosYexXwi74GOLREjgGfbik7VuZ","classId":"cls-1796289594968","created":true,"activePeriodId":"period-initial","severity":"INFO","message":"Grading period book ensured"}
+i  functions: Finished "us-central1-ensureClassroomParticipationPeriod" in 135.1954ms
+i  functions: Beginning execution of "us-central1-ensureClassroomParticipationPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"RyosYexXwi74GOLREjgGfbik7VuZ","classId":"cls-1796289594968","created":false,"activePeriodId":"period-initial","severity":"INFO","message":"Grading period book ensured"}
+i  functions: Finished "us-central1-ensureClassroomParticipationPeriod" in 117.8624ms
+PASS 2: owner bootstrap adopts legacy records verbatim and stays idempotent
+PASS 3: gradingPeriodBooks read-only owner rules and isolation enforced
+i  functions: Beginning execution of "us-central1-rolloverGradingPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"RyosYexXwi74GOLREjgGfbik7VuZ","classId":"cls-1796289594968","sourcePeriodId":"period-initial","nextPeriodId":"term-2","revision":1,"replayed":false,"severity":"INFO","message":"Grading period rollover completed"}
+i  functions: Finished "us-central1-rolloverGradingPeriod" in 369.6544ms
+i  functions: Beginning execution of "us-central1-rolloverGradingPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"RyosYexXwi74GOLREjgGfbik7VuZ","classId":"cls-1796289594968","sourcePeriodId":"period-initial","nextPeriodId":"term-2","revision":1,"replayed":true,"severity":"INFO","message":"Grading period rollover completed"}
+i  functions: Finished "us-central1-rolloverGradingPeriod" in 61.2522ms
+i  functions: Beginning execution of "us-central1-rolloverGradingPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-rolloverGradingPeriod" in 36.5169ms
+i  functions: Beginning execution of "us-central1-rolloverGradingPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-rolloverGradingPeriod" in 20.4226ms
+PASS 4: server rollover vaults legacy results, seeds 20 defaults, and handles replay/stale CAS
+i  functions: Beginning execution of "us-central1-updateActiveGradingPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-updateActiveGradingPeriod" in 511.7841ms
+i  functions: Beginning execution of "us-central1-updateActiveGradingPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-updateActiveGradingPeriod" in 43.775ms
+PASS 5: active period saves cleanly while archived period remains immutable
+i  functions: Beginning execution of "us-central1-recordClassroomParticipation"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"RyosYexXwi74GOLREjgGfbik7VuZ","classId":"cls-1796289594968","periodId":"term-2","kind":"start","revision":3,"replayed":false,"severity":"INFO","message":"Classroom participation recorded"}
+i  functions: Finished "us-central1-recordClassroomParticipation" in 435.745ms
+i  functions: Beginning execution of "us-central1-recordClassroomParticipation"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"RyosYexXwi74GOLREjgGfbik7VuZ","classId":"cls-1796289594968","periodId":"term-2","kind":"deduct","revision":4,"replayed":false,"severity":"INFO","message":"Classroom participation recorded"}
+i  functions: Finished "us-central1-recordClassroomParticipation" in 54.8668ms
+i  functions: Beginning execution of "us-central1-recordClassroomParticipation"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"RyosYexXwi74GOLREjgGfbik7VuZ","classId":"cls-1796289594968","periodId":"term-2","kind":"undo","revision":5,"replayed":false,"severity":"INFO","message":"Classroom participation recorded"}
+i  functions: Finished "us-central1-recordClassroomParticipation" in 60.7088ms
+i  functions: Beginning execution of "us-central1-updateActiveGradingPeriod"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-updateActiveGradingPeriod" in 53.9406ms
+PASS 6: server participation start/deduct/undo and server-owned ledger preservation verified
+PASS 7: archived grading period survives class deletion
++  Script exited successfully (code 0)
+i  emulators: Shutting down emulators.
+i  functions: Stopping Functions Emulator
+i  firestore: Stopping Firestore Emulator
+!  Firestore Emulator has exited upon receiving signal: SIGINT
+i  auth: Stopping Authentication Emulator
+i  eventarc: Stopping Eventarc Emulator
+i  tasks: Stopping Cloud Tasks Emulator
+i  hub: Stopping emulator hub
+i  logging: Stopping Logging Emulator

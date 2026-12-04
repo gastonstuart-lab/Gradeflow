@@ -1,0 +1,151 @@
+teacher INITIAL Restricted Attendance Follow-Ups
+Signed in as Claire Synthetic · Only you and authorized Attendance Office staff can view your submitted attendance follow-ups.
+View Teacher Inbox →
+Teacher ↔ Office only
+0
+0
+0
+New follow-ups awaiting review
+Replied / in progress
+Marked handled today
+No late or absent lesson records require review.
+Home
+Planner
+Classes
+All Apps
+
+Running in emulator mode. Do not use with production credentials.
+office INITIAL Attendance Office View · Follow-Up Queue
+Authorized role view (Grace Synthetic Office) · Receive late/absent follow-ups directly from Class Attendance, reply to the teacher, or mark handled.
+View Teacher Inbox →
+Restricted office role
+0
+0
+0
+New follow-ups awaiting review
+Replied / in progress
+Marked handled today
+No late or absent lesson records require review.
+Home
+Planner
+Classes
+All Apps
+
+Running in emulator mode. Do not use with production credentials.
+PASS integrated Office deep link
+PASS actual teacher write, private note, Office live update, reply and handling
+PASS handled absence corrected to present disappears from Office follow-ups
+PASS simultaneous first conversation creation resolves to one thread
+PASS real first conversation and cross-context message delivery
+PASS direct reply bodies and unread/read indicator
+PAGE_ERRORS []
+FAILURE PAGE 0 Back to Home
+Communication
+Staff only
+Notices
+Messages
+Documents 1
+Messages
+New 1:1
+Hide list
+Signed in: Claire Synthetic
+Search scoped thread & colleague names
+Grace Synthetic Office (Confidential)
+Confidential 1:1 · Grace Synthetic Office (2)
+Details
+1:1 COLLEAGUES & CONFIDENTIAL ADMIN
+Grace Synthetic Office (Confidential) Confidential 1:1 · Grace Synthetic Office (2) Synthetic Office direct reply
+DEPARTMENT SPACES
+Science Department 1 PDF Synthetic review Shared staff notes & resources
+CLASS STAFF SPACES
+Grade 7B Staff Synthetic class coordination Shared staff notes & resources
+Claire Synthetic You · Today · 15:06 Synthetic independent account message CS
+GO Grace Synthetic Office Administration Office · Today · 15:06 Synthetic Office direct reply
+Send to Grace Synthetic Office
+To: Confidential 1:1 · Grace Synthetic Office (2)
+Ctrl+Enter to send · Drafts saved
+Home
+Planner
+Classes
+All Apps
+
+Running in emulator mode. Do not use with production credentials.
+FAILURE PAGE 1 Back to Home
+Communication
+Office View
+Staff only
+Notices
+Messages
+Documents 1
+Messages
+New 1:1
+Hide list
+Signed in: Grace Synthetic Office
+Search scoped thread & colleague names
+Claire Synthetic
+Colleague 1:1 · Claire Synthetic (2)
+Details
+1:1 COLLEAGUES & CONFIDENTIAL ADMIN
+Claire Synthetic Colleague 1:1 · Claire Synthetic (2) Synthetic Office direct reply
+DEPARTMENT SPACES
+Science Department 1 PDF Synthetic review Shared staff notes & resources
+CLASS STAFF SPACES
+Grade 7B Staff Synthetic class coordination Shared staff notes & resources
+CS Claire Synthetic Teacher · Today · 15:06 Synthetic independent account message
+Grace Synthetic Office You · Today · 15:06 Synthetic Office direct reply GO
+Send to Claire Synthetic
+To: Colleague 1:1 · Claire Synthetic (2)
+Ctrl+Enter to send · Drafts saved
+Home
+Planner
+Classes
+All Apps
+
+Running in emulator mode. Do not use with production credentials.
+C:\Users\Stuart\Documents\Codex\2026-12-03\referenced-chatgpt-conversation-this-is-an\work\Gradeflow\node_modules\playwright\lib\matchers\expect.js:224
+        return matcher.call(target, ...args);
+                       ^
+
+A [Error]: expect(locator).toHaveValue(expected) failed
+
+Locator:  getByRole('textbox').last()
+Expected: "Private draft retained across tabs"
+Received: ""
+Timeout:  5000ms
+
+Call log:
+  - Expect "to.have.value" with timeout 5000ms
+  - waiting for getByRole('textbox').last()
+    8 × locator resolved to <textarea autocorrect="off" spellcheck="false" autocomplete="off" data-semantics-role="text-field"></textarea>
+      - unexpected value ""
+
+    at Proxy.<anonymous> (C:\Users\Stuart\Documents\Codex\2026-12-03\referenced-chatgpt-conversation-this-is-an\work\Gradeflow\node_modules\playwright\lib\matchers\expect.js:224:24)
+    at file:///C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/staging-tests/communication-browser-review.mjs:140:49 {
+  matcherResult: {
+    name: 'toHaveValue',
+    expected: 'Private draft retained across tabs',
+    message: 'expect(locator).toHaveValue(expected) failed\n' +
+      '\n' +
+      "Locator:  getByRole('textbox').last()\n" +
+      'Expected: "Private draft retained across tabs"\n' +
+      'Received: ""\n' +
+      'Timeout:  5000ms\n' +
+      '\n' +
+      'Call log:\n' +
+      '  - Expect "to.have.value" with timeout 5000ms\n' +
+      "  - waiting for getByRole('textbox').last()\n" +
+      '    8 × locator resolved to <textarea autocorrect="off" spellcheck="false" autocomplete="off" data-semantics-role="text-field"></textarea>\n' +
+      '      - unexpected value ""\n',
+    pass: false,
+    actual: '',
+    log: [
+      '  - Expect "to.have.value" with timeout 5000ms',
+      "  - waiting for getByRole('textbox').last()",
+      '    8 × locator resolved to <textarea autocorrect="off" spellcheck="false" autocomplete="off" data-semantics-role="text-field"></textarea>',
+      '      - unexpected value ""'
+    ],
+    timeout: 5000
+  }
+}
+
+Node.js v22.23.2

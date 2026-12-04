@@ -1,0 +1,57 @@
+i  emulators: Starting emulators: auth, functions, firestore, storage
+i  emulators: Detected demo project ID "demo-gradeflow-v2-staging", emulated services will use a demo configuration and attempts to access non-emulated services for this project will fail.
+i  firestore: Firestore Emulator logging to firestore-debug.log
++  firestore: Firestore Emulator UI websocket is running on 9150.
+i  functions: Watching "C:\Users\Stuart\Documents\Codex\2026-12-03\referenced-chatgpt-conversation-this-is-an\work\Gradeflow\functions" for Cloud Functions...
+!  functions: package.json indicates an outdated version of firebase-functions. Please upgrade using npm install --save firebase-functions@latest in your functions directory.
+!  functions: Please note that there will be breaking changes when you upgrade.
+!  functions: Your requested "node" version "20" doesn't match your global version "22". Using node@22 from host.
+Serving at port 8225
+
++  functions: Loaded functions definitions from source: recordClassroomParticipation, getAuthorizedStaffDocumentPdf, askInstructOS.
++  functions[us-central1-recordClassroomParticipation]: http function initialized (http://127.0.0.1:5001/demo-gradeflow-v2-staging/us-central1/recordClassroomParticipation).
++  functions[us-central1-getAuthorizedStaffDocumentPdf]: http function initialized (http://127.0.0.1:5001/demo-gradeflow-v2-staging/us-central1/getAuthorizedStaffDocumentPdf).
++  functions[us-central1-askInstructOS]: http function initialized (http://127.0.0.1:5001/demo-gradeflow-v2-staging/us-central1/askInstructOS).
+i  Running script: node staging-tests/communication-unified-emulator.test.mjs
+  ✓ [1] classroom-participation-emulator rule merge syntax compatible
+  ✓ [2] Teacher /users/{uid} boundary & legacy communicationChannels fail-closed
+  ✓ [3] communicationAccess allow get only (no collection list, peer read, or client write)
+  ✓ [4] B1 notices publisher gating, audience/revocation, receipts privacy & cross-school isolation
+  ✓ [5] B2 staffDirectory, 1:1 thread isolation, message immutability & readStates
+  ✓ [6] C staffSpaces audience enforcement, immutable space messages & sharedDocuments metadata
+  ✓ [7] D attendance records, Office handling, Teacher<->Office replies & strict private notes isolation
+  ✓ [8] storage.staging.rules blocks unauthorized Storage reads and all client writes
+i  functions: Beginning execution of "us-central1-getAuthorizedStaffDocumentPdf"
+>  {"verifications":{"app":"MISSING","auth":"MISSING"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-getAuthorizedStaffDocumentPdf" in 29.9554ms
+i  functions: Beginning execution of "us-central1-getAuthorizedStaffDocumentPdf"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-getAuthorizedStaffDocumentPdf" in 3625.303ms
+i  functions: Beginning execution of "us-central1-getAuthorizedStaffDocumentPdf"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-getAuthorizedStaffDocumentPdf" in 94.0133ms
+i  functions: Beginning execution of "us-central1-getAuthorizedStaffDocumentPdf"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-getAuthorizedStaffDocumentPdf" in 69.8711ms
+i  functions: Beginning execution of "us-central1-getAuthorizedStaffDocumentPdf"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+>  {"uid":"ZLtkkrqyPfSj6alIQFm5gobGZ6sL","schoolKey":"demo-academy-1796261650539","docId":"doc-lab","byteLength":51,"severity":"INFO","message":"Served authorized staff PDF"}
+i  functions: Finished "us-central1-getAuthorizedStaffDocumentPdf" in 1529.2581ms
+  ✓ [9] getAuthorizedStaffDocumentPdf delivers exact Storage PDF bytes to authorized member
+i  functions: Beginning execution of "us-central1-getAuthorizedStaffDocumentPdf"
+>  {"verifications":{"app":"MISSING","auth":"VALID"},"logging.googleapis.com/labels":{"firebase-log-type":"callable-request-verification"},"severity":"DEBUG","message":"Callable request verification passed"}
+i  functions: Finished "us-central1-getAuthorizedStaffDocumentPdf" in 112.9935ms
+  ✓ [10] getAuthorizedStaffDocumentPdf enforces instant permission revocation (0s TTL)
+
+ALL UNIFIED EMULATOR VERIFICATION CHECKS PASSED (10 checks/groups).
++  Script exited successfully (code 0)
+i  emulators: Shutting down emulators.
+i  functions: Stopping Functions Emulator
+i  firestore: Stopping Firestore Emulator
+!  Firestore Emulator has exited upon receiving signal: SIGINT
+i  auth: Stopping Authentication Emulator
+i  storage: Stopping Storage Emulator
+i  eventarc: Stopping Eventarc Emulator
+i  tasks: Stopping Cloud Tasks Emulator
+i  hub: Stopping emulator hub
+i  logging: Stopping Logging Emulator

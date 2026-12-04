@@ -1,6 +1,11 @@
+import 'dart:math' as math;
+
+import 'package:gradeflow/components/classroom/classroom_materials.dart';
+import 'package:gradeflow/screens/native_gradebook_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/seating/seating_canvas.dart';
+import 'package:gradeflow/components/seating/classroom_map_framing.dart';
 import 'package:gradeflow/components/seating/seating_toolbar.dart';
 import 'package:gradeflow/components/seating/student_assignment_sheet.dart';
 import 'package:gradeflow/components/seating/student_picker_sheet.dart';
@@ -12,8 +17,22 @@ import 'package:gradeflow/services/seating_service.dart';
 class SeatingDesignerView extends StatefulWidget {
   final String classId;
   final List<Student> students;
+  final ValueChanged<String>? onSeatSelected;
   final bool autoLoad;
+  final bool premiumAppearance;
+  final bool simplifiedArrange;
+  final bool plannerV2;
+  final int fitRevision;
+  final double zoomFactor;
+  final String? selectedTableId;
+  final ValueChanged<String>? onTableSelected;
+  final bool allowSeatReassignment;
+  final String? scoreCategory;
+  final String? highlightedStudentId;
+  final String? highlightedTableId;
   final bool presentationMode;
+  final bool interactive;
+  final bool editRoomMode;
   final bool showToolbar;
   final bool showStudentPanel;
   final bool showFullScreenButton;
@@ -28,8 +47,22 @@ class SeatingDesignerView extends StatefulWidget {
     super.key,
     required this.classId,
     required this.students,
+    this.onSeatSelected,
     this.autoLoad = true,
+    this.premiumAppearance = false,
+    this.simplifiedArrange = false,
+    this.plannerV2 = false,
+    this.fitRevision = 0,
+    this.zoomFactor = 1,
+    this.selectedTableId,
+    this.onTableSelected,
+    this.allowSeatReassignment = true,
+    this.scoreCategory,
+    this.highlightedStudentId,
+    this.highlightedTableId,
     this.presentationMode = false,
+    this.interactive = true,
+    this.editRoomMode = false,
     this.showToolbar = true,
     this.showStudentPanel = true,
     this.showFullScreenButton = true,
@@ -48,6 +81,15 @@ class SeatingDesignerView extends StatefulWidget {
 class _SeatingDesignerViewState extends State<SeatingDesignerView> {
   bool _designMode = false;
   String? _loadedClassId;
+  final TransformationController _premiumViewport = TransformationController();
+  String? _framedLayoutAndSize;
+  double _fitScale = 1;
+
+  @override
+  void dispose() {
+    _premiumViewport.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -64,6 +106,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     if (oldWidget.classId != widget.classId ||
         oldWidget.autoLoad != widget.autoLoad) {
       _loadedClassId = null;
+      _framedLayoutAndSize = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _ensureLoaded();
@@ -90,6 +133,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
         final layouts = service.layoutsForClass(widget.classId);
         final active = service.activeLayout(widget.classId);
         final studentsById = {for (final s in widget.students) s.studentId: s};
+        final effectiveDesignMode = widget.editRoomMode || _designMode;
 
         if (service.isLoading && active == null) {
           return const Center(child: CircularProgressIndicator());
@@ -112,8 +156,10 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
         return LayoutBuilder(
           builder: (context, constraints) {
             final isNarrow = constraints.maxWidth < 900;
-            final crampedHeight = constraints.maxHeight < 460;
-            final showStudentPanel = widget.showStudentPanel && !crampedHeight;
+            // Avoid silently hiding a class's unseated roster on the
+            // Surface Pro or a compact laptop viewport.
+            final showStudentPanel =
+                widget.showStudentPanel && constraints.maxHeight >= 320;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -122,7 +168,8 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                     child: SeatingToolbar(
                       layouts: layouts,
                       activeLayoutId: active.layoutId,
-                      designMode: _designMode,
+                      designMode: effectiveDesignMode,
+                      showDesignModeToggle: !widget.editRoomMode,
                       onToggleDesignMode: () =>
                           setState(() => _designMode = !_designMode),
                       onSelectLayout: (id) =>
@@ -175,7 +222,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                       )),
                     ),
                   ),
-                if (widget.showUseHint && _designMode) ...[
+                if (widget.showUseHint && effectiveDesignMode) ...[
                   const SizedBox(height: 6),
                   _EditRoomHint(
                     hasSeats: active.seats.isNotEmpty,
@@ -201,7 +248,8 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                                 ),
                                 const SizedBox(height: 12),
                                 SizedBox(
-                                  height: 220,
+                                  height: (constraints.maxHeight * .36)
+                                      .clamp(132.0, 200.0),
                                   child: StudentListPanel(
                                     students: widget.students,
                                     assignedStudentIds: assignedStudentIds,
@@ -212,15 +260,17 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                             )
                           : Row(
                               children: [
-                                Expanded(
-                                  child: _buildCanvas(
-                                      context, service, active, studentsById),
-                                ),
-                                const SizedBox(width: 12),
+                                // Keep the unseated list on the left, clear of
+                                // Classroom's contextual right slide-out.
                                 StudentListPanel(
                                   students: widget.students,
                                   assignedStudentIds: assignedStudentIds,
                                   compact: false,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _buildCanvas(
+                                      context, service, active, studentsById),
                                 ),
                               ],
                             ),
@@ -242,78 +292,179 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface.withValues(
-          alpha: isDark ? 0.26 : 0.56,
-        ),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: theme.colorScheme.outline.withValues(
-            alpha: isDark ? 0.26 : 0.18,
-          ),
-        ),
-      ),
+      decoration: widget.premiumAppearance
+          ? widget.simplifiedArrange
+              ? BoxDecoration(color: isDark ? const Color(0xff102a30) : const Color(0xffe7eee9))
+              : ClassroomMaterials.floor(isDark)
+          : BoxDecoration(
+              color: theme.colorScheme.surface.withValues(
+                alpha: isDark ? 0.26 : 0.56,
+              ),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: theme.colorScheme.outline.withValues(
+                  alpha: isDark ? 0.26 : 0.18,
+                ),
+              ),
+            ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: SeatingCanvas(
-          layout: active,
-          studentsById: studentsById,
-          designMode: _designMode,
-          interactive: true,
-          presentationMode: widget.presentationMode,
-          onMoveTable: (tableId, delta) =>
-              service.moveTable(widget.classId, tableId, delta.dx, delta.dy),
-          onRemoveTable: (tableId) =>
-              service.removeTable(widget.classId, tableId),
-          onUpdateTable: (tableId, type, seatCount) => service.updateTable(
-              widget.classId, tableId,
-              type: type, seatCount: seatCount),
-          onRotateTable: (tableId) =>
-              service.rotateTable(widget.classId, tableId),
-          onResizeTable: (tableId, delta) =>
-              service.resizeTable(widget.classId, tableId, delta.dx, delta.dy),
-          onMoveSeat: (seatId, delta) =>
-              service.moveSeat(widget.classId, seatId, delta.dx, delta.dy),
-          onEditTable: (tableId) => _promptEditTable(
-            context,
-            service,
-            active,
-            tableId,
-          ),
-          onDuplicateTable: (tableId) =>
-              service.duplicateTable(widget.classId, tableId),
-          onTableDrop: (tableId, data) {
-            service
-                .assignStudentToTable(
-              widget.classId,
-              tableId,
-              data.studentId,
-              fromSeatId: data.fromSeatId,
-            )
-                .then((assigned) {
-              if (assigned || !context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'That table is full. Drop onto a specific seat to swap students.',
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (widget.premiumAppearance &&
+                constraints.maxWidth.isFinite &&
+                constraints.maxHeight.isFinite &&
+                constraints.maxWidth > 0 &&
+                constraints.maxHeight > 0) {
+              final key =
+                  '${widget.fitRevision}:${widget.classId}:${active.layoutId}:${widget.plannerV2 ? "workspace" : "${active.canvasWidth}:${active.canvasHeight}"}:${constraints.maxWidth}:${constraints.maxHeight}:${active.tables.length}:${widget.simplifiedArrange}:${widget.editRoomMode}';
+              if (_framedLayoutAndSize != key) {
+                _framedLayoutAndSize = key;
+                final viewport = Size(constraints.maxWidth, constraints.maxHeight);
+                final transform = widget.plannerV2
+                    ? ClassroomMapFraming.plannerRoom(active, viewport)
+                    : ClassroomMapFraming.fit(active, viewport,
+                        compact: widget.simplifiedArrange);
+                if (widget.plannerV2 && widget.editRoomMode) {
+                  // Arrange uses a zero-based movable workspace. Avoid camera
+                  // offsets exposing unreachable negative-coordinate strips.
+                  transform.setEntry(0, 3, math.min(0, transform.entry(0, 3)));
+                  transform.setEntry(1, 3, math.min(0, transform.entry(1, 3)));
+                }
+                _premiumViewport.value = transform;
+                _fitScale = transform.getMaxScaleOnAxis();
+              }
+            }
+            if (widget.plannerV2) {
+              final nextScale =
+                  (_fitScale * widget.zoomFactor).clamp(.001, 10.0).toDouble();
+              final current = _premiumViewport.value;
+              final currentScale = current.getMaxScaleOnAxis();
+              if ((currentScale - nextScale).abs() > .000001 &&
+                  currentScale > 0) {
+                _premiumViewport.value =
+                    ClassroomMapFraming.zoomKeepingCentre(
+                  current,
+                  Size(constraints.maxWidth, constraints.maxHeight),
+                  nextScale,
+                  zeroBasedFloor: widget.editRoomMode,
+                );
+              }
+            }
+            final workspace = widget.plannerV2
+                ? (() {
+                    final visible = ClassroomMapFraming.visibleWorkspace(
+                      active,
+                      Size(constraints.maxWidth, constraints.maxHeight),
+                      _premiumViewport.value,
+                    );
+                    return active.copyWith(
+                      canvasWidth: visible.width,
+                      canvasHeight: visible.height,
+                    );
+                  })()
+                : active;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                SeatingCanvas(
+                  transformationController:
+                      widget.premiumAppearance ? _premiumViewport : null,
+                  layout: workspace,
+                  premiumAppearance: widget.premiumAppearance,
+                  simplifiedArrange: widget.simplifiedArrange,
+                  plannerV2: widget.plannerV2,
+                  selectedTableId: widget.selectedTableId,
+                  onPlannerV2SeatCommit: (proposal) async {
+                    try {
+                      await service.commitPlannerV2SeatGeometry(widget.classId, proposal, workspaceWidth: workspace.canvasWidth, workspaceHeight: workspace.canvasHeight);
+                    } catch (_) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Could not save the seat move. The previous position has been restored.')));
+                    }
+                  },
+                  onPlannerV2Commit: (proposal) async {
+                    try {
+                      await service.commitPlannerV2TableGeometry(
+                          widget.classId, proposal, workspaceWidth: workspace.canvasWidth, workspaceHeight: workspace.canvasHeight);
+                    } catch (_) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text(
+                          'Could not save the furniture change. '
+                          'The previous position has been restored.',
+                        )),
+                      );
+                    }
+                  },
+                  onTableSelected: widget.onTableSelected,
+                  allowSeatReassignment: widget.allowSeatReassignment,
+                  highlightedStudentId: widget.highlightedStudentId,
+                  highlightedTableId: widget.highlightedTableId,
+                  studentsById: studentsById,
+                  designMode: widget.editRoomMode || _designMode,
+                  interactive: widget.interactive,
+                  presentationMode: widget.presentationMode,
+                  onMoveTable: (tableId, delta) => service.moveTable(
+                      widget.classId, tableId, delta.dx, delta.dy,
+                      boundaryPadding: widget.simplifiedArrange ? 12 : null),
+                  onRemoveTable: (tableId) =>
+                      service.removeTable(widget.classId, tableId),
+                  onUpdateTable: (tableId, type, seatCount) =>
+                      service.updateTable(widget.classId, tableId,
+                          type: type, seatCount: seatCount),
+                  onRotateTable: (tableId) =>
+                      service.rotateTable(widget.classId, tableId),
+                  onResizeTable: (tableId, delta) => service.resizeTable(
+                      widget.classId, tableId, delta.dx, delta.dy),
+                  onMoveSeat: (seatId, delta) => service.moveSeat(
+                      widget.classId, seatId, delta.dx, delta.dy),
+                  onEditTable: (tableId) => _promptEditTable(
+                    context,
+                    service,
+                    active,
+                    tableId,
                   ),
+                  onDuplicateTable: (tableId) =>
+                      service.duplicateTable(widget.classId, tableId),
+                  onTableDrop: (tableId, data) {
+                    service
+                        .assignStudentToTable(
+                      widget.classId,
+                      tableId,
+                      data.studentId,
+                      fromSeatId: data.fromSeatId,
+                    )
+                        .then((assigned) {
+                      if (assigned || !context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'That table is full. Drop onto a specific seat to swap students.',
+                          ),
+                        ),
+                      );
+                    });
+                  },
+                  onSeatDrop: (seatId, data) => service.assignStudentToSeat(
+                    widget.classId,
+                    seatId,
+                    data.studentId,
+                    fromSeatId: data.fromSeatId,
+                  ),
+                  onSeatTap: widget.onSeatSelected ??
+                      (seatId) => _showSeatActions(
+                            context,
+                            service,
+                            active,
+                            seatId,
+                            studentsById,
+                          ),
                 ),
-              );
-            });
+              ],
+            );
           },
-          onSeatDrop: (seatId, data) => service.assignStudentToSeat(
-            widget.classId,
-            seatId,
-            data.studentId,
-            fromSeatId: data.fromSeatId,
-          ),
-          onSeatTap: (seatId) => _showSeatActions(
-            context,
-            service,
-            active,
-            seatId,
-            studentsById,
-          ),
         ),
       ),
     );
@@ -325,10 +476,10 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     final created = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('New layout'),
+        title: const Text('New room map'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(labelText: 'Layout name'),
+          decoration: const InputDecoration(labelText: 'Room map name'),
           autofocus: true,
         ),
         actions: [
@@ -345,7 +496,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     );
     if (created != true) return;
     final name = controller.text.trim().isEmpty
-        ? 'Layout ${DateTime.now().month}/${DateTime.now().day}'
+        ? 'Room map ${DateTime.now().month}/${DateTime.now().day}'
         : controller.text.trim();
     await service.createLayout(widget.classId, name);
   }
@@ -365,10 +516,10 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     final renamed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename layout'),
+        title: const Text('Rename room map'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(labelText: 'Layout name'),
+          decoration: const InputDecoration(labelText: 'Room map name'),
           autofocus: true,
         ),
         actions: [
@@ -398,7 +549,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
   ) async {
     if (layouts.length <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Keep at least one seating layout.')),
+        const SnackBar(content: Text('Keep at least one room map.')),
       );
       return;
     }
@@ -406,9 +557,9 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete layout'),
+        title: const Text('Delete room map'),
         content: Text(
-          'Delete "${active.name}"? The student placements in this layout will be removed.',
+          'Delete "${active.name}"? The student placements in this room map will be removed.',
         ),
         actions: [
           TextButton(
@@ -444,7 +595,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
       builder: (context) => AlertDialog(
         title: const Text('Clear room'),
         content: const Text(
-          'Remove all tables and seats from this layout and start from a blank canvas?',
+          'Remove all tables and seats from this room map and start from an empty room?',
         ),
         actions: [
           TextButton(
@@ -847,6 +998,20 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
         layout.tables.firstWhere((entry) => entry.tableId == seat.tableId);
     final student =
         seat.studentId == null ? null : studentsById[seat.studentId];
+    if (student != null && widget.scoreCategory != null) {
+      await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => Dialog(
+              child: SizedBox(
+                  width: 1100,
+                  height: MediaQuery.sizeOf(context).height * .85,
+                  child: NativeGradebookScreen(
+                      classId: widget.classId,
+                      studentId: student.studentId,
+                      initialCategory: widget.scoreCategory))));
+      return;
+    }
     final canEditSeatStructure = _canEditSeatStructure(table.type);
 
     await showModalBottomSheet(
@@ -872,6 +1037,35 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                       .titleMedium
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
+                if (student != null)
+                  ListTile(
+                    leading: const Icon(Icons.edit_note),
+                    title: const Text('Add score / Gradebook'),
+                    subtitle: const Text(
+                        'Enter an assessment score for this student.'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        showDialog<void>(
+                          context: this.context,
+                          barrierDismissible: false,
+                          builder: (_) => Dialog(
+                            child: SizedBox(
+                              width: 1100,
+                              height:
+                                  MediaQuery.sizeOf(this.context).height * .85,
+                              child: NativeGradebookScreen(
+                                classId: widget.classId,
+                                studentId: student.studentId,
+                                initialCategory: widget.scoreCategory,
+                              ),
+                            ),
+                          ),
+                        );
+                      });
+                    },
+                  ),
                 if (hasAnnotation) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -921,7 +1115,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                   runSpacing: 8,
                   children: [
                     _StatusChip(
-                      label: 'Green',
+                      label: 'Steady',
                       color: Colors.green.shade600,
                       selected: seat.statusColor == SeatStatusColor.green,
                       onTap: () {
@@ -931,7 +1125,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                       },
                     ),
                     _StatusChip(
-                      label: 'Yellow',
+                      label: 'Check in',
                       color: Colors.amber.shade700,
                       selected: seat.statusColor == SeatStatusColor.yellow,
                       onTap: () {
@@ -941,7 +1135,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                       },
                     ),
                     _StatusChip(
-                      label: 'Red',
+                      label: 'Attention',
                       color: Colors.red.shade600,
                       selected: seat.statusColor == SeatStatusColor.red,
                       onTap: () {
@@ -951,7 +1145,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                       },
                     ),
                     _StatusChip(
-                      label: 'Blue',
+                      label: 'Support',
                       color: Colors.blue.shade600,
                       selected: seat.statusColor == SeatStatusColor.blue,
                       onTap: () {
@@ -974,41 +1168,42 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                 ),
                 const SizedBox(height: 8),
                 const Divider(),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    student == null
-                        ? Icons.person_add_alt_1_outlined
-                        : Icons.swap_horiz,
+                if (widget.allowSeatReassignment)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      student == null
+                          ? Icons.person_add_alt_1_outlined
+                          : Icons.swap_horiz,
+                    ),
+                    title: Text(
+                      student == null
+                          ? 'Assign student'
+                          : 'Swap or replace student',
+                    ),
+                    subtitle: Text(
+                      widget.students.isEmpty
+                          ? 'Add students to the class roster first.'
+                          : student == null
+                              ? 'Choose from the roster for this seat.'
+                              : 'Pick another student or swap with an occupied seat.',
+                    ),
+                    enabled: widget.students.isNotEmpty,
+                    onTap: widget.students.isEmpty
+                        ? null
+                        : () {
+                            Navigator.of(context).pop();
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!mounted) return;
+                              _showStudentAssignmentSheet(
+                                context,
+                                service,
+                                layout,
+                                seatId,
+                              );
+                            });
+                          },
                   ),
-                  title: Text(
-                    student == null
-                        ? 'Assign student'
-                        : 'Swap or replace student',
-                  ),
-                  subtitle: Text(
-                    widget.students.isEmpty
-                        ? 'Add students to the class roster first.'
-                        : student == null
-                            ? 'Choose from the roster for this seat.'
-                            : 'Pick another student or swap with an occupied seat.',
-                  ),
-                  enabled: widget.students.isNotEmpty,
-                  onTap: widget.students.isEmpty
-                      ? null
-                      : () {
-                          Navigator.of(context).pop();
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (!mounted) return;
-                            _showStudentAssignmentSheet(
-                              context,
-                              service,
-                              layout,
-                              seatId,
-                            );
-                          });
-                        },
-                ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(
@@ -1042,11 +1237,12 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                     });
                   },
                 ),
-                if (_designMode && canEditSeatStructure)
+                if ((_designMode || widget.editRoomMode) &&
+                    canEditSeatStructure)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.content_copy_outlined),
-                    title: const Text('Duplicate chair'),
+                    title: const Text('Duplicate seat'),
                     subtitle: const Text('Copy this seat and place it nearby.'),
                     onTap: () async {
                       await service.duplicateSeat(widget.classId, seatId);
@@ -1054,11 +1250,12 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                       Navigator.of(context).pop();
                     },
                   ),
-                if (_designMode && canEditSeatStructure)
+                if ((_designMode || widget.editRoomMode) &&
+                    canEditSeatStructure)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.delete_outline),
-                    title: const Text('Remove chair'),
+                    title: const Text('Remove seat'),
                     subtitle: Text(
                       table.seatCount <= 1
                           ? 'Keep at least one seat on this table.'
@@ -1417,8 +1614,8 @@ class _EditRoomHint extends StatelessWidget {
       icon: Icons.tune,
       child: Text(
         hasSeats
-            ? 'Edit room is on. Use Add furniture for new items, duplicate from the seat or table menus, and drag handles to place everything.'
-            : 'Edit room is on. Use Add furniture to start building the room, then drag tables and seats where you want them.',
+            ? 'Setup Room is on. Add tables or desks, duplicate from menus, and drag handles to match the real room.'
+            : 'Setup Room is on. Add a table or desk, drag it into place, then place students from the unseated list.',
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
@@ -1436,7 +1633,7 @@ class _SeatingUseHint extends StatelessWidget {
     return _SeatingHintShell(
       icon: Icons.swap_horiz,
       child: Text(
-        'Drag a student onto any seat to swap places, or onto a table to use its next empty seat. Tap a seat to lock it before shuffling.',
+        'Teach Mode is for daily use. Tap a seat for notes or status; switch to Setup Room to move tables or place students.',
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),

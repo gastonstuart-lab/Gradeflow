@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+/**
+ * Safe, auditable staff communication provisioning CLI for InstructOS / GradeFlow.
+ *
+ * Defaults to DRY-RUN mode (prints planned Firestore writes and exits 0).
+ * Live writes require ALL of:
+ *   --apply
+ *   --project <firebase-project-id>
+ *   --confirm <firebase-project-id>
+ *
+ * Usage (dry-run):
+ *   node scripts/provision-communication-staff.mjs --manifest staff.json --project demo-gradeflow-v2-staging
+ *
+ * Usage (apply with explicit confirmation):
+ *   node scripts/provision-communication-staff.mjs --manifest staff.json --project my-project --confirm my-project --apply
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const ALLOWED_ROLES = new Set(['admin', 'deptLead', 'teacher']);
+
+export function parseArgs(argv) {
+  const args = { apply: false, manifest: '', project: '', confirm: '' };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--apply') args.apply = true;
+    else if (token === '--manifest') args.manifest = argv[++i] ?? '';
+    else if (token === '--project') args.project = argv[++i] ?? '';
+    else if (token === '--confirm') args.confirm = argv[++i] ?? '';
+    else throw new Error(`Unknown option: ${token}`);
+  }
+  return args;
+}
+
+function assertSafeSegment(value, field) {
+  const s = typeof value === 'string' ? value.trim() : '';
+  if (!s || s.length > 160 || s.includes('/') || s.includes('\\') || s === '.' || s === '..') {
+    throw new Error(`Invalid ${field}: "${value}"`);
+  }
+  return s;
+}
+
+export function normalizeStaffRecord(raw) {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Staff entry must be a JSON object.');
+  }
+  const uid = assertSafeSegment(raw.uid, 'uid');
+  const schoolKey = assertSafeSegment(raw.schoolKey, 'schoolKey');
+  const role = typeof raw.role === 'string' ? raw.role.trim() : '';
+  if (!ALLOWED_ROLES.has(role)) {
+    throw new Error(`Invalid role "${role}" for ${uid}; expected admin, deptLead, or teacher.`);
+  }
+  const active = raw.active !== false;
+  const rawAudiences = Array.isArray(raw.audienceIds)
+    ? raw.audienceIds.map((v) => assertSafeSegment(v, 'audienceId'))
+    : ['school_all'];
+  const audienceSet = new Set(rawAudiences);
+  if (active) audienceSet.add('school_all');
+
+  const displayName = typeof raw.displayName === 'string' ? raw.displayName.trim() : '';
+  const email = typeof raw.email === 'string' ? raw.email.trim() : '';
+  const department = typeof raw.department === 'string' ? raw.department.trim() : '';
+
+  const accessDoc = {
+    active,
+    schoolKey,
+    role,
+    audienceIds: Array.from(audienceSet),
+  };
+  const directoryDoc = displayName
+    ? {
+        uid,
+        schoolKey,
+        role,
+        active,
+        displayName,
+        ...(email ? { email } : {}),
+        ...(department ? { department } : {}),
+      }
+    : null;
+
+  return {
+    uid,
+    schoolKey,
+    accessPath: `communicationAccess/${uid}`,
+    accessDoc,
+    directoryPath: directoryDoc ? `schools/${schoolKey}/staffDirectory/${uid}` : null,
+    directoryDoc,
+  };
+}
+
+export function buildProvisioningPlan(records) {
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error('Manifest must contain a non-empty JSON array of staff entries.');
+  }
+  const seenUids = new Set();
+  const plan = [];
+  for (const raw of records) {
+    const entry = normalizeStaffRecord(raw);
+    if (seenUids.has(entry.uid)) {
+      throw new Error(`Duplicate uid in manifest: ${entry.uid}`);
+    }
+    seenUids.add(entry.uid);
+    plan.push(entry);
+  }
+  return plan;
+}
+
+async function applyPlan(plan, projectId) {
+  const require = createRequire(import.meta.url);
+  const adminApp = require(path.resolve('functions/node_modules/firebase-admin/app'));
+  const adminFs = require(path.resolve('functions/node_modules/firebase-admin/firestore'));
+  if (adminApp.getApps().length === 0) {
+    adminApp.initializeApp({ projectId });
+  }
+  const db = adminFs.getFirestore();
+  for (const item of plan) {
+    await db.doc(item.accessPath).set(
+      { ...item.accessDoc, updatedAt: adminFs.FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+    if (item.directoryPath && item.directoryDoc) {
+      await db.doc(item.directoryPath).set(
+        { ...item.directoryDoc, updatedAt: adminFs.FieldValue.serverTimestamp() },
+        { merge: true },
+      );
+    }
+  }
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (!args.manifest) {
+    console.error('Error: --manifest <path-to-json> is required.');
+    process.exit(1);
+  }
+  const rawText = fs.readFileSync(args.manifest, 'utf8').replace(/^\uFEFF/, '');
+  const rawJson = JSON.parse(rawText);
+  const plan = buildProvisioningPlan(rawJson);
+  console.log(
+    JSON.stringify(
+      {
+        mode: args.apply ? 'apply' : 'dry-run',
+        project: args.project || '(unspecified)',
+        count: plan.length,
+        operations: plan,
+      },
+      null,
+      2,
+    ),
+  );
+  if (!args.apply) {
+    console.log('Dry-run complete. Re-run with --apply --project <id> --confirm <id> to write.');
+    return;
+  }
+  if (!args.project || args.confirm !== args.project) {
+    console.error('Refusing to apply: --project <id> and matching --confirm <id> are required.');
+    process.exit(2);
+  }
+  await applyPlan(plan, args.project);
+  console.log(`Applied ${plan.length} staff provisioning records to ${args.project}.`);
+}
+
+if (import.meta.url === `file://${path.resolve(process.argv[1] || '')}` || process.argv[1]?.endsWith('provision-communication-staff.mjs')) {
+  main().catch((err) => {
+    console.error(err?.stack || String(err));
+    process.exit(1);
+  });
+}

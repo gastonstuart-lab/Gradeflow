@@ -1,0 +1,21 @@
+00:00 +0: loading C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_listener_lifecycle_test.dart
+00:00 +0: an old account thread creation cannot restore selection after sign-out
+00:00 +0 -1: an old account thread creation cannot restore selection after sign-out [E]
+  Expected: null
+    Actual: <Instance of 'DirectMessageThread'>
+
+  package:matcher                                       expect
+  package:flutter_test/src/widget_tester.dart 473:18    expect
+  test\communication_listener_lifecycle_test.dart 73:5  main.<fn>
+
+00:00 +0 -1: an old account send cannot report success in the replacement session
+00:00 +0 -2: an old account send cannot report success in the replacement session [E]
+  Expected: false
+    Actual: <true>
+
+  package:matcher                                       expect
+  package:flutter_test/src/widget_tester.dart 473:18    expect
+  test\communication_listener_lifecycle_test.dart 87:5  main.<fn>
+
+00:00 +0 -2: an old account send error cannot populate the replacement session error
+00:00 +1 -2: Some tests failed.

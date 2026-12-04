@@ -2,18 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/config/planner_v2_staging_safety.dart';
+import 'package:gradeflow/config/browser_entry_path_stub.dart'
+    if (dart.library.js_interop) 'package:gradeflow/config/browser_entry_path_web.dart'
+    as browser_entry;
 import 'package:gradeflow/screens/login_screen.dart';
 import 'package:gradeflow/screens/class_list_screen.dart';
 import 'package:gradeflow/screens/class_detail_screen.dart';
 import 'package:gradeflow/screens/student_list_screen.dart';
 import 'package:gradeflow/screens/student_detail_screen.dart';
-import 'package:gradeflow/screens/gradebook_screen.dart';
+import 'package:gradeflow/screens/native_gradebook_screen.dart';
 import 'package:gradeflow/screens/category_management_screen.dart';
 import 'package:gradeflow/screens/exam_input_screen.dart';
 import 'package:gradeflow/screens/export_screen.dart';
 import 'package:gradeflow/screens/final_results_screen.dart';
-import 'package:gradeflow/screens/class_seating_screen.dart';
-import 'package:gradeflow/screens/teacher_dashboard_screen.dart';
 import 'package:gradeflow/screens/demo_dashboard_preview_screen.dart';
 import 'package:gradeflow/screens/communication_hub_screen.dart';
 import 'package:gradeflow/screens/admin_workspace_screen.dart';
@@ -29,7 +31,9 @@ import 'package:gradeflow/os/gradeflow_os_shell.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/surfaces/home_surface.dart';
 import 'package:gradeflow/os/surfaces/planner_surface.dart';
+import 'package:gradeflow/os/surfaces/class_directory_surface.dart';
 import 'package:gradeflow/os/surfaces/class_surface.dart';
+import 'package:gradeflow/os/surfaces/classroom_surface.dart';
 import 'package:gradeflow/os/surfaces/teach_surface.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 
@@ -45,11 +49,34 @@ class AppRouter {
     return _validatedInternalAppLocation(rawLocation) ?? AppRoutes.osHome;
   }
 
+  // The synthetic-only staging build must respect deep links on full page
+  // reload. Flutter web can expose '/' as its platform default route even
+  // when the browser address points to an authenticated class workspace.
+  static String get _stagingInitialLocation {
+    if (!kIsWeb || !PlannerV2StagingSafety.authenticatedV2Mode) {
+      return AppRoutes.home;
+    }
+    final originalPath = browser_entry.capturedBrowserEntryPath();
+    debugPrint('GRADEFLOW_STAGING_INIT uri=${Uri.base} originalPath='
+        '$originalPath platformRoute='
+        '${WidgetsBinding.instance.platformDispatcher.defaultRouteName}');
+    // A staging browser deep link must survive an early engine URL rewrite.
+    // Reject external/protocol-relative values and reuse normal route rules.
+    return _validatedInternalAppLocation(originalPath) ?? AppRoutes.home;
+  }
+
   static final GoRouter router = GoRouter(
-    initialLocation: AppRoutes.home,
+    initialLocation: _stagingInitialLocation,
+    overridePlatformDefaultLocation:
+        kIsWeb && PlannerV2StagingSafety.authenticatedV2Mode,
     redirect: (context, state) {
       try {
         final auth = Provider.of<AuthService>(context, listen: false);
+        if (PlannerV2StagingSafety.authenticatedV2Mode) {
+          debugPrint('GRADEFLOW_STAGING_REDIRECT uri=${state.uri} '
+              'authenticated=${auth.isAuthenticated} '
+              'initialized=${auth.isInitialized}');
+        }
         final loggingIn = state.matchedLocation == AppRoutes.home;
         final previewing =
             kDebugMode && state.matchedLocation == AppRoutes.previewDashboard;
@@ -72,6 +99,12 @@ class AppRouter {
     },
     routes: [
       GoRoute(
+          path: AppRoutes.osClasses,
+          name: 'osClasses',
+          pageBuilder: (context, state) => _osPage(state,
+              surface: OSSurface.classWorkspace,
+              child: const ClassDirectorySurface())),
+      GoRoute(
         path: AppRoutes.home,
         name: 'home',
         pageBuilder: (context, state) =>
@@ -80,8 +113,8 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.dashboard,
         name: 'dashboard',
-        pageBuilder: (context, state) =>
-            _shellPage(state, const TeacherDashboardScreen()),
+        redirect: (context, state) =>
+            _redirectWithQuery(state, AppRoutes.osPlanner),
       ),
       GoRoute(
         path: AppRoutes.osHome,
@@ -98,7 +131,9 @@ class AppRouter {
         pageBuilder: (context, state) => _osPage(
           state,
           surface: OSSurface.planner,
-          child: const PlannerSurface(),
+          child: PlannerSurface(
+              initialDate:
+                  DateTime.tryParse(state.uri.queryParameters['date'] ?? '')),
         ),
       ),
       GoRoute(
@@ -145,7 +180,10 @@ class AppRouter {
             state,
             surface: OSSurface.classWorkspace,
             classId: classId,
-            child: StudentListScreen(classId: classId),
+            child: StudentListScreen(
+              classId: classId,
+              openAddOnLoad: state.uri.queryParameters['add'] == '1',
+            ),
           );
         },
       ),
@@ -179,28 +217,45 @@ class AppRouter {
       GoRoute(
         path: '${AppRoutes.osClass}/:classId/gradebook',
         name: 'osClassGradebook',
+        onExit: (context, state) =>
+            NativeGradebookScreen.canLeave(state.pathParameters['classId']!),
         pageBuilder: (context, state) {
           final classId = state.pathParameters['classId']!;
           return _osPage(
             state,
             surface: OSSurface.classWorkspace,
             classId: classId,
-            child: GradebookScreen(classId: classId),
+            child: NativeGradebookScreen(classId: classId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '${AppRoutes.osClass}/:classId/classroom',
+        name: 'osClassroom',
+        pageBuilder: (context, state) {
+          final classId = state.pathParameters['classId']!;
+          return _osPage(
+            state,
+            surface: OSSurface.classWorkspace,
+            classId: classId,
+            child: ClassroomSurface(
+              classId: classId,
+              startInSetup: state.uri.queryParameters['setup'] == '1',
+              // The approved V2 Classroom is available only in guarded,
+              // authenticated review modes (dedicated staging or the
+              // existing project's Hosting preview channel). Normal live
+              // builds retain their previous Classroom behaviour.
+              cleanCanvas: PlannerV2StagingSafety.authenticatedV2Mode,
+              plannerV2: PlannerV2StagingSafety.authenticatedV2Mode,
+            ),
           );
         },
       ),
       GoRoute(
         path: '${AppRoutes.osClass}/:classId/seating',
         name: 'osClassSeating',
-        pageBuilder: (context, state) {
-          final classId = state.pathParameters['classId']!;
-          return _osPage(
-            state,
-            surface: OSSurface.classWorkspace,
-            classId: classId,
-            child: ClassSeatingScreen(classId: classId),
-          );
-        },
+        redirect: (context, state) =>
+            '${AppRoutes.osClassroom(state.pathParameters['classId']!)}?setup=1',
       ),
       GoRoute(
         path: '${AppRoutes.osClass}/:classId/categories',
@@ -289,8 +344,16 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.communication,
         name: 'communication',
-        pageBuilder: (context, state) =>
-            _shellPage(state, const CommunicationHubScreen()),
+        pageBuilder: (context, state) => _shellPage(
+          state,
+          CommunicationHubScreen(
+            initialTab: state.uri.queryParameters['tab'],
+            initialNoticeId: state.uri.queryParameters['noticeId'],
+            initialThreadId: state.uri.queryParameters['threadId'],
+            initialClassId: state.uri.queryParameters['classId'],
+          ),
+          surface: OSSurface.communication,
+        ),
       ),
       GoRoute(
         path: AppRoutes.admin,
@@ -423,6 +486,7 @@ class AppRoutes {
   // GradeFlow OS surfaces
   static const String osHome = '/os/home';
   static const String osPlanner = '/os/planner';
+  static const String osClasses = '/os/classes';
   static const String osInbox = '/os/inbox';
   static const String osClass = '/os/class';
   static const String osTeach = '/os/teach';
@@ -440,6 +504,8 @@ class AppRoutes {
       '$osClass/$classId/students/trash';
   static String osClassGradebook(String classId) =>
       osClassTool(classId, 'gradebook');
+  static String osClassroom(String classId) =>
+      osClassTool(classId, 'classroom');
   static String osClassSeating(String classId) =>
       osClassTool(classId, 'seating');
   static String osClassCategories(String classId) =>
@@ -505,11 +571,11 @@ String _redirectWithQuery(GoRouterState state, String path) {
 }
 
 NoTransitionPage<void> _shellPage(GoRouterState state, Widget child,
-    {String? classId}) {
+    {String? classId, OSSurface surface = OSSurface.other}) {
   return NoTransitionPage<void>(
     child: _OSRouteFrame(
       location: state.uri.path,
-      surface: OSSurface.other,
+      surface: surface,
       classId: classId,
       child: GlobalSystemShellFrame(
         location: state.uri.path,
@@ -575,10 +641,15 @@ class _OSRouteFrameState extends State<_OSRouteFrame> {
       context
           .read<GlobalSystemShellController>()
           .updateLocation(widget.location);
-      context.read<GradeFlowOSController>().setSurface(
-            widget.surface,
-            classId: widget.classId,
-          );
+      final auth = context.read<AuthService>();
+      final controller = context.read<GradeFlowOSController>();
+      if (auth.isInitialized) {
+        controller.bindSelectionToUser(auth.currentUser?.userId);
+      }
+      controller.setSurface(
+        widget.surface,
+        classId: widget.classId,
+      );
     });
   }
 

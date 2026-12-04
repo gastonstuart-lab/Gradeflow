@@ -1,0 +1,24 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // File-level PDF permissions: verifies actual Storage object downloads
+    // against server-provisioned Firestore communicationAccess/{uid} AND
+    // sharedDocuments/{docId}.audienceIds — never relying on listing-only checks.
+    match /schools/{schoolKey}/sharedDocuments/{docId}/{fileName} {
+      allow read: if request.auth != null &&
+        firestore.exists(/databases/(default)/documents/communicationAccess/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.active == true &&
+        firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.schoolKey == schoolKey &&
+        firestore.exists(/databases/(default)/documents/schools/$(schoolKey)/sharedDocuments/$(docId)) &&
+        firestore.get(/databases/(default)/documents/schools/$(schoolKey)/sharedDocuments/$(docId)).data.audienceIds.hasAny(
+          firestore.get(/databases/(default)/documents/communicationAccess/$(request.auth.uid)).data.audienceIds
+        );
+
+      allow write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,15 @@
+  ✓ [1] classroom-participation-emulator rule merge syntax compatible
+  ✓ [2] Teacher /users/{uid} boundary & legacy communicationChannels fail-closed
+  ✓ [3] communicationAccess allow get only (no collection list, peer read, or client write)
+  ✓ [4] B1 notices publisher gating, audience/revocation, receipts privacy & cross-school isolation
+  ✓ [5] B2 staffDirectory, 1:1 thread isolation, message immutability & readStates
+  ✓ [6] C staffSpaces audience enforcement, immutable space messages & sharedDocuments metadata
+  ✓ [7] D attendance records, Office handling, Teacher<->Office replies & strict private notes isolation
+  ✓ [8] First-create reads work; shared note injection, identity edits and forged handling denied; correction preserves replies/private note
+  ✓ [9] DM, staff-space and Office replies reject forged names, client clocks, invalid timestamps and forged Office role
+  ✓ [10] storage.staging.rules blocks unauthorized Storage reads and all client writes
+  ✓ [11] Storage permits exact canonical object only and rejects non-staff roles
+  ✓ [12] getAuthorizedStaffDocumentPdf delivers exact Storage PDF bytes to authorized member
+  ✓ [13] PDF next invocation denied after grant revocation; already delivered bytes remain readable
+
+ALL UNIFIED EMULATOR VERIFICATION CHECKS PASSED (13 checks/groups).

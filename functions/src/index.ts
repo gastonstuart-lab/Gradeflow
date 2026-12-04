@@ -1,6 +1,13 @@
 import {logger} from "firebase-functions";
 import {defineSecret} from "firebase-functions/params";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
+export {recordClassroomParticipation} from "./classroom_participation";
+export {
+  ensureClassroomParticipationPeriod,
+  rolloverGradingPeriod,
+  updateActiveGradingPeriod,
+} from "./grading_periods";
+export {getAuthorizedStaffDocumentPdf} from "./staff_documents";
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_CONVERSATION_ITEMS = 20;

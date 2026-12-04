@@ -9,13 +9,13 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/nav.dart';
-import 'package:gradeflow/providers/app_providers.dart';
 
 class OSDock extends StatelessWidget {
   const OSDock({super.key, this.teachMode = false});
@@ -25,7 +25,6 @@ class OSDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<GradeFlowOSController>();
-    final themeMode = context.watch<ThemeModeNotifier>().themeMode;
     final dark = context.isDark;
     final mq = MediaQuery.of(context);
     final isPhone = mq.size.shortestSide < 600;
@@ -34,7 +33,6 @@ class OSDock extends StatelessWidget {
     final items = _buildDockItems(
       context,
       controller: controller,
-      themeMode: themeMode,
       isTeach: isTeach,
       isPhone: isPhone,
     );
@@ -55,7 +53,7 @@ class OSDock extends StatelessWidget {
             sigmaY: WorkspaceChrome.shellBlur,
           ),
           child: Container(
-            height: OSSpacing.dockHeight,
+            height: isPhone ? OSSpacing.phoneDockHeight : OSSpacing.dockHeight,
             decoration: BoxDecoration(
               borderRadius: OSRadius.pillBr,
               border: Border.all(
@@ -98,13 +96,13 @@ class OSDock extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(width: 12),
+                    SizedBox(width: isPhone ? 6 : 12),
                     for (int i = 0; i < items.length; i++) ...[
                       if (i > 0)
                         _DockDivider(dark: dark, items: items, index: i),
-                      _DockItem(data: items[i]),
+                      _DockItem(data: items[i], phone: isPhone),
                     ],
-                    const SizedBox(width: 12),
+                    SizedBox(width: isPhone ? 6 : 12),
                   ],
                 ),
               ],
@@ -118,7 +116,6 @@ class OSDock extends StatelessWidget {
   List<_DockItemData> _buildDockItems(
     BuildContext context, {
     required GradeFlowOSController controller,
-    required ThemeMode themeMode,
     required bool isTeach,
     required bool isPhone,
   }) {
@@ -131,17 +128,6 @@ class OSDock extends StatelessWidget {
           label: 'Home',
           isActive: false,
           onTap: () => context.go(AppRoutes.osHome),
-        ),
-        _DockItemData(
-          icon: Icons.draw_rounded,
-          label: 'Whiteboard',
-          isActive: true,
-          onTap: () {},
-        ),
-        _DockItemData(
-          icon: Icons.timer_outlined,
-          label: 'Timer',
-          onTap: () {},
         ),
         _DockItemData(
           icon: Icons.login_rounded,
@@ -169,14 +155,14 @@ class OSDock extends StatelessWidget {
         icon: Icons.class_rounded,
         label: 'Classes',
         isActive: currentSurface == OSSurface.classWorkspace,
-        onTap: () => context.go(AppRoutes.classes),
+        onTap: () => context.go(AppRoutes.osClasses),
       ),
       _DockItemData(
-        icon: themeMode == ThemeMode.light
-            ? Icons.dark_mode_rounded
-            : Icons.light_mode_rounded,
-        label: 'Theme',
-        onTap: () => context.read<ThemeModeNotifier>().toggleTheme(),
+        icon: Icons.forum_rounded,
+        label: 'Communication',
+        phoneLabel: 'Comms',
+        isActive: currentSurface == OSSurface.communication,
+        onTap: () => context.go(AppRoutes.communication),
       ),
     ];
 
@@ -205,11 +191,13 @@ class _DockItemData {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.phoneLabel,
     this.isActive = false,
   });
 
   final IconData icon;
   final String label;
+  final String? phoneLabel;
   final VoidCallback onTap;
   final bool isActive;
 }
@@ -244,7 +232,8 @@ class _DockDivider extends StatelessWidget {
 }
 
 class _DockItem extends StatefulWidget {
-  const _DockItem({required this.data});
+  const _DockItem({required this.data, required this.phone});
+  final bool phone;
   final _DockItemData data;
 
   @override
@@ -254,6 +243,7 @@ class _DockItem extends StatefulWidget {
 class _DockItemState extends State<_DockItem>
     with SingleTickerProviderStateMixin {
   bool _hovered = false;
+  bool _focused = false;
   late final AnimationController _ac = AnimationController(
     vsync: this,
     duration: OSMotion.fast,
@@ -274,108 +264,145 @@ class _DockItemState extends State<_DockItem>
   Widget build(BuildContext context) {
     final dark = context.isDark;
     final d = widget.data;
-    final hovered = _hovered && !d.isActive;
+    final hovered = (_hovered || _focused) && !d.isActive;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTapDown: (_) {
-          _ac.forward();
-        },
-        onTapUp: (_) {
-          _ac.reverse();
-          d.onTap();
-        },
-        onTapCancel: () {
-          _ac.reverse();
-        },
-        child: AnimatedBuilder(
-          animation: _scale,
-          builder: (_, child) => Transform.scale(
-            scale: 1.0 - _scale.value * 0.08,
-            child: child,
-          ),
-          child: Tooltip(
-            message: d.label,
-            preferBelow: false,
-            child: SizedBox(
-              width: OSSpacing.dockItemSize,
-              height: OSSpacing.dockHeight,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (d.isActive)
-                    Positioned(
-                      bottom: 7,
-                      child: Container(
-                        width: 18,
-                        height: 3,
+      child: FocusableActionDetector(
+          onShowFocusHighlight: (value) => setState(() => _focused = value),
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent()
+          },
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+              d.onTap();
+              return null;
+            })
+          },
+          child: GestureDetector(
+            onTap: d.onTap,
+            onTapDown: (_) {
+              _ac.forward();
+            },
+            onTapUp: (_) {
+              _ac.reverse();
+            },
+            onTapCancel: () {
+              _ac.reverse();
+            },
+            child: AnimatedBuilder(
+              animation: _scale,
+              builder: (_, child) => Transform.scale(
+                scale: 1.0 - _scale.value * 0.08,
+                child: child,
+              ),
+              child: Tooltip(
+                message: d.label,
+                preferBelow: false,
+                child: SizedBox(
+                  width: widget.phone ? 60 : OSSpacing.dockItemSize,
+                  height: widget.phone ? OSSpacing.phoneDockHeight : OSSpacing.dockHeight,
+                  child: widget.phone
+                      ? Center(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: d.isActive ? OSColors.blue.withValues(alpha: .14) : null,
+                              borderRadius: OSRadius.lgBr,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(d.icon, size: 19, color: d.isActive ? OSColors.blue : OSColors.text(dark)),
+                                  Text(d.phoneLabel ?? d.label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
+                                      style: TextStyle(fontSize: 10, color: OSColors.text(dark),
+                                        fontWeight: d.isActive ? FontWeight.bold : FontWeight.w500)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (d.isActive)
+                        Positioned(
+                          bottom: 7,
+                          child: Container(
+                            width: 18,
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: OSColors.blue,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                        ),
+                      AnimatedContainer(
+                        duration: OSMotion.fast,
+                        curve: OSMotion.ease,
+                        margin: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: OSColors.blue,
-                          borderRadius: BorderRadius.circular(999),
+                          color: d.isActive
+                              ? OSColors.blue
+                                  .withValues(alpha: dark ? 0.18 : 0.14)
+                              : hovered
+                                  ? (dark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.white.withValues(alpha: 0.74))
+                                  : (dark
+                                      ? Colors.white.withValues(alpha: 0.03)
+                                      : Colors.white.withValues(alpha: 0.52)),
+                          borderRadius: OSRadius.lgBr,
+                          border: Border.all(
+                            color: d.isActive
+                                ? OSColors.blue.withValues(alpha: 0.28)
+                                : hovered
+                                    ? WorkspaceChrome.panelBorderColor(
+                                        context,
+                                        emphasis: dark ? 0.34 : 0.42,
+                                      )
+                                    : (dark
+                                        ? Colors.white.withValues(alpha: 0.06)
+                                        : Colors.black.withValues(alpha: 0.05)),
+                          ),
+                          boxShadow: d.isActive || hovered
+                              ? [
+                                  BoxShadow(
+                                    color: (d.isActive
+                                            ? OSColors.blue
+                                            : Colors.black)
+                                        .withValues(
+                                      alpha: d.isActive
+                                          ? 0.18
+                                          : (dark ? 0.10 : 0.06),
+                                    ),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Icon(
+                          d.icon,
+                          size: 24,
+                          color: d.isActive
+                              ? OSColors.blue
+                              : hovered
+                                  ? OSColors.text(dark)
+                                  : OSColors.textSecondary(dark),
                         ),
                       ),
-                    ),
-                  AnimatedContainer(
-                    duration: OSMotion.fast,
-                    curve: OSMotion.ease,
-                    margin: const EdgeInsets.symmetric(vertical: 8),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: d.isActive
-                          ? OSColors.blue.withValues(alpha: dark ? 0.18 : 0.14)
-                          : hovered
-                              ? (dark
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : Colors.white.withValues(alpha: 0.74))
-                              : (dark
-                                  ? Colors.white.withValues(alpha: 0.03)
-                                  : Colors.white.withValues(alpha: 0.52)),
-                      borderRadius: OSRadius.lgBr,
-                      border: Border.all(
-                        color: d.isActive
-                            ? OSColors.blue.withValues(alpha: 0.28)
-                            : hovered
-                                ? WorkspaceChrome.panelBorderColor(
-                                    context,
-                                    emphasis: dark ? 0.34 : 0.42,
-                                  )
-                                : (dark
-                                    ? Colors.white.withValues(alpha: 0.06)
-                                    : Colors.black.withValues(alpha: 0.05)),
-                      ),
-                      boxShadow: d.isActive || hovered
-                          ? [
-                              BoxShadow(
-                                color:
-                                    (d.isActive ? OSColors.blue : Colors.black)
-                                        .withValues(
-                                  alpha:
-                                      d.isActive ? 0.18 : (dark ? 0.10 : 0.06),
-                                ),
-                                blurRadius: 14,
-                                offset: const Offset(0, 6),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Icon(
-                      d.icon,
-                      size: 24,
-                      color: d.isActive
-                          ? OSColors.blue
-                          : hovered
-                              ? OSColors.text(dark)
-                              : OSColors.textSecondary(dark),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ),
+          )),
     );
   }
 }

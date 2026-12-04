@@ -1,0 +1,121 @@
+00:00 +0: loading C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_listener_lifecycle_test.dart
+00:00 +0: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_listener_lifecycle_test.dart: an old account thread creation cannot restore selection after sign-out
+00:00 +1: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_listener_lifecycle_test.dart: an old account send cannot report success in the replacement session
+00:00 +2: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_listener_lifecycle_test.dart: an old account send error cannot populate the replacement session error
+00:00 +3: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_release_safety_test.dart: an in-flight PDF result cannot enter a signed-out session
+00:00 +4: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_release_safety_test.dart: clearing a private attendance note persists the empty note
+00:02 +5: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: Authorized PDF Cloud Function Client Loader decodes PDF bytes when Cloud Function authorizes staff member
+RepositoryFactory: Switched to local storage
+00:02 +6: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: Authorized PDF Cloud Function Client Loader fails closed immediately without backend call for unauthorized user
+RepositoryFactory: Switched to local storage
+00:02 +7: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: Authorized PDF Cloud Function Client Loader propagates Cloud Function permission-denied as PERMISSION_DENIED
+RepositoryFactory: Switched to local storage
+00:02 +8: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration SchoolNotice maps science-dept audience cleanly
+RepositoryFactory: Switched to local storage
+00:02 +9: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassSurface preserves all 8 tool cards and exposes staff shortcuts when provisioned
+00:03 +9: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_a3_design_fidelity_test.dart: Communication Centre A3 Design Fidelity & Backend Wiring 1. Real %PDF-1.4 bytes load for authorized staff and deny unauthorized colleagues
+Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:03 +10: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassSurface preserves all 8 tool cards and exposes staff shortcuts when provisioned
+00:03 +11: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassSurface preserves all 8 tool cards and exposes staff shortcuts when provisioned
+00:03 +12: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassSurface preserves all 8 tool cards and exposes staff shortcuts when provisioned
+00:04 +13: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassSurface preserves all 8 tool cards and exposes staff shortcuts when provisioned
+00:04 +14: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassSurface preserves all 8 tool cards and exposes staff shortcuts when provisioned
+00:04 +15: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassSurface preserves all 8 tool cards and exposes staff shortcuts when provisioned
+RepositoryFactory: Switched to local storage
+00:05 +16: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_a3_design_fidelity_test.dart: Communication Centre A3 Design Fidelity & Backend Wiring 3. Shared CommunicationCentreView renders A3 3-tab layout cleanly across Light/Dark and Desktop/Surface/Mobile
+00:06 +17: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_a3_design_fidelity_test.dart: Communication Centre A3 Design Fidelity & Backend Wiring 3. Shared CommunicationCentreView renders A3 3-tab layout cleanly across Light/Dark and Desktop/Surface/Mobile
+00:06 +17: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/staff_spaces_docs_slice_c_test.dart: Communication Centre Slice C — Department/Class Spaces & Canonical PDFs 2. Department -> canonical PDF reader -> Details (raw filename) -> Back + Teach Mode redaction
+Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:07 +17: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_rc_integration_test.dart: ClassSurface & Classroom Attendance Integration ClassroomSeatAttendanceCard records status, saves private note cleanly, and replies to Office
+RepositoryFactory: Switched to local storage
+00:07 +18: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_a3_design_fidelity_test.dart: Communication Centre A3 Design Fidelity & Backend Wiring 3. Shared CommunicationCentreView renders A3 3-tab layout cleanly across Light/Dark and Desktop/Surface/Mobile
+00:07 +18: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/staff_spaces_docs_slice_c_test.dart: Communication Centre Slice C — Department/Class Spaces & Canonical PDFs 2. Department -> canonical PDF reader -> Details (raw filename) -> Back + Teach Mode redaction
+Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:07 +19: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/staff_spaces_docs_slice_c_test.dart: Communication Centre Slice C — Department/Class Spaces & Canonical PDFs 2. Department -> canonical PDF reader -> Details (raw filename) -> Back + Teach Mode redaction
+00:07 +20: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/direct_messages_slice_b2_test.dart: Communication Centre Slice B2 — Provisioned 1:1 Direct Messages 3. DirectMessagesWorkspace preserves A3 guardrails, colleague picker, Teach Mode redaction, and unprovisioned fail-closed
+00:07 +21: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/direct_messages_slice_b2_test.dart: Communication Centre Slice B2 — Provisioned 1:1 Direct Messages 3. DirectMessagesWorkspace preserves A3 guardrails, colleague picker, Teach Mode redaction, and unprovisioned fail-closed
+00:07 +22: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/direct_messages_slice_b2_test.dart: Communication Centre Slice B2 — Provisioned 1:1 Direct Messages 3. DirectMessagesWorkspace preserves A3 guardrails, colleague picker, Teach Mode redaction, and unprovisioned fail-closed
+00:07 +23: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/direct_messages_slice_b2_test.dart: Communication Centre Slice B2 — Provisioned 1:1 Direct Messages 3. DirectMessagesWorkspace preserves A3 guardrails, colleague picker, Teach Mode redaction, and unprovisioned fail-closed
+00:07 +24: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/direct_messages_slice_b2_test.dart: Communication Centre Slice B2 — Provisioned 1:1 Direct Messages 3. DirectMessagesWorkspace preserves A3 guardrails, colleague picker, Teach Mode redaction, and unprovisioned fail-closed
+00:08 +25: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/school_notices_slice_b1_test.dart: SchoolNoticesWorkspace marks notice Read on load, confirms v1, and hides publisher actions from teachers
+00:08 +26: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/school_notices_slice_b1_test.dart: SchoolNoticesWorkspace marks notice Read on load, confirms v1, and hides publisher actions from teachers
+00:08 +27: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/school_notices_slice_b1_test.dart: SchoolNoticesWorkspace marks notice Read on load, confirms v1, and hides publisher actions from teachers
+00:09 +27: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_service_test.dart: unread counts persist per user and clear when a channel is opened
+RepositoryFactory: Switched to local storage
+RepositoryFactory: Switched to local storage
+RepositoryFactory: Switched to local storage
+00:09 +28: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/school_notices_slice_b1_test.dart: SchoolNoticesWorkspace marks notice Read on load, confirms v1, and hides publisher actions from teachers
+00:09 +28: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_service_test.dart: custom staff groups are shared across teachers in the same school
+RepositoryFactory: Switched to local storage
+RepositoryFactory: Switched to local storage
+RepositoryFactory: Switched to local storage
+00:09 +29: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/school_notices_slice_b1_test.dart: SchoolNoticesWorkspace marks notice Read on load, confirms v1, and hides publisher actions from teachers
+00:10 +30: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/school_notices_slice_b1_test.dart: SchoolNoticesWorkspace marks notice Read on load, confirms v1, and hides publisher actions from teachers
+00:10 +31: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/school_notices_slice_b1_test.dart: SchoolNoticesWorkspace marks notice Read on load, confirms v1, and hides publisher actions from teachers
+00:10 +32: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_layout_test.dart: channel list and conversation remain usable at Size(1280.0, 720.0)
+00:10 +33: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_layout_test.dart: channel list and conversation remain usable at Size(1280.0, 720.0)
+RepositoryFactory: Switched to local storage
+RepositoryFactory: Switched to local storage
+00:11 +34: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/os_shell_surfaces_test.dart: HomeSurface renders native OS home sections
+00:11 +35: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/class_detail_tool_grid_test.dart: class workspace tool grid renders tools and forwards taps
+00:12 +35: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/communication_layout_test.dart: channel list and conversation remain usable at Size(390.0, 844.0)
+RepositoryFactory: Switched to local storage
+RepositoryFactory: Switched to local storage
+00:12 +36: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/class_detail_tool_grid_test.dart: class workspace tool grid renders tools and forwards taps
+00:12 +37: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +38: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +39: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +40: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +41: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +42: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +43: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +44: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +45: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +46: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +47: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:13 +48: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:14 +49: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:15 +50: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:15 +51: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:16 +52: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:16 +53: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+00:16 +54: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Teach mode allows student seat swapping and shows the unseated roster
+RepositoryFactory: Switched to local storage
+00:16 +55: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/gradeflow_launch_gate_test.dart: launch gate gives routed app content tight screen constraints
+00:16 +56: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/gradeflow_launch_gate_test.dart: launch gate gives routed app content tight screen constraints
+00:16 +57: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Classroom Back returns directly to Home
+00:16 +58: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Classroom Back returns directly to Home
+00:17 +59: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Classroom Back returns directly to Home
+RepositoryFactory: Switched to local storage
+00:17 +60: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/gradeflow_launch_gate_test.dart: planning hub dashboard can mount inside the OS shell
+00:18 +60: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: V2 zoom controls are reversible and fit resets without saving geometry
+RepositoryFactory: Switched to local storage
+00:18 +61: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/gradeflow_launch_gate_test.dart: planning hub dashboard can mount inside the OS shell
+00:18 +62: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/gradeflow_launch_gate_test.dart: planning hub dashboard can mount inside the OS shell
+00:18 +63: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/gradeflow_launch_gate_test.dart: planning hub dashboard can mount inside the OS shell
+00:18 +64: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/gradeflow_launch_gate_test.dart: planning hub dashboard can mount inside the OS shell
+00:19 +65: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: restored tools preserve furniture and full-page timer returns to classroom
+00:19 +66: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: restored tools preserve furniture and full-page timer returns to classroom
+RepositoryFactory: Switched to local storage
+00:20 +67: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: tools start closed and slide from the right without resizing room
+RepositoryFactory: Switched to local storage
+00:20 +68: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: room setup uses right panel instead of old editor toolbar
+RepositoryFactory: Switched to local storage
+00:21 +69: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: student and table picks highlight map without modifying layout
+RepositoryFactory: Switched to local storage
+00:21 +70: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: presentation keeps premium map and hides private controls
+RepositoryFactory: Switched to local storage
+00:22 +71: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: V2 presentation uses most of the viewport and pans the view
+RepositoryFactory: Switched to local storage
+00:22 +72: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: compact right panel can be closed without hiding the map
+RepositoryFactory: Switched to local storage
+00:23 +73: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: teaching actions preserve saved data and exact framing
+RepositoryFactory: Switched to local storage
+00:27 +74: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: Arrange drag saves only the intended table movement
+RepositoryFactory: Switched to local storage
+00:28 +75: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: same fixture visual evidence 1440.0
+RepositoryFactory: Switched to local storage
+00:28 +76: C:/Users/Stuart/Documents/Codex/2026-12-03/referenced-chatgpt-conversation-this-is-an/work/Gradeflow/test/classroom_surface_test.dart: same fixture visual evidence 1920.0
+RepositoryFactory: Switched to local storage
+00:28 +77: All tests passed!

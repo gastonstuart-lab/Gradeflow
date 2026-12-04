@@ -1,0 +1,352 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny for every unknown Firestore path.
+    match /{path=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function commAccessPath(uid) {
+      return /databases/$(database)/documents/communicationAccess/$(uid);
+    }
+
+    function commAccessData() {
+      return get(commAccessPath(request.auth.uid)).data;
+    }
+
+    function hasActiveSchoolAccess(schoolKey) {
+      return isSignedIn() &&
+        exists(commAccessPath(request.auth.uid)) &&
+        commAccessData().active == true &&
+        commAccessData().schoolKey == schoolKey &&
+        commAccessData().role in ['admin', 'deptLead', 'teacher'];
+    }
+
+    function isActiveMemberInSchool(schoolKey, uid) {
+      return exists(commAccessPath(uid)) &&
+        get(commAccessPath(uid)).data.active == true &&
+        get(commAccessPath(uid)).data.schoolKey == schoolKey &&
+        get(commAccessPath(uid)).data.role in ['admin', 'deptLead', 'teacher'];
+    }
+
+    function userAudiences() {
+      return commAccessData().audienceIds;
+    }
+
+    function canReadAudience(schoolKey, audienceId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        userAudiences() is list &&
+        audienceId in userAudiences();
+    }
+
+    function canPublishAudience(schoolKey, audienceId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        commAccessData().canPublishAudiences is list &&
+        audienceId in commAccessData().canPublishAudiences;
+    }
+
+    function hasOfficeAccess(schoolKey) {
+      return hasActiveSchoolAccess(schoolKey) && (
+        commAccessData().role == 'admin' ||
+        (userAudiences() is list && 'attendance-office' in userAudiences())
+      );
+    }
+
+    // Display identity comes from provisioning; message ordering uses commit
+    // time, never a client-supplied name, role assertion or clock.
+    function hasTrustedMessageMetadata() {
+      return request.resource.data.senderName == commAccessData().displayName &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.createdAt == request.time;
+    }
+
+    function directThreadPath(schoolKey, threadId) {
+      return /databases/$(database)/documents/schools/$(schoolKey)/directThreads/$(threadId);
+    }
+
+    function isThreadParticipant(schoolKey, threadId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        exists(directThreadPath(schoolKey, threadId)) &&
+        request.auth.uid in get(directThreadPath(schoolKey, threadId)).data.participantUids;
+    }
+
+    function staffSpacePath(schoolKey, spaceId) {
+      return /databases/$(database)/documents/schools/$(schoolKey)/staffSpaces/$(spaceId);
+    }
+
+    function canAccessSpace(schoolKey, spaceId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        exists(staffSpacePath(schoolKey, spaceId)) &&
+        userAudiences() is list &&
+        get(staffSpacePath(schoolKey, spaceId)).data.audienceId in userAudiences();
+    }
+
+    function attendanceRecordPath(schoolKey, recordKey) {
+      return /databases/$(database)/documents/schools/$(schoolKey)/attendanceRecords/$(recordKey);
+    }
+
+    function isReportingTeacherOrOffice(schoolKey, recordKey) {
+      return hasOfficeAccess(schoolKey) || (
+        hasActiveSchoolAccess(schoolKey) &&
+        exists(attendanceRecordPath(schoolKey, recordKey)) &&
+        get(attendanceRecordPath(schoolKey, recordKey)).data.reportedByUid == request.auth.uid
+      );
+    }
+
+    // Teacher's private academic workspace (classes, students, seating, grades,
+    // and strictly private /users/{teacherUid}/privateAttendanceNotes/*).
+    match /users/{teacherUid}/{document=**} {
+      allow read, write: if isSignedIn() && request.auth.uid == teacherUid;
+    }
+
+    // Owner-scoped read-only access for grading periods & classroom participation.
+    // All writes to books, periods, operations, rollovers, and receipts stay
+    // server-only via authenticated Cloud Functions.
+    match /gradingPeriodBooks/{uid}/classes/{classId} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+
+      match /periods/{periodId} {
+        allow get: if isSignedIn() && request.auth.uid == uid;
+        allow list, write: if false;
+      }
+    }
+
+    // Legacy shared communicationChannels remain strictly denied.
+    match /schools/{schoolKey}/communicationChannels/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Catch-all for unprovisioned school subcollections.
+    match /schools/{schoolKey}/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Server-provisioned staff access grants: readable only by the signed-in owner (no list, no client write).
+    match /communicationAccess/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Scoped staff directory: readable only by active provisioned members of the same school.
+    match /schools/{schoolKey}/staffDirectory/{memberUid} {
+      allow read: if hasActiveSchoolAccess(schoolKey);
+      allow write: if false;
+    }
+
+    // Slice B1: School notices & version-tracked per-user receipts.
+    match /schools/{schoolKey}/notices/{noticeId} {
+      allow read: if canReadAudience(schoolKey, resource.data.audienceId);
+
+      allow create: if canPublishAudience(schoolKey, request.resource.data.audienceId) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.publishedByUid == request.auth.uid &&
+        request.resource.data.version == 1 &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.body is string &&
+        request.resource.data.body.size() > 0;
+
+      allow update: if canPublishAudience(schoolKey, resource.data.audienceId) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.audienceId == resource.data.audienceId &&
+        request.resource.data.publishedByUid == resource.data.publishedByUid &&
+        request.resource.data.version >= resource.data.version;
+
+      allow delete: if false;
+
+      match /receipts/{receiptUid} {
+        allow get: if isSignedIn() && (
+          (request.auth.uid == receiptUid &&
+            canReadAudience(schoolKey, get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId)) ||
+          canPublishAudience(schoolKey, get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId)
+        );
+
+        allow list: if canPublishAudience(
+          schoolKey,
+          get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId
+        );
+
+        allow create, update: if isSignedIn() &&
+          request.auth.uid == receiptUid &&
+          canReadAudience(
+            schoolKey,
+            get(/databases/$(database)/documents/schools/$(schoolKey)/notices/$(noticeId)).data.audienceId
+          ) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.readVersion is int &&
+          request.resource.data.ackedVersion is int;
+
+        allow delete: if false;
+      }
+    }
+
+    // Slice B2: Provisioned 1:1 direct message threads.
+    match /schools/{schoolKey}/directThreads/{threadId} {
+      // The client checks existence before creating a new conversation.
+      // Missing documents disclose no conversation; existing ones stay scoped.
+      allow get: if hasActiveSchoolAccess(schoolKey) &&
+        !exists(directThreadPath(schoolKey, threadId));
+      allow read: if hasActiveSchoolAccess(schoolKey) &&
+        request.auth.uid in resource.data.participantUids;
+
+      allow create: if hasActiveSchoolAccess(schoolKey) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.participantUids is list &&
+        request.resource.data.participantUids.size() == 2 &&
+        request.resource.data.participantUids[0] != request.resource.data.participantUids[1] &&
+        request.auth.uid in request.resource.data.participantUids &&
+        isActiveMemberInSchool(schoolKey, request.resource.data.participantUids[0]) &&
+        isActiveMemberInSchool(schoolKey, request.resource.data.participantUids[1]);
+
+      allow update: if hasActiveSchoolAccess(schoolKey) &&
+        request.auth.uid in resource.data.participantUids &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.participantUids == resource.data.participantUids &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessagePreview',
+          'lastMessageAt',
+          'lastSenderUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isThreadParticipant(schoolKey, threadId);
+
+        allow create: if isThreadParticipant(schoolKey, threadId) &&
+          !exists(/databases/$(database)/documents/schools/$(schoolKey)/directThreads/$(threadId)/messages/$(messageId)) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          hasTrustedMessageMetadata() &&
+          request.resource.data.clientMessageId == messageId &&
+          request.resource.data.body is string &&
+          request.resource.data.body.size() > 0 &&
+          request.resource.data.body.size() <= 4000;
+
+        allow update, delete: if false;
+      }
+
+      match /readStates/{uid} {
+        allow read, write: if isThreadParticipant(schoolKey, threadId) &&
+          request.auth.uid == uid;
+      }
+    }
+
+    // Slice C: Department & Class Staff Spaces.
+    match /schools/{schoolKey}/staffSpaces/{spaceId} {
+      allow read: if hasActiveSchoolAccess(schoolKey) &&
+        userAudiences() is list &&
+        resource.data.audienceId in userAudiences();
+
+      allow update: if canAccessSpace(schoolKey, spaceId) &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.audienceId == resource.data.audienceId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessagePreview',
+          'lastMessageAt',
+          'lastSenderUid'
+        ]);
+
+      allow create, delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if canAccessSpace(schoolKey, spaceId);
+
+        allow create: if canAccessSpace(schoolKey, spaceId) &&
+          !exists(/databases/$(database)/documents/schools/$(schoolKey)/staffSpaces/$(spaceId)/messages/$(messageId)) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          hasTrustedMessageMetadata() &&
+          request.resource.data.clientMessageId == messageId &&
+          request.resource.data.body is string &&
+          request.resource.data.body.size() > 0 &&
+          request.resource.data.body.size() <= 4000;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Canonical Shared Staff Documents metadata.
+    // Actual PDF byte downloads are brokered exclusively through getAuthorizedStaffDocumentPdf.
+    match /schools/{schoolKey}/sharedDocuments/{docId} {
+      allow read: if hasActiveSchoolAccess(schoolKey) &&
+        userAudiences() is list &&
+        resource.data.audienceIds.hasAny(userAudiences());
+      allow write: if false;
+    }
+
+    // Slice D: Operational lesson attendance records & Teacher <-> Office follow-up replies.
+    match /schools/{schoolKey}/attendanceRecords/{recordKey} {
+      // Required by the real repository's first-write transaction, not lists.
+      allow get: if hasActiveSchoolAccess(schoolKey) &&
+        !exists(attendanceRecordPath(schoolKey, recordKey));
+      allow read: if hasOfficeAccess(schoolKey) ||
+        (hasActiveSchoolAccess(schoolKey) && resource.data.reportedByUid == request.auth.uid);
+
+      allow create: if hasActiveSchoolAccess(schoolKey) &&
+        request.resource.data.keys().hasOnly([
+          'schoolKey', 'classId', 'className', 'dateIso', 'period',
+          'studentCode', 'studentDisplayName', 'status', 'reportedByUid',
+          'reportedByName', 'revision', 'followUpStatus', 'updatedAt'
+        ]) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.reportedByUid == request.auth.uid &&
+        request.resource.data.status in ['present', 'late', 'absent'] &&
+        request.resource.data.followUpStatus == 'open';
+
+      allow update: if (
+        hasActiveSchoolAccess(schoolKey) &&
+        resource.data.reportedByUid == request.auth.uid &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.reportedByUid == resource.data.reportedByUid &&
+        request.resource.data.status in ['present', 'late', 'absent'] &&
+        request.resource.data.followUpStatus == 'open' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'revision', 'followUpStatus', 'updatedAt',
+          'handledByUid', 'handledByName', 'handledAt'
+        ]) &&
+        !('handledByUid' in request.resource.data) &&
+        !('handledByName' in request.resource.data) &&
+        !('handledAt' in request.resource.data)
+      ) || (
+        hasOfficeAccess(schoolKey) &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.reportedByUid == resource.data.reportedByUid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'followUpStatus',
+          'handledByUid',
+          'handledByName',
+          'handledAt',
+          'updatedAt'
+        ]) &&
+        request.resource.data.followUpStatus in ['open', 'handled'] &&
+        (request.resource.data.followUpStatus != 'handled' ||
+          request.resource.data.handledByUid == request.auth.uid)
+      );
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isReportingTeacherOrOffice(schoolKey, recordKey);
+
+        allow create: if isReportingTeacherOrOffice(schoolKey, recordKey) &&
+          !exists(/databases/$(database)/documents/schools/$(schoolKey)/attendanceRecords/$(recordKey)/messages/$(messageId)) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          hasTrustedMessageMetadata() &&
+          request.resource.data.senderRoleLabel ==
+            (hasOfficeAccess(schoolKey) ? 'Attendance Office' : 'Class Teacher') &&
+          request.resource.data.clientMessageId == messageId &&
+          request.resource.data.body is string &&
+          request.resource.data.body.size() > 0 &&
+          request.resource.data.body.size() <= 4000;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -14,10 +14,17 @@ import 'package:gradeflow/services/google_auth_service.dart';
 import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/services/pilot_feedback_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/direct_message_service.dart';
+import 'package:gradeflow/repositories/staff_space_repository.dart';
+import 'package:gradeflow/services/school_notice_service.dart';
+import 'package:gradeflow/services/staff_document_cloud_loader.dart';
+import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 class AppProviders extends StatelessWidget {
   final Widget child;
@@ -41,6 +48,46 @@ class AppProviders extends StatelessWidget {
           create: (_) => CommunicationService(),
           update: (_, auth, service) {
             service ??= CommunicationService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, SchoolNoticeService>(
+          create: (_) => SchoolNoticeService(),
+          update: (_, auth, service) {
+            service ??= SchoolNoticeService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, DirectMessageService>(
+          create: (_) => DirectMessageService(),
+          update: (_, auth, service) {
+            service ??= DirectMessageService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, StaffSpaceService>(
+          create: (_) => StaffSpaceService(
+            repository: FirestoreStaffSpaceRepository(
+              pdfBytesLoader: loadAuthorizedStaffDocumentPdfViaCloudFunction,
+            ),
+          ),
+          update: (_, auth, service) {
+            service ??= StaffSpaceService(
+              repository: FirestoreStaffSpaceRepository(
+                pdfBytesLoader: loadAuthorizedStaffDocumentPdfViaCloudFunction,
+              ),
+            );
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, AttendanceFollowUpService>(
+          create: (_) => AttendanceFollowUpService(),
+          update: (_, auth, service) {
+            service ??= AttendanceFollowUpService();
             service.syncAuth(auth);
             return service;
           },
@@ -75,7 +122,22 @@ class AppProviders extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => ClassTrashService()),
         ChangeNotifierProvider(create: (_) => SeatingService()),
         ChangeNotifierProvider(create: (_) => PilotFeedbackService()),
-        ChangeNotifierProvider(create: (_) => ThemeModeNotifier()),
+        ChangeNotifierProxyProvider<AuthService, ThemeModeNotifier>(
+          create: (_) => ThemeModeNotifier(),
+          update: (_, auth, mode) {
+            mode ??= ThemeModeNotifier();
+            mode.syncAuth(auth);
+            return mode;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, TeacherAppearanceController>(
+          create: (_) => TeacherAppearanceController(),
+          update: (_, auth, appearance) {
+            appearance ??= TeacherAppearanceController();
+            appearance.syncAuth(auth);
+            return appearance;
+          },
+        ),
       ],
       child: child,
     );
@@ -83,42 +145,80 @@ class AppProviders extends StatelessWidget {
 }
 
 class ThemeModeNotifier extends ChangeNotifier {
-  static const String _prefsKey = 'theme_mode_v1';
+  static const String _legacyKey = 'theme_mode_v1';
+  static const String _scopedPrefix = 'theme_mode_v2_';
 
-  ThemeMode _themeMode = ThemeMode.dark;
+  ThemeMode _themeMode = ThemeMode.light;
+  String? _teacherId;
+  int _generation = 0;
 
   ThemeMode get themeMode => _themeMode;
 
   ThemeModeNotifier() {
-    _load();
+    _loadLegacy();
   }
 
-  Future<void> _load() async {
+  /// Switch accounts without carrying one teacher's appearance to another.
+  void syncAuth(AuthService auth) {
+    final id = auth.isAuthenticated
+        ? (auth.currentUser?.userId ?? 'local')
+        : null;
+    if (id == _teacherId) return;
+    _teacherId = id;
+    final generation = ++_generation;
+    _themeMode = ThemeMode.light;
+    notifyListeners();
+    if (id != null) {
+      _loadScoped(id, generation);
+    } else {
+      _loadLegacy(generation);
+    }
+  }
+
+  static ThemeMode _parse(String? saved) {
+    if (saved == 'dark') return ThemeMode.dark;
+    if (saved == 'system') return ThemeMode.system;
+    return ThemeMode.light;
+  }
+
+  Future<void> _loadLegacy([int? generation]) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_prefsKey);
-      if (saved == 'light') {
-        _themeMode = ThemeMode.light;
-      } else if (saved == 'dark') {
-        _themeMode = ThemeMode.dark;
-      } else {
-        _themeMode = ThemeMode.dark;
-      }
+      final saved = prefs.getString(_legacyKey);
+      if (_teacherId != null ||
+          (generation != null && generation != _generation)) return;
+      _themeMode = _parse(saved);
       notifyListeners();
     } catch (_) {
-      // Fall back to dark mode if preferences are unavailable.
+      // Light mode remains available if local storage is blocked.
+    }
+  }
+
+  Future<void> _loadScoped(String id, int generation) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('$_scopedPrefix$id');
+      if (_teacherId != id || generation != _generation) return;
+      _themeMode = _parse(saved);
+      notifyListeners();
+    } catch (_) {
+      // A new teacher always gets an independent, readable default.
     }
   }
 
   Future<void> _persist() async {
+    final id = _teacherId;
+    final mode = _themeMode == ThemeMode.light
+        ? 'light'
+        : _themeMode == ThemeMode.system ? 'system' : 'dark';
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        _prefsKey,
-        _themeMode == ThemeMode.light ? 'light' : 'dark',
+        id == null ? _legacyKey : '$_scopedPrefix$id',
+        mode,
       );
     } catch (_) {
-      // Ignore persistence failures and keep the in-memory selection.
+      // Keep the immediate selection even if persistence is blocked.
     }
   }
 
@@ -130,6 +230,7 @@ class ThemeModeNotifier extends ChangeNotifier {
   }
 
   void setThemeMode(ThemeMode mode) {
+    if (mode == _themeMode) return;
     _themeMode = mode;
     notifyListeners();
     _persist();

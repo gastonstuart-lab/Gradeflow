@@ -1,0 +1,107 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function accessPath(uid) {
+      return /databases/$(database)/documents/communicationAccess/$(uid);
+    }
+
+    function hasActiveSchoolAccess(schoolKey) {
+      return isSignedIn() &&
+        exists(accessPath(request.auth.uid)) &&
+        get(accessPath(request.auth.uid)).data.active == true &&
+        get(accessPath(request.auth.uid)).data.schoolKey == schoolKey &&
+        get(accessPath(request.auth.uid)).data.role in ['admin', 'deptLead', 'teacher'];
+    }
+
+    function isActiveMemberInSchool(schoolKey, uid) {
+      return exists(accessPath(uid)) &&
+        get(accessPath(uid)).data.active == true &&
+        get(accessPath(uid)).data.schoolKey == schoolKey &&
+        get(accessPath(uid)).data.role in ['admin', 'deptLead', 'teacher'];
+    }
+
+    function threadPath(schoolKey, threadId) {
+      return /databases/$(database)/documents/schools/$(schoolKey)/directThreads/$(threadId);
+    }
+
+    function isThreadParticipant(schoolKey, threadId) {
+      return hasActiveSchoolAccess(schoolKey) &&
+        exists(threadPath(schoolKey, threadId)) &&
+        request.auth.uid in get(threadPath(schoolKey, threadId)).data.participantUids;
+    }
+
+    // Server-provisioned staff access grants: readable only by owner, never writable by clients.
+    match /communicationAccess/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Scoped staff directory: readable only by active provisioned members of the same school.
+    match /schools/{schoolKey}/staffDirectory/{memberUid} {
+      allow read: if hasActiveSchoolAccess(schoolKey);
+      allow write: if false;
+    }
+
+    // Provisioned 1:1 direct message threads.
+    match /schools/{schoolKey}/directThreads/{threadId} {
+      allow read: if hasActiveSchoolAccess(schoolKey) &&
+        request.auth.uid in resource.data.participantUids;
+
+      allow create: if hasActiveSchoolAccess(schoolKey) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.participantUids is list &&
+        request.resource.data.participantUids.size() == 2 &&
+        request.resource.data.participantUids[0] != request.resource.data.participantUids[1] &&
+        request.auth.uid in request.resource.data.participantUids &&
+        isActiveMemberInSchool(schoolKey, request.resource.data.participantUids[0]) &&
+        isActiveMemberInSchool(schoolKey, request.resource.data.participantUids[1]);
+
+      allow update: if hasActiveSchoolAccess(schoolKey) &&
+        request.auth.uid in resource.data.participantUids &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.participantUids == resource.data.participantUids &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessagePreview',
+          'lastMessageAt',
+          'lastSenderUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // Immutable 1:1 messages keyed by deterministic clientMessageId.
+      match /messages/{messageId} {
+        allow read: if isThreadParticipant(schoolKey, threadId);
+
+        allow create: if isThreadParticipant(schoolKey, threadId) &&
+          !exists(/databases/$(database)/documents/schools/$(schoolKey)/directThreads/$(threadId)/messages/$(messageId)) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.clientMessageId == messageId &&
+          request.resource.data.body is string &&
+          request.resource.data.body.size() > 0 &&
+          request.resource.data.body.size() <= 4000;
+
+        allow update, delete: if false;
+      }
+
+      // Per-participant read state.
+      match /readStates/{uid} {
+        allow read, write: if isThreadParticipant(schoolKey, threadId) &&
+          request.auth.uid == uid;
+      }
+    }
+
+    // Legacy communicationChannels remain strictly denied.
+    match /schools/{schoolKey}/communicationChannels/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

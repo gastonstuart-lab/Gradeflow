@@ -8,19 +8,25 @@ import 'package:gradeflow/services/firebase_service.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
 import 'package:gradeflow/services/migration_service.dart';
+import 'package:gradeflow/config/planner_v2_staging_safety.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 
 class AuthService extends ChangeNotifier {
   static const String _currentUserKey = 'current_user';
   static const String _usersKey = 'users';
+
+  static const bool demoLoginAvailable = GradeFlowExistingProjectPreview.enabled;
   User? _currentUser;
   bool _isLoading = false;
   bool _initialized = false;
+  String? _lastErrorMessage;
   GoogleAuthService? _googleAuth;
 
   User? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _currentUser != null;
   bool get isInitialized => _initialized;
+  String? get lastErrorMessage => _lastErrorMessage;
 
   void setGoogleAuthService(GoogleAuthService service) {
     _googleAuth ??= service;
@@ -41,17 +47,15 @@ class AuthService extends ChangeNotifier {
         if (u != null) {
           _currentUser = _userFromFirebase(u);
           await RepositoryFactory.initialize(userId: u.uid);
-          await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+          if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+            await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+          }
           return;
         }
       }
 
-      final prefs = await SharedPreferences.getInstance();
-      final userJson = prefs.getString(_currentUserKey);
-      if (userJson != null) {
-        _currentUser =
-            User.fromJson(json.decode(userJson) as Map<String, dynamic>);
-      }
+      // A remembered profile is not proof of Firebase authentication.
+      // Preserve the cache for recovery, but require sign-in to restore access.
     } catch (e) {
       debugPrint('Failed to load current user: $e');
     } finally {
@@ -61,20 +65,55 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  User _userFromFirebase(fb.User u) {
+  User _userFromFirebase(
+    fb.User u, {
+    String? fullNameOverride,
+    String? schoolName,
+  }) {
+    final overrideName = fullNameOverride?.trim();
+    final firebaseName = u.displayName?.trim();
+    final resolvedName = (overrideName != null && overrideName.isNotEmpty)
+        ? overrideName
+        : (firebaseName != null && firebaseName.isNotEmpty)
+            ? firebaseName
+            : (u.email ?? '');
     return User(
       userId: u.uid,
       email: u.email ?? '',
-      fullName: (u.displayName?.trim().isNotEmpty ?? false)
-          ? u.displayName!.trim()
-          : (u.email ?? ''),
-      schoolName: null,
+      fullName: resolvedName,
+      schoolName: schoolName,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
   }
 
+  static String friendlyFirebaseAuthError(fb.FirebaseAuthException e) {
+    switch (e.code) {
+      case 'email-already-in-use':
+        return 'An account with this email already exists. Try signing in instead.';
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'weak-password':
+        return 'Password is too weak. Use at least 6 characters.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Incorrect email or password. Please check your details.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'operation-not-allowed':
+        return 'Email/password sign-in is not enabled for this workspace.';
+      case 'network-request-failed':
+        return 'Network error. Please check your connection and try again.';
+      default:
+        return e.message?.trim().isNotEmpty == true
+            ? e.message!.trim()
+            : 'Authentication failed. Please try again.';
+    }
+  }
+
   Future<bool> signInWithGoogle() async {
+    if (GradeFlowExistingProjectPreview.syntheticOnly) return false;
     _isLoading = true;
     notifyListeners();
 
@@ -116,7 +155,9 @@ class AuthService extends ChangeNotifier {
 
         _currentUser = _userFromFirebase(u);
         await RepositoryFactory.initialize(userId: u.uid);
-        await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+        if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+          await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+        }
 
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(
@@ -159,7 +200,9 @@ class AuthService extends ChangeNotifier {
 
       _currentUser = _userFromFirebase(u);
       await RepositoryFactory.initialize(userId: u.uid);
-      await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+      if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+        await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+      }
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
@@ -177,12 +220,25 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> login(String email, String password) async {
+    _lastErrorMessage = null;
     _isLoading = true;
     notifyListeners();
 
     try {
-      // Prefer Firebase Auth when available (production).
-      if (FirebaseService.isAvailable) {
+      // The only local login allowed in an existing-project preview is the
+      // explicitly requested synthetic demo teacher. It NEVER uses Firestore
+      // and cannot be used to bypass Firebase for real teacher accounts.
+      final previewDemo = GradeFlowExistingProjectPreview.isSyntheticDemoLogin(
+        email: email,
+        password: password,
+      );
+      if (previewDemo && FirebaseService.isAvailable &&
+          fb.FirebaseAuth.instance.currentUser != null) {
+        await fb.FirebaseAuth.instance.signOut();
+      }
+
+      // Prefer Firebase Auth for all real teachers, including on previews.
+      if (FirebaseService.isAvailable && !previewDemo) {
         try {
           final cred = await fb.FirebaseAuth.instance
               .signInWithEmailAndPassword(
@@ -191,7 +247,9 @@ class AuthService extends ChangeNotifier {
           if (u != null) {
             _currentUser = _userFromFirebase(u);
             await RepositoryFactory.initialize(userId: u.uid);
-            await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+            if (!PlannerV2StagingSafety.authenticatedV2Mode) {
+              await MigrationService.maybeMigrateLocalToFirestore(userId: u.uid);
+            }
 
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString(
@@ -201,10 +259,23 @@ class AuthService extends ChangeNotifier {
             notifyListeners();
             return true;
           }
+        } on fb.FirebaseAuthException catch (e) {
+          // Authentication failures must never authorize a cached local profile.
+          _lastErrorMessage = friendlyFirebaseAuthError(e);
+          debugPrint('Firebase email/password login failed: ${e.code}');
         } catch (e) {
-          // Fall back to local login (demo/offline) if Firebase login fails.
-          debugPrint('Firebase email/password login failed (falling back): $e');
+          // Authentication failures must never authorize a cached local profile.
+          _lastErrorMessage = 'Login failed. Please check your credentials.';
+          debugPrint('Firebase email/password login failed: $e');
         }
+      }
+
+      // Local profiles have no password verifier. Only the explicit preview
+      // demo credentials can authorize a local session.
+      if (!previewDemo) {
+        _isLoading = false;
+        notifyListeners();
+        return false;
       }
 
       // Local-only account login (demo/offline mode).
@@ -216,7 +287,8 @@ class AuthService extends ChangeNotifier {
       if (usersJson != null) {
         final List<dynamic> usersList = json.decode(usersJson) as List;
         final userMap = usersList.firstWhere(
-          (u) => (u as Map<String, dynamic>)['email'] == email,
+          (u) => (u as Map<String, dynamic>)['email'] == 'teacher@demo.com' &&
+              u['userId'] == 'demo-teacher-1',
           orElse: () => null,
         );
 
@@ -242,7 +314,94 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> register(
-      String email, String fullName, String? schoolName) async {
+    String email,
+    String fullName,
+    String? schoolName, {
+    String? password,
+  }) async {
+    _lastErrorMessage = null;
+    final trimmedEmail = email.trim();
+    final trimmedName = fullName.trim();
+
+    if (trimmedEmail.isEmpty) {
+      _lastErrorMessage = 'Please enter your email address.';
+      return false;
+    }
+
+    // When Firebase Auth is available, create a real authenticated account and
+    // never fall back to a local-only profile.
+    if (FirebaseService.isAvailable) {
+      final rawPassword = password ?? '';
+      if (rawPassword.length < 6) {
+        _lastErrorMessage = 'Password must be at least 6 characters.';
+        notifyListeners();
+        return false;
+      }
+
+      _isLoading = true;
+      notifyListeners();
+
+      try {
+        final cred = await fb.FirebaseAuth.instance
+            .createUserWithEmailAndPassword(
+          email: trimmedEmail,
+          password: rawPassword,
+        );
+        final createdUser = cred.user;
+        if (createdUser == null) {
+          _lastErrorMessage = 'Account creation failed. Please try again.';
+          _isLoading = false;
+          notifyListeners();
+          return false;
+        }
+
+        fb.User u = createdUser;
+        if (trimmedName.isNotEmpty) {
+          try {
+            await u.updateDisplayName(trimmedName);
+            await u.reload();
+            u = fb.FirebaseAuth.instance.currentUser ?? u;
+          } catch (e) {
+            debugPrint('Failed to set Firebase displayName on sign-up: $e');
+          }
+        }
+
+        _currentUser = _userFromFirebase(
+          u,
+          fullNameOverride: trimmedName,
+          schoolName: schoolName,
+        );
+        await RepositoryFactory.initialize(userId: u.uid);
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+            _currentUserKey, json.encode(_currentUser!.toJson()));
+
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      } on fb.FirebaseAuthException catch (e) {
+        _lastErrorMessage = friendlyFirebaseAuthError(e);
+        debugPrint('Firebase registration failed: ${e.code}');
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      } catch (e) {
+        _lastErrorMessage = 'Account creation failed. Please try again.';
+        debugPrint('Firebase registration failed: $e');
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+    }
+
+    // The local-only registration path is not allowed to create demo users
+    // in authenticated V2 / staging deployments.
+    if (PlannerV2StagingSafety.authenticatedV2Mode) {
+      _lastErrorMessage = 'Account creation requires an active sign-in connection.';
+      notifyListeners();
+      return false;
+    }
     _isLoading = true;
     notifyListeners();
 
@@ -258,7 +417,8 @@ class AuthService extends ChangeNotifier {
         usersList =
             (json.decode(usersJson) as List).cast<Map<String, dynamic>>();
 
-        if (usersList.any((u) => u['email'] == email)) {
+        if (usersList.any((u) => u['email'] == trimmedEmail)) {
+          _lastErrorMessage = 'An account with this email already exists.';
           _isLoading = false;
           notifyListeners();
           return false;
@@ -268,8 +428,8 @@ class AuthService extends ChangeNotifier {
       final now = DateTime.now();
       final newUser = User(
         userId: const Uuid().v4(),
-        email: email,
-        fullName: fullName,
+        email: trimmedEmail,
+        fullName: trimmedName.isEmpty ? trimmedEmail : trimmedName,
         schoolName: schoolName,
         createdAt: now,
         updatedAt: now,
@@ -287,7 +447,38 @@ class AuthService extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('Registration failed: $e');
+      _lastErrorMessage = 'Account creation failed. Please try another email.';
       _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> sendPasswordResetEmail(String email) async {
+    _lastErrorMessage = null;
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty) {
+      _lastErrorMessage = 'Enter your email address first to reset your password.';
+      notifyListeners();
+      return false;
+    }
+    if (!FirebaseService.isAvailable) {
+      _lastErrorMessage = 'Password reset requires a live Firebase connection.';
+      notifyListeners();
+      return false;
+    }
+    try {
+      await fb.FirebaseAuth.instance
+          .sendPasswordResetEmail(email: trimmedEmail);
+      return true;
+    } on fb.FirebaseAuthException catch (e) {
+      _lastErrorMessage = friendlyFirebaseAuthError(e);
+      debugPrint('Password reset failed: ${e.code}');
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _lastErrorMessage = 'Unable to send password reset email right now.';
+      debugPrint('Password reset failed: $e');
       notifyListeners();
       return false;
     }
@@ -349,11 +540,18 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> seedDemoUser() async {
+    if (!demoLoginAvailable) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final usersJson = prefs.getString(_usersKey);
 
-      if (usersJson == null) {
+      final users = usersJson == null
+          ? <dynamic>[]
+          : json.decode(usersJson) as List<dynamic>;
+      final hasDemo = users.any((entry) =>
+          entry is Map && entry['userId'] == 'demo-teacher-1' &&
+          entry['email'] == 'teacher@demo.com');
+      if (!hasDemo) {
         final demoUser = User(
           userId: 'demo-teacher-1',
           email: 'teacher@demo.com',
@@ -363,7 +561,7 @@ class AuthService extends ChangeNotifier {
           updatedAt: DateTime.now(),
         );
 
-        await prefs.setString(_usersKey, json.encode([demoUser.toJson()]));
+        await prefs.setString(_usersKey, json.encode([...users, demoUser.toJson()]));
         debugPrint('Demo user seeded successfully');
       }
     } catch (e) {

@@ -1,8 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/repositories/data_repository.dart';
 
 class StudentService extends ChangeNotifier {
+  StudentService({DataRepository? repository}) : _repository = repository;
+
+  final DataRepository? _repository;
   List<Student> _students = [];
   bool _isLoading = false;
 
@@ -14,7 +18,7 @@ class StudentService extends ChangeNotifier {
     notifyListeners();
     
     try {
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       _students = _sortStudentsByStudentId(await repo.loadStudents(classId));
     } catch (e) {
       debugPrint('Failed to load students: $e');
@@ -24,30 +28,70 @@ class StudentService extends ChangeNotifier {
     }
   }
 
+  /// Add one student without dropping existing records or reporting a
+  /// successful save when the repository has rejected the change.
+  ///
+  /// Always re-read the class roster before appending so that a stale
+  /// in-memory roster cannot overwrite students added from another device.
+  /// A missing ID or an ID already used in this class is rejected explicitly.
   Future<void> addStudent(Student newStudent) async {
-    try {
-      _students.add(newStudent);
-      _students = _sortStudentsByStudentId(_students);
-      final repo = RepositoryFactory.instance;
-      await repo.saveStudents(newStudent.classId, _students);
-      notifyListeners();
-    } catch (e) {
-      debugPrint('Failed to add student: $e');
+    final id = newStudent.studentId.trim();
+    final classId = newStudent.classId.trim();
+    if (id.isEmpty || classId.isEmpty) {
+      throw ArgumentError('Student ID and class must not be empty.');
     }
+    final repo = _repository ?? RepositoryFactory.instance;
+    final existing = await repo.loadStudents(classId);
+    if (existing.any((student) =>
+        student.studentId.trim().toLowerCase() == id.toLowerCase())) {
+      throw StateError(
+        'Student ID $id already exists in this class. Open the existing '
+        'student record instead of creating a duplicate.',
+      );
+    }
+    final updated = _sortStudentsByStudentId([
+      ...existing,
+      newStudent.copyWith(studentId: id),
+    ]);
+    await repo.saveStudents(classId, updated);
+    // Update the local roster only after the persistence operation succeeds.
+    _students = updated;
+    notifyListeners();
   }
 
+  /// Bulk imports are additions, never replacements of existing records.
+  /// Validate the entire batch and re-read its destination before saving.
+  /// Rejections reach the caller so the UI cannot announce a false success.
   Future<void> addStudents(List<Student> newStudents) async {
-    try {
-      _students.addAll(newStudents);
-      _students = _sortStudentsByStudentId(_students);
-      if (newStudents.isNotEmpty) {
-        final repo = RepositoryFactory.instance;
-        await repo.saveStudents(newStudents.first.classId, _students);
-      }
-      notifyListeners();
-    } catch (e) {
-      debugPrint('Failed to add students: $e');
+    if (newStudents.isEmpty) return;
+    final classId = newStudents.first.classId.trim();
+    if (classId.isEmpty ||
+        newStudents.any((student) =>
+            student.classId != classId || student.studentId.trim().isEmpty)) {
+      throw ArgumentError('Every imported student needs an ID and the same destination class.');
     }
+    final ids = <String>{};
+    for (final student in newStudents) {
+      final id = student.studentId.trim();
+      if (!ids.add(id.toLowerCase())) {
+        throw StateError('Student ID $id appears more than once in this import. Remove duplicate rows and try again.');
+      }
+    }
+    final repo = _repository ?? RepositoryFactory.instance;
+    final existing = await repo.loadStudents(classId);
+    final existingIds = existing.map((s) => s.studentId.trim().toLowerCase()).toSet();
+    for (final student in newStudents) {
+      if (existingIds.contains(student.studentId.trim().toLowerCase())) {
+        throw StateError('Student ID ${student.studentId.trim()} is already in this class. No students were imported. Remove existing IDs from the file before importing.');
+      }
+    }
+    final updated = _sortStudentsByStudentId([
+      ...existing,
+      ...newStudents.map((s) => s.copyWith(studentId: s.studentId.trim())),
+    ]);
+    await repo.saveStudents(classId, updated);
+    _students = updated;
+    notifyListeners();
   }
 
   Future<void> updateStudent(Student updatedStudent) async {
@@ -56,7 +100,7 @@ class StudentService extends ChangeNotifier {
       if (localIndex == -1) return;
       _students[localIndex] = updatedStudent;
       _students = _sortStudentsByStudentId(_students);
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       await repo.saveStudents(updatedStudent.classId, _students);
       notifyListeners();
     } catch (e) {
@@ -67,7 +111,7 @@ class StudentService extends ChangeNotifier {
   Future<void> deleteStudent(String studentId) async {
     try {
       final classId = _students.firstWhere((s) => s.studentId == studentId).classId;
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       await repo.deleteStudent(classId, studentId);
       _students.removeWhere((s) => s.studentId == studentId);
       notifyListeners();
@@ -86,7 +130,7 @@ class StudentService extends ChangeNotifier {
 
   Future<void> seedDemoStudents(String classId) async {
     try {
-      final repo = RepositoryFactory.instance;
+      final repo = _repository ?? RepositoryFactory.instance;
       final existing = await repo.loadStudents(classId);
       if (existing.isEmpty) {
         final now = DateTime.now();

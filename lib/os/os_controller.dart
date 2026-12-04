@@ -9,6 +9,7 @@
 
 import 'dart:async';
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SURFACE ENUM
@@ -27,6 +28,9 @@ enum OSSurface {
   /// Classroom-safe projection / teaching mode.
   teach,
 
+  /// School notices, staff messaging, shared PDFs, and attendance follow-ups.
+  communication,
+
   /// Any other routed screen (existing app).
   other,
 }
@@ -36,7 +40,25 @@ enum OSSurface {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class GradeFlowOSController extends ChangeNotifier {
-  GradeFlowOSController();
+  GradeFlowOSController() { unawaited(_loadIdleTimeout()); }
+  bool _disposed = false;
+  bool _idleTimeoutChanged = false;
+
+  Future<void> _loadIdleTimeout() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (_disposed || _idleTimeoutChanged) return;
+      _idleTimeoutMinutes = (p.getInt('screensaver.delay') ?? 0).clamp(0, 30).toInt();
+      _resetIdleTimer();
+    } catch (_) { /* Automatic screensaver remains off. */ }
+  }
+
+  Future<void> _saveIdleTimeout() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setInt('screensaver.delay', _idleTimeoutMinutes);
+    } catch (_) { /* Current session retains the setting. */ }
+  }
 
   final PageStorageBucket pageStorageBucket = PageStorageBucket();
 
@@ -45,16 +67,47 @@ class GradeFlowOSController extends ChangeNotifier {
   OSSurface _activeSurface = OSSurface.home;
   String? _activeClassId;
 
+  // Last deliberately selected class is navigation context, not an active
+  // class on the Home route. It is held only in this signed-in app session;
+  // Home must still validate it against the current teacher's class list.
+  String? _lastSelectedClassId;
+  String? _selectionUserId;
+
+  /// Selection history must never survive a change of authenticated account.
+  /// The first binding establishes the current owner; subsequent account
+  /// changes and sign-out invalidate any class navigation context.
+  void bindSelectionToUser(String? userId) {
+    if (_selectionUserId == userId) return;
+    _selectionUserId = userId;
+    _lastSelectedClassId = null;
+    _activeClassId = null;
+    notifyListeners();
+  }
+
   OSSurface get activeSurface => _activeSurface;
   String? get activeClassId => _activeClassId;
+  String? get lastSelectedClassId => _lastSelectedClassId;
+
+  void rememberSelectedClass(String classId) {
+    if (classId.isEmpty || _lastSelectedClassId == classId) return;
+    _lastSelectedClassId = classId;
+    notifyListeners();
+  }
 
   void setSurface(OSSurface surface, {String? classId}) {
     final nextClassId = surface == OSSurface.teach && classId == null
         ? _activeClassId
         : classId;
+    if (classId != null && classId.isNotEmpty) {
+      // A routed Classroom/Class/Gradebook class becomes the default context
+      // next time the teacher returns Home.
+      _lastSelectedClassId = classId;
+    }
     if (_activeSurface == surface && _activeClassId == nextClassId) return;
     _activeSurface = surface;
     _activeClassId = nextClassId;
+    _idleActive = false;
+    _resetIdleTimer();
     _closeAllOverlays();
     notifyListeners();
   }
@@ -184,15 +237,18 @@ class GradeFlowOSController extends ChangeNotifier {
   Timer? _idleTimer;
 
   /// Idle timeout in minutes (0 = never auto-idle).
-  int _idleTimeoutMinutes = 5;
+  int _idleTimeoutMinutes = 0;
   int get idleTimeoutMinutes => _idleTimeoutMinutes;
 
   void setIdleTimeout(int minutes) {
-    _idleTimeoutMinutes = minutes;
+    _idleTimeoutChanged = true;
+    _idleTimeoutMinutes = minutes.clamp(0, 30).toInt();
     _resetIdleTimer();
+    unawaited(_saveIdleTimeout());
   }
 
   void triggerIdle() {
+    if (_activeSurface != OSSurface.home) return;
     _idleActive = true;
     _idleTimer?.cancel();
     notifyListeners();
@@ -213,7 +269,7 @@ class GradeFlowOSController extends ChangeNotifier {
 
   void _resetIdleTimer() {
     _idleTimer?.cancel();
-    if (_idleTimeoutMinutes <= 0) return;
+    if (_disposed || _idleTimeoutMinutes <= 0 || _activeSurface != OSSurface.home) return;
     _idleTimer = Timer(Duration(minutes: _idleTimeoutMinutes), () {
       if (!_idleActive) triggerIdle();
     });
@@ -235,6 +291,7 @@ class GradeFlowOSController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _idleTimer?.cancel();
     super.dispose();
   }

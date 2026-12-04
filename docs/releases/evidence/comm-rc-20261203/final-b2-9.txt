@@ -1,0 +1,11 @@
+PASS [1] 1. Provisioned teacher (Claire) reads School A staff directory; unassigned (Leo) and wrong-school (Kai) are DENIED
+PASS [2] 2. Claire creates deterministic 1:1 thread with Mei and sends message 1 (with clientMessageId)
+PASS [3] 3. Mei reads thread & message 1 (persistence verified), marks read, and replies with message 2
+PASS [4] 4. Duplicate prevention & immutability: re-creating client_msg_001, editing, or deleting is DENIED
+PASS [5] 5. Same-school 3rd teacher (Sam) is DENIED from reading or posting in Claire<->Mei 1:1 thread
+PASS [6] 6. Unassigned (Leo) and wrong-school (Kai) are DENIED from reading/creating threads in School A
+PASS [7] 7. Spoofing & unprovisioned recipient creation are DENIED
+PASS [8] 8. MID-CONVERSATION REVOCATION: revoking Mei school membership immediately blocks backend read, send, and readState updates
+PASS [9] 9. Legacy communicationChannels remain strictly DENIED
+
+ALL 9/9 SLICE B2 EMULATOR SECURITY & PERSISTENCE CHECKS PASSED!

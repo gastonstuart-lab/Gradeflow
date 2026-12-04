@@ -5,6 +5,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/nav.dart';
@@ -15,6 +16,7 @@ import 'package:gradeflow/os/os_launcher.dart';
 import 'package:gradeflow/os/os_notification_shade.dart';
 import 'package:gradeflow/os/os_assistant.dart';
 import 'package:gradeflow/os/os_idle_screen.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class GradeFlowOSShell extends StatefulWidget {
   const GradeFlowOSShell({
@@ -33,6 +35,31 @@ class GradeFlowOSShell extends StatefulWidget {
 }
 
 class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
+  final ValueNotifier<Offset?> _ambientPointer = ValueNotifier<Offset?>(null);
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (!mounted) return false;
+    final controller = context.read<GradeFlowOSController>();
+    if (controller.idleActive) {
+      if (event is KeyDownEvent) controller.dismissIdle();
+      return true;
+    }
+    controller.registerActivity();
+    return false;
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _ambientPointer.dispose();
+    super.dispose();
+  }
   static const double _swipeCommitDistance = 78;
   static const double _swipeCommitVelocity = 640;
 
@@ -118,6 +145,8 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
         return '${AppRoutes.osClass}/$classId';
       case OSSurface.teach:
         return AppRoutes.osTeach;
+      case OSSurface.communication:
+        return AppRoutes.communication;
       case OSSurface.other:
         return null;
     }
@@ -129,14 +158,28 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
     final mq = MediaQuery.of(context);
     final isPhone = mq.size.shortestSide < 600;
 
-    // Reserve dock space so routed content is not obscured.
+    // Keep the approved floating Home dock on roomy screens. On phones
+    // and short windows (including classroom projector/zoomed layouts),
+    // reserve the dock's footprint outside the scroll viewport so it cannot
+    // obscure text or intercept Home actions.
+    final homeBehindFloatingDock = !widget.teachMode &&
+        controller.activeSurface == OSSurface.home &&
+        !isPhone &&
+        mq.size.height >= 760;
+    final dockBottomMargin = isPhone
+        ? OSSpacing.phoneDockBottomMargin
+        : OSSpacing.dockBottomMargin;
     final dockReserve = widget.teachMode
         ? 0.0
-        : OSSpacing.dockHeight + OSSpacing.dockBottomMargin;
+        : (isPhone ? OSSpacing.phoneDockHeight : OSSpacing.dockHeight) + dockBottomMargin;
+
+    // The account/settings menu lives only in the approved Home header.
+    // Other screens preserve their own controls and full working area; users
+    // return Home via the dock to change personalisation or sign out.
 
     final adjustedMQ = mq.copyWith(
       padding: mq.padding.copyWith(
-        bottom: mq.padding.bottom + dockReserve,
+        bottom: mq.padding.bottom,
       ),
     );
     final dragProgress =
@@ -146,7 +189,27 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
 
     final shellStack = Stack(
       children: [
+        // The painter is a background layer, painted BEFORE all routed UI.
+        // It cannot tint or cover grading cells, buttons, cards, text or menus.
         Positioned.fill(
+          child: TeacherAppearanceOverlay(
+            pointer: _ambientPointer,
+            teachMode: widget.teachMode,
+            attenuation: widget.teachMode
+                ? 0.18
+                : switch (controller.activeSurface) {
+                    OSSurface.home => 1.0,
+                    OSSurface.planner => 0.75,
+                    OSSurface.classWorkspace => 0.50,
+                    OSSurface.teach => 0.18,
+                    OSSurface.communication => 0.60,
+                    OSSurface.other => 0.60,
+                  },
+          ),
+        ),
+        Positioned.fill(
+          top: 0,
+          bottom: homeBehindFloatingDock ? 0 : dockReserve,
           child: Transform.translate(
             offset: Offset(_dragDx, 0),
             child: AnimatedOpacity(
@@ -169,12 +232,17 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
             bottom: 0,
             child: Padding(
               padding: EdgeInsets.only(
-                bottom: mq.padding.bottom + OSSpacing.dockBottomMargin,
+                bottom: mq.padding.bottom + dockBottomMargin,
                 left: isPhone ? 12 : 24,
                 right: isPhone ? 12 : 24,
               ),
               child: Center(
-                child: OSDock(teachMode: widget.teachMode),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: () {},
+                  child: OSDock(teachMode: widget.teachMode),
+                ),
               ),
             ),
           ),
@@ -284,21 +352,31 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
             ),
           ),
         ),
-        AnimatedOpacity(
-          duration: OSMotion.slow,
-          opacity: controller.idleActive ? 1.0 : 0.0,
-          child: IgnorePointer(
-            ignoring: !controller.idleActive,
-            child: OSIdleScreen(
-              onDismiss: controller.dismissIdle,
-            ),
-          ),
-        ),
+        if (controller.idleActive && !widget.teachMode &&
+            controller.activeSurface == OSSurface.home)
+          Positioned.fill(child: OSIdleScreen(onDismiss: controller.dismissIdle)),
       ],
     );
 
-    return Listener(
-      onPointerDown: (_) => controller.registerActivity(),
+    // Other routed surfaces stop above the dock; Home paints through to the
+    // bottom. This fallback still protects the unused part of other routes.
+    return ColoredBox(
+      color: widget.teachMode
+          ? OSColors.teachBg
+          : OSColors.appBackground(Theme.of(context).brightness == Brightness.dark),
+      child: Listener(
+      onPointerHover: (event) {
+        _ambientPointer.value = event.localPosition;
+        controller.registerActivity();
+      },
+      onPointerMove: (event) {
+        _ambientPointer.value = event.localPosition;
+        controller.registerActivity();
+      },
+      onPointerDown: (event) {
+        _ambientPointer.value = event.localPosition;
+        controller.registerActivity();
+      },
       child: swipeNavigationEnabled
           ? GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -310,6 +388,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               child: shellStack,
             )
           : shellStack,
+      ),
     );
   }
 }

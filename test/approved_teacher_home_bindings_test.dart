@@ -1,0 +1,288 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:gradeflow/components/home/teacher_home_integration_panel.dart';
+import 'package:gradeflow/models/class.dart';
+import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
+import 'package:gradeflow/theme.dart';
+
+Class _class(String id, String name) => Class(
+      classId: id,
+      className: name,
+      subject: 'Synthetic Biology',
+      schoolYear: '2026-2027',
+      term: 'Fall',
+      teacherId: 'synthetic-teacher',
+      createdAt: DateTime(2026, 10, 29),
+      updatedAt: DateTime(2026, 10, 29),
+    );
+
+void main() {
+
+  for (final dimensions in [const Size(1280, 900), const Size(1440, 1000)]) {
+    for (final dark in [false, true]) {
+      testWidgets('approved Home opens Studio at $dimensions with dark=$dark', (tester) async {
+        tester.view.physicalSize = dimensions;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final router = GoRouter(initialLocation: '/home-test', routes: [
+          GoRoute(path: '/home-test', builder: (_, __) => const Scaffold(
+            body: TeacherHomeIntegrationPanel(
+              approvedAppearance: true, primaryClass: null,
+              classes: [], primaryReminder: null,
+            ),
+          )),
+          GoRoute(path: AppRoutes.whiteboard, builder: (_, __) => const Scaffold(
+            body: Text('Teaching Studio destination'),
+          )),
+        ]);
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(
+          theme: dark ? darkTheme : lightTheme, routerConfig: router,
+        ));
+        await tester.pumpAndSettle();
+        expect(find.text('Check Planner'), findsOneWidget);
+        final studio = find.text('Whiteboard & PDF');
+        expect(studio, findsOneWidget);
+        await tester.ensureVisible(studio);
+        await tester.tap(studio);
+        await tester.pumpAndSettle();
+        expect(find.text('Teaching Studio destination'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  void size(WidgetTester tester, [Size value = const Size(1440, 960)]) {
+    tester.view.physicalSize = value;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  testWidgets(
+      'approved Home sends the selected existing class to each class destination',
+      (tester) async {
+    size(tester);
+    final classes = [
+      _class('existing-a', 'First class'),
+      _class('existing-b', 'Second class')
+    ];
+    var selected = classes.first;
+    final router = GoRouter(initialLocation: '/home-test', routes: [
+      GoRoute(
+          path: '/home-test',
+          builder: (context, state) => Scaffold(
+              body: StatefulBuilder(
+                  builder: (context, setState) => TeacherHomeIntegrationPanel(
+                        approvedAppearance: true,
+                        teacherName: 'Synthetic',
+                        primaryClass: selected,
+                        classes: classes,
+                        primaryReminder: null,
+                        studentCounts: const {
+                          'existing-a': 7,
+                          'existing-b': 29
+                        },
+                        onSelectClass: (id) => setState(() => selected =
+                            classes.singleWhere((c) => c.classId == id)),
+                      )))),
+      for (final destination in ['classroom', 'gradebook', 'students'])
+        GoRoute(
+            path: '${AppRoutes.osClass}/:classId/$destination',
+            builder: (context, state) => Scaffold(
+                body: Text('$destination:${state.pathParameters['classId']}'))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+        MaterialApp.router(theme: lightTheme, routerConfig: router));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Second class').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic Biology · 29 students'), findsOneWidget);
+    for (final destination in {
+      'Open Classroom': 'classroom',
+      'Grades': 'gradebook',
+      'Students': 'students'
+    }.entries) {
+      await tester.ensureVisible(find.text(destination.key));
+      await tester.tap(find.text(destination.key));
+      await tester.pumpAndSettle();
+      expect(find.text('${destination.value}:existing-b'), findsOneWidget);
+      router.go('/home-test');
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets(
+      'approved Home uses actual context without unsupported lesson placeholders',
+      (tester) async {
+    size(tester);
+    await tester.pumpWidget(MaterialApp(
+        theme: lightTheme,
+        home: Scaffold(
+            body: TeacherHomeIntegrationPanel(
+          approvedAppearance: true,
+          primaryClass: null,
+          classes: const [],
+          primaryReminder: null,
+          remindersAvailable: false,
+          onOpenClassroom: () {},
+          onOpenPlanner: () {},
+        ))));
+    expect(find.text('Unavailable on Home'), findsNothing);
+    expect(find.text('0 active classes'), findsOneWidget);
+    expect(find.text('Planner information unavailable'), findsOneWidget);
+    expect(find.text('No urgent tasks. Add to-dos in Planner.'), findsNothing);
+    expect(find.text('Dates with imported events or planned tasks'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.textContaining('10:10'), findsNothing);
+    expect(find.textContaining('J2 Science'), findsNothing);
+    expect(find.textContaining('Food web'), findsNothing);
+    expect(find.text('Choose class'), findsOneWidget);
+  });
+
+  testWidgets(
+      'approved Home displays supplied reminders read-only and distinguishes loading',
+      (tester) async {
+    size(tester, const Size(825, 764));
+    final item = _class('existing-a', 'First class');
+    await tester.pumpWidget(MaterialApp(
+        theme: darkTheme,
+        home: Scaffold(
+            body: TeacherHomeIntegrationPanel(
+          approvedAppearance: true,
+          primaryClass: item,
+          classes: [item],
+          primaryReminder: null,
+          reminders: [
+            TeacherWorkspaceReminderSnapshot(
+                text: 'Saved reminder from repository',
+                timestamp: DateTime.now().add(const Duration(days: 1)),
+                done: false,
+                kind: 'task',
+                classIds: const ['existing-a'])
+          ],
+          onOpenPlanner: () {},
+        ))));
+    expect(find.text('Saved reminder from repository'), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await tester.pumpWidget(MaterialApp(
+        theme: darkTheme,
+        home: Scaffold(
+            body: TeacherHomeIntegrationPanel(
+          approvedAppearance: true,
+          primaryClass: item,
+          classes: [item],
+          primaryReminder: null,
+          loading: true,
+        ))));
+    expect(find.text('Loading your classes…'), findsOneWidget);
+    expect(find.text('Loading your plan…'), findsOneWidget);
+    final button = tester.widget<FilledButton>(find.ancestor(
+      of: find.text('Open Classroom'),
+      matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+    ));
+    expect(button.onPressed, isNull);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('Home calendar opens Planner on the day the teacher selected',
+      (tester) async {
+    size(tester);
+    final now = DateTime.now();
+    final date =
+        DateTime(now.year, now.month, 15).toIso8601String().split('T').first;
+    final router = GoRouter(initialLocation: '/home-test', routes: [
+      GoRoute(
+          path: '/home-test',
+          builder: (_, __) => const Scaffold(
+              body: TeacherHomeIntegrationPanel(
+                  approvedAppearance: true,
+                  primaryClass: null,
+                  classes: [],
+                  primaryReminder: null))),
+      GoRoute(
+          path: AppRoutes.osPlanner,
+          builder: (_, state) => Scaffold(
+              body:
+                  Text('Selected date: ${state.uri.queryParameters['date']}'))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+        MaterialApp.router(theme: lightTheme, routerConfig: router));
+    await tester.pumpAndSettle();
+    final day = find.byKey(ValueKey('home-planner-date-$date'));
+    await tester.ensureVisible(day);
+    await tester.tap(day);
+    await tester.pumpAndSettle();
+    expect(find.text('Selected date: $date'), findsOneWidget);
+  });
+
+  testWidgets('Home carousel arrows, swipe and dropdown share class selection',
+      (tester) async {
+    size(tester);
+    final classes = [
+      _class('existing-a', 'First class'),
+      _class('existing-b', 'Second class'),
+      _class('existing-c', 'Third class'),
+    ];
+    var selected = classes.first;
+    var customisationOpens = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: lightTheme,
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => TeacherHomeIntegrationPanel(
+            approvedAppearance: true,
+            teacherName: 'Synthetic',
+            primaryClass: selected,
+            classes: classes,
+            primaryReminder: null,
+            onSelectClass: (id) => setState(() =>
+                selected = classes.singleWhere((c) => c.classId == id)),
+            onCustomiseHome: () => customisationOpens++,
+            onOpenClassroom: () {},
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home-class-title-existing-a')),
+        findsOneWidget);
+    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Next class'));
+    await tester.pumpAndSettle();
+    expect(selected.classId, 'existing-b');
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Previous class'));
+    await tester.pumpAndSettle();
+    expect(selected.classId, 'existing-a');
+
+    await tester.fling(
+      find.byKey(const ValueKey('home-class-title-existing-a')),
+      const Offset(-260, 0),
+      900,
+    );
+    await tester.pumpAndSettle();
+    expect(selected.classId, 'existing-b');
+
+    await tester.tap(find.text('Personalise'));
+    await tester.pumpAndSettle();
+    expect(customisationOpens, 1);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Third class').last);
+    await tester.pumpAndSettle();
+    expect(selected.classId, 'existing-c');
+  });
+
+}
