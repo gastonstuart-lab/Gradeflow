@@ -52,6 +52,9 @@ export function normalizeStaffRecord(raw) {
   if (!ALLOWED_ROLES.has(role)) {
     throw new Error(`Invalid role "${role}" for ${uid}; expected admin, deptLead, or teacher.`);
   }
+  if (raw.active !== undefined && typeof raw.active !== 'boolean') {
+    throw new Error(`active must be a boolean for ${uid}.`);
+  }
   const active = raw.active !== false;
   const rawAudiences = Array.isArray(raw.audienceIds)
     ? raw.audienceIds.map((v) => assertSafeSegment(v, 'audienceId'))
@@ -60,6 +63,17 @@ export function normalizeStaffRecord(raw) {
   if (active) audienceSet.add('school_all');
 
   const displayName = typeof raw.displayName === 'string' ? raw.displayName.trim() : '';
+  if (!displayName || displayName.length > 160) {
+    throw new Error(`A displayName of 1–160 characters is required for ${uid}.`);
+  }
+  if (raw.canPublishAudiences !== undefined && !Array.isArray(raw.canPublishAudiences)) {
+    throw new Error(`canPublishAudiences must be an array for ${uid}.`);
+  }
+  const canPublishAudiences = [...new Set((raw.canPublishAudiences ?? [])
+    .map((v) => assertSafeSegment(v, 'canPublishAudience')))];
+  if (canPublishAudiences.some((audience) => !audienceSet.has(audience))) {
+    throw new Error(`Publishing permissions must be within audienceIds for ${uid}.`);
+  }
   const email = typeof raw.email === 'string' ? raw.email.trim() : '';
   const department = typeof raw.department === 'string' ? raw.department.trim() : '';
 
@@ -67,7 +81,9 @@ export function normalizeStaffRecord(raw) {
     active,
     schoolKey,
     role,
+    displayName,
     audienceIds: Array.from(audienceSet),
+    canPublishAudiences,
   };
   const directoryDoc = displayName
     ? {
@@ -117,16 +133,18 @@ async function applyPlan(plan, projectId) {
   }
   const db = adminFs.getFirestore();
   for (const item of plan) {
-    await db.doc(item.accessPath).set(
+    const batch = db.batch();
+    batch.set(db.doc(item.accessPath),
       { ...item.accessDoc, updatedAt: adminFs.FieldValue.serverTimestamp() },
       { merge: true },
     );
     if (item.directoryPath && item.directoryDoc) {
-      await db.doc(item.directoryPath).set(
+      batch.set(db.doc(item.directoryPath),
         { ...item.directoryDoc, updatedAt: adminFs.FieldValue.serverTimestamp() },
         { merge: true },
       );
     }
+    await batch.commit();
   }
 }
 

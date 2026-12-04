@@ -12,6 +12,8 @@ Live access is fail-closed under `firestore.staging.rules` and `storage.staging.
     - `schoolKey` (`string`): school boundary key (e.g., `demo-school`).
     - `role` (`'admin' | 'deptLead' | 'teacher'`)
     - `audienceIds` (`string[]`): must include `'school_all'` for school-wide notices plus any scoped channel/audience IDs (e.g., `'dept_math'`, `'staff_notice'`).
+    - `displayName` (non-empty string): trusted sender identity; must match the directory name. Messaging rules reject names absent from this grant.
+    - `canPublishAudiences` (`string[]`): explicit notice-publishing permissions within `audienceIds`; defaults to empty. An admin role alone does not grant notice publication.
 - **`/schools/{schoolKey}/staffDirectory/{uid}`**: non-sensitive staff directory metadata (`uid`, `schoolKey`, `role`, `active`, `displayName`, optional `email`, `department`).
 
 ## 2. Safe Staff Provisioning CLI
@@ -31,12 +33,21 @@ node scripts/provision-communication-staff.mjs --manifest path/to/staff.json --p
 node scripts/provision-communication-staff.mjs --manifest path/to/staff.json --project <project-id> --confirm <project-id> --apply
 ```
 
-## 3. Node 20 Cloud Functions Compatibility
+The CLI commits each staff grant and directory entry atomically. Supply boolean `active` values and a display name for revocation as well as activation. Use `attendance-office` audience membership for Office access; the supported roles remain `admin`, `deptLead`, and `teacher`. Review the actual staff UIDs, school boundary, memberships and publisher permissions with the owner before any live apply.
 
-- `functions/package.json` targets `"engines": { "node": "20" }`, `typescript ^5.7.3`, `firebase-admin ^12.7.0`, and `firebase-functions ^6.6.0`.
+## 3. Selective Cloud Functions Deployment
+
+- `functions/package.json` now targets `"engines": { "node": "22" }`. The four Stage 2 functions are already deployed on Node 22. Stage 3 needs only `getAuthorizedStaffDocumentPdf`; never use a blanket Functions deployment or redeploy `askInstructOS` (existing production Node 20 service).
 - `functions/tsconfig.json` compiles to `commonjs` / `es2022`.
-- All exported functions (`recordClassroomParticipation`, `ensureClassroomParticipationPeriod`, `rolloverGradingPeriod`, `updateActiveGradingPeriod`, `getAuthorizedStaffDocumentPdf`, `askInstructOS`) have been audited and contain zero Node 22/24-only runtime APIs.
+- Existing isolated PDF authorization, byte equality and revocation evidence is in `evidence/comm-rc-20261203/extended-browser-pass.txt`; reuse it. Verify the selective deployed PDF function on Node 22 with synthetic records before activation.
 - Hosting + rules + functions cutover for live Communication features remains gated on owner Red/Black approval of `firestore.rules` / `storage.rules` deployment.
+
+## Essential live activation gate
+
+- Retain the approved recovery SHA `172bf1d` and Classroom V2 switch. Stage 2A must pass live adoption, rollover and historical Excel verification before Stage 2B participation is enabled.
+- Use the existing `firestore.staging.rules` candidate, preserving both `/users/{uid}` ownership and the read-only grading vault. Keep legacy communicationChannels closed. Reuse the existing 13 security groups and 15 extended browser assertions; this is not a new audit.
+- `storage.staging.rules` permits audience-scoped direct object reads for active staff at the exact metadata path and denies all client writes. The PDF callable separately verifies membership, metadata/path and the 6 MiB limit. Verify Storage-to-Firestore cross-service access on the actual bucket; capture prior Storage rules/version and restore it on failure. Bytes already delivered cannot be revoked.
+- Require owner-approved staff manifest and explicit approval before production rules, Storage, PDF-function deployment or provisioning. Verify synthetic teacher/Office messaging, notice publisher permissions, account isolation and PDF revocation with independent sessions on the released app before introducing real communications.
 
 ## 4. Isolated Verification Commands
 
