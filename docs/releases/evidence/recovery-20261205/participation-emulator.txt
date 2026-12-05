@@ -1,0 +1,12 @@
+PASS 1: unauthenticated and cross-teacher period bootstrap denied
+PASS 2: owner bootstrap adopts legacy records verbatim and stays idempotent
+PASS 3: gradingPeriodBooks read-only owner rules and isolation enforced
+PASS 4: server rollover vaults legacy results, seeds 20 defaults, and handles replay/stale CAS
+PASS 5: active period saves cleanly while archived period remains immutable
+PASS 6a: start receipt/replay, empty incident history, 100 → 90 → fresh sign-in → undo 100; quiz and sealed vault unchanged
+PASS 6: server participation start/deduct/undo and server-owned ledger preservation verified
+PASS 6b: lesson 7+ overflow creates participation:lesson-7 and projects score 90
+PASS 6c: backup/wipe/restore preserves 100% period, participation, and op replay parity
+PASS 7: archived grading period survives class deletion
+CLEANUP PASS: isolated emulator documents and Auth users removed
++  Script exited successfully (code 0)
