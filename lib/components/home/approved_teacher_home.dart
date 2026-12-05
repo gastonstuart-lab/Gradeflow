@@ -12,6 +12,7 @@ import 'package:gradeflow/components/home/teacher_home_class_rail.dart';
 import 'package:gradeflow/components/home/home_planning_summary.dart';
 import 'package:gradeflow/components/home/gradeflow_weather_chip.dart';
 import 'package:gradeflow/widgets/teacher_account_menu.dart';
+import 'package:gradeflow/components/home/personal_link_shelf.dart';
 
 /// Approved desktop presentation, supplied only with existing Home data/actions.
 class ApprovedTeacherHome extends StatelessWidget {
@@ -82,8 +83,6 @@ class ApprovedTeacherHome extends StatelessWidget {
       _dark(context) ? const Color(0xffeef6ff) : const Color(0xff133c67);
   Color _subtle(BuildContext context) =>
       _dark(context) ? const Color(0xff9fb4c7) : const Color(0xff60758c);
-  Color _line(BuildContext context) =>
-      _dark(context) ? const Color(0xff29445e) : const Color(0xffdce8f3);
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +247,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                                   size: 112, color: Colors.white)),
                         ]))))),
         Padding(
-            padding: EdgeInsets.all(phone ? 14 : 26),
+            padding: EdgeInsets.all(phone ? 14 : 20),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (phone)
@@ -304,7 +303,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: phone ? 27 : 42,
+                        fontSize: phone ? 27 : 32,
                         height: 1.05,
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
@@ -344,18 +343,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: Color(0xffd6e6ef))),
               if (!phone) ...[
-              const SizedBox(height: 20),
-              const Text('Ready for class',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 17,
-                      color: Colors.white)),
-              const SizedBox(height: 8),
-              const Text(
-                  'Open your room map to pick students, check work and enter scores.',
-                  style: TextStyle(
-                      height: 1.55, fontSize: 15.5, color: Color(0xffe0edf3))),
-              const SizedBox(height: 22),
+              const SizedBox(height: 10),
               Text(
                   '${classes.length} active class${classes.length == 1 ? '' : 'es'}',
                   style: const TextStyle(color: Color(0xffd6e6ef))),
@@ -492,118 +480,14 @@ class ApprovedTeacherHome extends StatelessWidget {
         onCombineConsecutivePeriodsChanged: onCombineConsecutivePeriodsChanged,
       );
 
-  Widget _destinations(BuildContext context) {
-    final actions = <(IconData, String, String, VoidCallback?)>[
-      (Icons.menu_book_rounded, 'Grades', 'Open class Gradebook',
-          loading ? null : onOpenGrades),
-      (Icons.people_alt_rounded, 'Students', 'Open student records',
-          loading ? null : onOpenStudents),
-      (Icons.draw_rounded, 'Whiteboard & PDF', 'Open Teaching Studio',
-          () => context.push(AppRoutes.whiteboard)),
-      (Icons.meeting_room_rounded, 'Classroom', 'Open the selected class',
-          loading ? null : onOpenClassroom),
-      (Icons.open_in_new_rounded, 'IED Studio', 'Open external resource',
-          onOpenIedStudio),
-      (Icons.open_in_new_rounded, 'Science', 'Open external resource',
-          onOpenScience),
-    ];
-    if (MediaQuery.sizeOf(context).width < 600) {
-      return PopupMenuButton<VoidCallback>(
-        tooltip: 'Open shortcuts',
-        position: PopupMenuPosition.under,
-        onSelected: (action) => action(),
-        itemBuilder: (_) => [
-          for (final (icon, title, _, action) in actions)
-            PopupMenuItem<VoidCallback>(
-              value: action,
-              enabled: action != null,
-              child: Row(children: [
-                Icon(icon, size: 20),
-                const SizedBox(width: 12),
-                Expanded(child: Text(title)),
-              ]),
-            ),
-        ],
-        child: TeacherHomeCard(
-          title: 'Within reach',
-          child: const Row(children: [
-            Expanded(child: Text('Choose a shortcut')),
-            Icon(Icons.expand_more_rounded),
-          ]),
-        ),
-      );
-    }
-    return TeacherHomeCard(
-      title: 'Within reach',
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Where do you want to go?',
-            style: TextStyle(color: _subtle(context), fontSize: 11.5)),
-        const SizedBox(height: 10),
-        LayoutBuilder(builder: (context, size) {
-          final columns = size.maxWidth < 520
-              ? 1
-              : size.maxWidth >= 590
-                  ? 3
-                  : 2;
-          return Wrap(spacing: 10, runSpacing: 10, children: [
-            for (final (icon, title, subtitle, action) in actions)
-              SizedBox(
-                width: (size.maxWidth - 10 * (columns - 1)) / columns,
-                child: _quickTool(context, icon, title, subtitle, action),
-              ),
-          ]);
-        }),
-      ]),
-    );
-  }
-
-  Widget _quickTool(BuildContext context, IconData icon, String title,
-          String subtitle, VoidCallback? onTap) =>
-      Material(
-        color:
-            _dark(context) ? const Color(0xff122536) : const Color(0xfff6f9fc),
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: _line(context))),
-              child: Row(children: [
-                Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                            colors: [Color(0xff1769ce), Color(0xff168c8a)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight),
-                        borderRadius: BorderRadius.circular(14)),
-                    child: Icon(icon, color: Colors.white, size: 20)),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      Text(title,
-                          style: TextStyle(
-                              color: _text(context),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14)),
-                      const SizedBox(height: 3),
-                      Text(subtitle,
-                          style: TextStyle(
-                              color: _subtle(context),
-                              fontSize: 11.5,
-                              height: 1.25))
-                    ])),
-                const Icon(Icons.arrow_forward_rounded,
-                    color: Color(0xff7690a8), size: 17),
-              ]),
-            )),
-      );
+  Widget _destinations(BuildContext context) => PersonalLinkShelf(actions: {
+    'grades': loading ? null : onOpenGrades,
+    'students': loading ? null : onOpenStudents,
+    'studio': () => context.push(AppRoutes.whiteboard),
+    'classroom': loading ? null : onOpenClassroom,
+    'ied': onOpenIedStudio,
+    'science': onOpenScience,
+  });
 
   Widget _calendar(BuildContext context, DateTime now) {
     final start = DateTime(now.year, now.month);

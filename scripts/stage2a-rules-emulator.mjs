@@ -14,4 +14,16 @@ for(const path of [book,`${book}/periods/sealed`]){
 for(const path of [`gradingPeriodBooks/${a.localId}/classes`,`${book}/periods`,`${book}/operations/op`,`${book}/rollovers/op`,`communicationAccess/${a.localId}`,'schools/demo/communicationChannels/general','schools/demo/notices/x'])assert.equal((await request(path,a.idToken)).status,403);
 assert.equal((await request(`users/${a.localId}/classes/legacy`,a.idToken,'PATCH',{label:{stringValue:'synthetic'}})).status,200);
 assert.equal((await request(`users/${a.localId}/classes/legacy`,b.idToken)).status,403);
+// The personal shortcut library uses only the existing private owner namespace.
+const links=`users/${a.localId}/personalLinks/library`;
+const fields={ownerId:{stringValue:a.localId},schema:{integerValue:'1'},revision:{integerValue:'1'}};
+assert.equal((await request(links,a.idToken,'PATCH',fields)).status,200);
+assert.equal((await request(links,a.idToken)).status,200);
+for(const token of [b.idToken,null]){
+ for(const method of ['GET','PATCH','DELETE'])assert.equal((await request(links,token,method,method==='PATCH'?fields:undefined)).status,403);
+ assert.equal((await request(`users/${a.localId}/personalLinks`,token)).status,403);
+}
+assert.equal((await request(`users/${b.localId}/personalLinks/library`,a.idToken,'PATCH',fields)).status,403);
+assert.equal((await request(links,a.idToken,'DELETE')).status,200);
+console.log('PASS: private links owner read/write; cross-owner and unauth read/list/create/update/delete denied');
 console.log('PASS: candidate rules owner get, no list/write, private receipts, cross-owner/unauth denial, Communication closed, legacy ownership retained');
