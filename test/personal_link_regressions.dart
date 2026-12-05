@@ -45,6 +45,17 @@ const _link = PersonalLink(
 
 void personalLinkRegressionTests() {
   group('personal shortcut library', () {
+    testWidgets(
+        'adding a link still works after the My links category was removed',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+          home: Scaffold(
+              body: PersonalLinkEditor(
+                  categories: ['School', 'Uncategorised']))));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Uncategorised'), findsOneWidget);
+    });
     test(
         'raster header bounds reject truncated or oversized images before decoding',
         () {

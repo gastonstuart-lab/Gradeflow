@@ -109,9 +109,16 @@ class _PersonalLinkEditorState extends State<PersonalLinkEditor> {
     super.initState();
     final x = widget.link;
     options = [...widget.categories];
+    if (options.isEmpty) options.add('Uncategorised');
     name = TextEditingController(text: x?.name);
     address = TextEditingController(text: x?.url);
-    category = x?.category ?? 'My links';
+    category = options.contains(x?.category)
+        ? x!.category
+        : options.contains('My links')
+            ? 'My links'
+            : options.contains('Uncategorised')
+                ? 'Uncategorised'
+                : options.first;
     selectedIcon = x?.icon ?? 'website';
     image = x?.image;
     fill = x?.fillImage ?? false;
