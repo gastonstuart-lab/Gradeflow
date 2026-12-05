@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:gradeflow/components/home/personal_link_editor.dart';
 import 'package:gradeflow/models/personal_link_library.dart';
 import 'package:gradeflow/repositories/personal_link_store.dart';
 import 'package:gradeflow/services/personal_link_controller.dart';
+import 'package:gradeflow/services/shortcut_image_dimensions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Store implements PersonalLinkStore {
@@ -43,6 +45,62 @@ const _link = PersonalLink(
 
 void personalLinkRegressionTests() {
   group('personal shortcut library', () {
+    test(
+        'raster header bounds reject truncated or oversized images before decoding',
+        () {
+      for (final bytes in [
+        <int>[],
+        [137, 80, 78, 71],
+        [255, 216, 255],
+        [82, 73, 70, 70]
+      ]) {
+        expect(() => shortcutImageDimensions(Uint8List.fromList(bytes)),
+            throwsFormatException);
+      }
+      final png = Uint8List.fromList([
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]);
+      final data = ByteData.sublistView(png);
+      data.setUint32(16, 100000);
+      data.setUint32(20, 100000);
+      expect(() => shortcutImageDimensions(png), throwsFormatException);
+      data.setUint32(16, 200);
+      data.setUint32(20, 100);
+      expect(shortcutImageDimensions(png), (200, 100));
+      final jpeg =
+          Uint8List.fromList([255, 216, 255, 192, 0, 7, 8, 0, 100, 0, 200]);
+      expect(shortcutImageDimensions(jpeg), (200, 100));
+      final webp = Uint8List(30);
+      webp.setRange(0, 4, [82, 73, 70, 70]);
+      webp.setRange(8, 16, [87, 69, 66, 80, 86, 80, 56, 88]);
+      ByteData.sublistView(webp).setUint32(16, 10, Endian.little);
+      webp[24] = 199;
+      webp[27] = 99;
+      expect(shortcutImageDimensions(webp), (200, 100));
+    });
     test(
         'safe URLs, duplicate addresses, future schemas and owner mismatch fail closed',
         () {

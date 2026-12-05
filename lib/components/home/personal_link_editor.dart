@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'package:gradeflow/models/personal_link_library.dart';
+import 'package:gradeflow/services/shortcut_image_dimensions.dart';
 
 const linkIcons = <String, IconData>{
   'website': Icons.language,
@@ -61,20 +62,16 @@ class PersonalLinkSymbol extends StatelessWidget {
 Future<String> shortcutThumbnail(List<int> input) async {
   if (input.length > 2 * 1024 * 1024)
     throw const FormatException('Choose an image under 2 MB.');
-  final buffer =
-      await ui.ImmutableBuffer.fromUint8List(Uint8List.fromList(input));
-  ui.ImageDescriptor? descriptor;
+  final raster = Uint8List.fromList(input);
+  final (width, height) = shortcutImageDimensions(raster);
   ui.Codec? codec;
   ui.Image? image;
   try {
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-    if (descriptor.width * descriptor.height > 16000000)
-      throw const FormatException('Choose an image under 16 megapixels.');
-    final scale =
-        math.min(1.0, 96 / math.max(descriptor.width, descriptor.height));
-    codec = await descriptor.instantiateCodec(
-        targetWidth: math.max(1, (descriptor.width * scale).round()),
-        targetHeight: math.max(1, (descriptor.height * scale).round()));
+    final scale = math.min(1.0, 96 / math.max(width, height));
+    codec = await ui.instantiateImageCodec(raster,
+        targetWidth: math.max(1, (width * scale).round()),
+        targetHeight: math.max(1, (height * scale).round()),
+        allowUpscaling: false);
     image = (await codec.getNextFrame()).image;
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     if (bytes == null || bytes.lengthInBytes > 30000)
@@ -83,8 +80,6 @@ Future<String> shortcutThumbnail(List<int> input) async {
   } finally {
     image?.dispose();
     codec?.dispose();
-    descriptor?.dispose();
-    buffer.dispose();
   }
 }
 
