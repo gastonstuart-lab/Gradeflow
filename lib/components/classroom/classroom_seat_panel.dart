@@ -8,6 +8,15 @@ import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/models/grade_item.dart';
+import 'package:gradeflow/models/class.dart';
+import 'package:gradeflow/models/grading_period.dart';
+import 'package:gradeflow/repositories/grading_period_repository.dart';
+import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/emulator_classroom_participation.dart';
+import 'package:gradeflow/services/grading_period_ui_controller.dart';
+import 'package:gradeflow/screens/period_gradebook_workspace.dart';
+import 'package:gradeflow/components/gradebook_participation_dialog.dart';
+import 'package:gradeflow/platform/browser_file_actions.dart';
 import 'package:provider/provider.dart';
 
 /// Contextual controls for the canonical saved seat, inside the room drawer.
@@ -62,31 +71,25 @@ class _ClassroomSeatPanelState extends State<ClassroomSeatPanel> {
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 16),
           if (student != null) ...[
-            ClassroomQuickGradeEditor(
-              key: ValueKey('quick-grade:${widget.classId}:${student.studentId}'),
+            ClassroomGradeEntry(
+              key: ValueKey(
+                  'quick-grade:${widget.classId}:${student.studentId}'),
               classId: widget.classId,
               studentId: student.studentId,
               initialCategory: widget.scoreCategory,
+              openLegacy: () => showDialog<void>(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (_) => Dialog(
+                      child: SizedBox(
+                          width: 1100,
+                          height: MediaQuery.sizeOf(context).height * .85,
+                          child: NativeGradebookScreen(
+                              classId: widget.classId,
+                              studentId: student.studentId,
+                              initialCategory: widget.scoreCategory)))),
             ),
-            const SizedBox(height: 10),
           ],
-          if (student != null)
-            FilledButton.icon(
-                icon: const Icon(Icons.edit_note),
-                label: Text(widget.scoreCategory == null
-                    ? 'Add score / Gradebook'
-                    : '${widget.scoreCategory} scores'),
-                onPressed: () => showDialog<void>(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (_) => Dialog(
-                        child: SizedBox(
-                            width: 1100,
-                            height: MediaQuery.sizeOf(context).height * .85,
-                            child: NativeGradebookScreen(
-                                classId: widget.classId,
-                                studentId: student.studentId,
-                                initialCategory: widget.scoreCategory))))),
           const SizedBox(height: 12),
           if (student != null) ...[
             ClassroomSeatAttendanceCard(
@@ -191,6 +194,205 @@ class _ClassroomSeatPanelState extends State<ClassroomSeatPanel> {
   }
 }
 
+
+typedef ClassroomPeriodEntry = (GradingPeriodUiController, Class);
+
+/// Resolve an existing active period without adopting or rolling over records.
+Future<ClassroomPeriodEntry?> loadClassroomPeriodEntry(
+    GradingPeriodRepository repository, Class record) async {
+  if (repository.ownerId != record.teacherId || record.isArchived) {
+    throw StateError('Classroom or account changed.');
+  }
+  final existing = await repository.load(record.classId);
+  if (existing == null) return null;
+  if (existing.ownerId != record.teacherId ||
+      existing.classId != record.classId) {
+    throw StateError('Classroom or account changed.');
+  }
+  if (existing.active.policyVersion != GradingPeriod.nativeCalculationVersion) {
+    return null;
+  }
+  final session = GradingPeriodUiController(repository, record.classId);
+  await session.initialize();
+  if (session.book == null ||
+      session.locked ||
+      session.book!.active.policyVersion !=
+          GradingPeriod.nativeCalculationVersion) {
+    session.dispose();
+    throw StateError('Reload the active grading period before editing.');
+  }
+  session.select(session.book!.activePeriodId);
+  return (session, record);
+}
+
+/// Keep original quick entry for original periods. After rollover, use the
+/// existing period editor instead of offering writes to the old gradebook.
+class ClassroomGradeEntry extends StatefulWidget {
+  const ClassroomGradeEntry(
+      {super.key,
+      required this.classId,
+      required this.studentId,
+      required this.openLegacy,
+      this.initialCategory,
+      this.loadPeriod});
+  final String classId;
+  final String studentId;
+  final String? initialCategory;
+  final VoidCallback openLegacy;
+  final Future<ClassroomPeriodEntry?> Function()? loadPeriod;
+  @override
+  State<ClassroomGradeEntry> createState() => _ClassroomGradeEntryState();
+}
+
+class _ClassroomGradeEntryState extends State<ClassroomGradeEntry> {
+  ClassroomPeriodEntry? entry;
+  AuthService? auth;
+  bool loading = true;
+  bool failed = false;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<ClassroomPeriodEntry?> _resolve() async {
+    if (auth != null &&
+        entry != null &&
+        auth!.currentUser?.userId != entry!.$2.teacherId) {
+      throw StateError('Classroom or account changed.');
+    }
+    if (widget.loadPeriod != null) return widget.loadPeriod!();
+    if (!EmulatorClassroomParticipation.periodsAvailable) return null;
+    auth = context.read<AuthService>();
+    final owner = auth!.currentUser?.userId;
+    final record = context.read<ClassService>().getClassById(widget.classId);
+    if (owner == null || record == null || record.teacherId != owner) {
+      throw StateError('Classroom or account changed.');
+    }
+    return loadClassroomPeriodEntry(
+        EmulatorClassroomParticipation.periodRepositoryFor(owner), record);
+  }
+
+  Future<void> _load() async {
+    try {
+      final loaded = await _resolve();
+      if (!mounted) {
+        loaded?.$1.dispose();
+        return;
+      }
+      if (loaded == null && entry != null) {
+        throw StateError('The active grading period could not be confirmed.');
+      }
+      entry?.$1.dispose();
+      setState(() {
+        entry = loaded;
+        loading = false;
+        failed = false;
+      });
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          loading = false;
+          failed = true;
+        });
+    }
+  }
+
+  @override
+  void dispose() {
+    entry?.$1.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    if (loading || failed) return;
+    setState(() => loading = true);
+    // Re-read before opening: a period may have rolled over on another device.
+    await _load();
+    if (!mounted || failed) return;
+    if (entry == null) {
+      widget.openLegacy();
+      return;
+    }
+    final current = entry!;
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (routeContext) {
+      Widget workspace() => PeriodGradebookWorkspace(
+          session: current.$1,
+          classRecord: current.$2,
+          authService: auth,
+          onClose: () => Navigator.of(routeContext).pop(),
+          onParticipation: () => showDialog<void>(
+              context: routeContext,
+              builder: (dialogContext) {
+                Widget marks() => GradebookParticipationDialog(
+                    repository: current.$1.repository, classId: widget.classId);
+                return auth == null ? marks() : ListenableBuilder(
+                    listenable: auth!, builder: (_, __) =>
+                      auth!.currentUser?.userId == current.$2.teacherId
+                        ? marks() : AlertDialog(
+                          content: const Text('Classroom or account changed.'),
+                          actions: [TextButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            child: const Text('Close'))]));
+              }),
+          export: (bytes, name) async {
+            if (!await downloadBrowserBytes(bytes, name,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) {
+              throw StateError('Download unavailable');
+            }
+          });
+      return auth == null
+          ? workspace()
+          : ListenableBuilder(
+              listenable: auth!,
+              builder: (_, __) =>
+                  auth!.currentUser?.userId == current.$2.teacherId
+                      ? workspace()
+                      : const Scaffold(
+                          body: Center(
+                              child: Text('Classroom or account changed.'))));
+    }));
+    if (mounted) {
+      setState(() => loading = true);
+      await _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!loading && !failed && entry == null)
+          ClassroomQuickGradeEditor(
+              classId: widget.classId,
+              studentId: widget.studentId,
+              initialCategory: widget.initialCategory)
+        else
+          Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Quick grade',
+                            style: Theme.of(context).textTheme.titleSmall),
+                        const SizedBox(height: 8),
+                        Text(loading
+                            ? 'Loading assessments…'
+                            : failed
+                                ? 'Could not check the active grading period. Reopen the classroom before entering scores.'
+                                : 'Enter scores in ${entry!.$1.book!.active.label} using the Gradebook below.'),
+                      ]))),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+            icon: const Icon(Icons.edit_note),
+            onPressed: loading || failed ? null : _open,
+            label: Text(widget.initialCategory == null
+                ? 'Add score / Gradebook'
+                : '${widget.initialCategory} scores')),
+      ]);
+}
 
 /// In-seat score entry using the SAME repository and grading items as the
 /// full gradebook. No synthetic scores or separate browser storage.

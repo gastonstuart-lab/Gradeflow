@@ -1,3 +1,4 @@
+import 'classroom_period_grade_entry_regressions.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'dart:io';
@@ -24,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  classroomPeriodGradeEntryTests();
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
