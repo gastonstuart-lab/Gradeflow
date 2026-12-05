@@ -1,4 +1,5 @@
 import 'timetable_reliability_test.dart' show timetableGrid;
+import 'personal_link_regressions.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'package:gradeflow/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  personalLinkRegressionTests();
   testWidgets('HomeSurface renders native OS home sections', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1440, 900);
@@ -35,7 +37,7 @@ void main() {
     );
 
     expect(find.text('TEACHER HOME'), findsOneWidget);
-    expect(find.text('Where do you want to go?'), findsOneWidget);
+    expect(find.byTooltip('All links'), findsOneWidget);
     expect(find.text('Classroom'), findsOneWidget);
     expect(find.text('Whiteboard & PDF'), findsOneWidget);
     expect(find.text('Check Planner'), findsOneWidget);
