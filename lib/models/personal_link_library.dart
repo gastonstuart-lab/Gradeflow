@@ -144,7 +144,11 @@ class PersonalLinkLibrary {
 
   static String urlKey(String raw) {
     final uri = website(raw);
-    return uri.replace(fragment: '').toString().replaceFirst(RegExp(r'/$'), '');
+    return uri
+        .replace(fragment: '')
+        .toString()
+        .replaceFirst(RegExp(r'#.*$'), '')
+        .replaceFirst(RegExp(r'/$'), '');
   }
 
   void validate(String owner) {

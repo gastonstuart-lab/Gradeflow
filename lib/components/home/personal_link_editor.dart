@@ -89,8 +89,13 @@ Future<String> shortcutThumbnail(List<int> input) async {
 }
 
 class PersonalLinkEditor extends StatefulWidget {
-  const PersonalLinkEditor({super.key, required this.categories, this.link});
+  const PersonalLinkEditor(
+      {super.key,
+      required this.categories,
+      this.link,
+      this.existingLinks = const []});
   final List<String> categories;
+  final List<PersonalLink> existingLinks;
   final PersonalLink? link;
   @override
   State<PersonalLinkEditor> createState() => _PersonalLinkEditorState();
@@ -102,6 +107,7 @@ class _PersonalLinkEditorState extends State<PersonalLinkEditor> {
   late String category, selectedIcon;
   late List<String> options;
   String? image, error;
+  PersonalLink? duplicate;
   bool fill = false, pinned = true, reading = false;
   @override
   void initState() {
@@ -325,6 +331,13 @@ class _PersonalLinkEditorState extends State<PersonalLinkEditor> {
                                   style: TextStyle(
                                       color:
                                           Theme.of(context).colorScheme.error)),
+                            if (duplicate != null)
+                              TextButton.icon(
+                                  onPressed: () => Navigator.pop(
+                                      context, duplicate!.copy(pinned: true)),
+                                  icon: const Icon(Icons.push_pin_outlined),
+                                  label:
+                                      Text('Pin existing ${duplicate!.name}')),
                             CheckboxListTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: const Text('Pin to my shelf'),
@@ -340,6 +353,21 @@ class _PersonalLinkEditorState extends State<PersonalLinkEditor> {
                     ? null
                     : () {
                         if (!form.currentState!.validate()) return;
+                        final key = PersonalLinkLibrary.urlKey(address.text);
+                        final existing = widget.existingLinks
+                            .where((x) =>
+                                x.id != widget.link?.id &&
+                                x.url != null &&
+                                PersonalLinkLibrary.urlKey(x.url!) == key)
+                            .firstOrNull;
+                        if (existing != null) {
+                          setState(() {
+                            duplicate = existing;
+                            error =
+                                'This website is already saved as ${existing.name}. You can pin that link instead.';
+                          });
+                          return;
+                        }
                         Navigator.pop(
                             context,
                             PersonalLink(

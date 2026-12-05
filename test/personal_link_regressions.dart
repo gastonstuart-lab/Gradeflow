@@ -15,8 +15,9 @@ class _Store implements PersonalLinkStore {
   bool fail = false;
   Completer<PersonalLinkLibrary>? pending;
   @override
-  Future<PersonalLinkLibrary> load(String owner) async =>
-      pending != null ? pending!.future : documents[owner] == null
+  Future<PersonalLinkLibrary> load(String owner) async => pending != null
+      ? pending!.future
+      : documents[owner] == null
           ? PersonalLinkLibrary.initial()
           : PersonalLinkLibrary.fromJson(
               jsonDecode(jsonEncode(documents[owner])) as Map<String, dynamic>,
@@ -146,14 +147,15 @@ void personalLinkRegressionTests() {
         () async {
       var current = true;
       final store = _Store();
-      final ctrl = PersonalLinkController('owner', store,
-              isCurrent: () => current);
+      final ctrl =
+          PersonalLinkController('owner', store, isCurrent: () => current);
       addTearDown(ctrl.dispose);
       await ctrl.load();
       store.pending = Completer<PersonalLinkLibrary>();
       final flight = ctrl.load();
       current = false;
-      store.pending!.complete(PersonalLinkLibrary.initial().copy()..links.add(_link));
+      store.pending!
+          .complete(PersonalLinkLibrary.initial().copy()..links.add(_link));
       await flight;
       expect(ctrl.book.links.any((x) => x.id == _link.id), isFalse);
       expect(await ctrl.change((b) => b.links.add(_link)), isFalse);
@@ -191,35 +193,104 @@ void personalLinkRegressionTests() {
       image.dispose();
       picture.dispose();
     });
-    testWidgets('shelf move buttons and pointer drag retain their confirmed order', (tester) async {
-      tester.view.physicalSize = const Size(1000, 700); tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
-      final c = PersonalLinkController('owner', _Store(), isCurrent: () => true); addTearDown(c.dispose); await c.load();
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: PersonalLinkShelf(controller: c, actions: {'grades': () {}, 'students': () {}}))));
-      await tester.pumpAndSettle(); await tester.tap(find.text('Edit')); await tester.pumpAndSettle();
-      expect(find.text('Unpin'), findsOneWidget); await tester.tap(find.byTooltip('Move right')); await tester.pumpAndSettle();
-      expect(c.book.links[1].id, 'tool:grades');
-      final start = tester.getCenter(find.text('Students').first), end = tester.getCenter(find.text('Whiteboard & PDF').first);
-      final gesture = await tester.startGesture(start); await tester.pump(const Duration(milliseconds: 250));
-      await gesture.moveTo(end); await tester.pump(const Duration(milliseconds: 100)); await gesture.up(); await tester.pumpAndSettle();
-      expect(c.book.links[2].id, 'tool:students'); expect(tester.takeException(), isNull);
+    testWidgets(
+        'duplicate website offers the existing link without losing the form',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+          home: Builder(
+              builder: (context) => Scaffold(
+                  body: TextButton(
+                      onPressed: () => showDialog<PersonalLink>(
+                          context: context,
+                          builder: (_) => const PersonalLinkEditor(
+                              categories: ['My links'],
+                              existingLinks: [_link])),
+                      child: const Text('New link'))))));
+      await tester.tap(find.text('New link'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Website address'),
+          'https://example.invalid/lessons#chapter');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Name'), 'Second name');
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add link'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Add link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pin existing Lesson resources'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Name'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
-    testWidgets('category rename and removal preserve links and undo restores the category', (tester) async {
-      final c = PersonalLinkController('owner', _Store(), isCurrent: () => true); addTearDown(c.dispose); await c.load();
-      await c.change((b) { b.categories.add('English'); b.links.add(_link.copy(category: 'English')); });
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: PersonalLinkShelf(controller: c, actions: {}))));
-      await tester.pumpAndSettle(); await tester.tap(find.byTooltip('All links')); await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Manage categories')); await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Manage English')); await tester.pumpAndSettle();
-      await tester.tap(find.text('Rename')); await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextFormField, 'Category name'), 'Reading');
-      await tester.tap(find.widgetWithText(FilledButton, 'Save')); await tester.pumpAndSettle();
+    testWidgets(
+        'shelf move buttons and pointer drag retain their confirmed order',
+        (tester) async {
+      tester.view.physicalSize = const Size(1000, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c =
+          PersonalLinkController('owner', _Store(), isCurrent: () => true);
+      addTearDown(c.dispose);
+      await c.load();
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: PersonalLinkShelf(
+                  controller: c,
+                  actions: {'grades': () {}, 'students': () {}}))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unpin'), findsOneWidget);
+      await tester.tap(find.byTooltip('Move right'));
+      await tester.pumpAndSettle();
+      expect(c.book.links[1].id, 'tool:grades');
+      final start = tester.getCenter(find.text('Students').first),
+          end = tester.getCenter(find.text('Whiteboard & PDF').first);
+      final gesture = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 250));
+      await gesture.moveTo(end);
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(c.book.links[2].id, 'tool:students');
+      expect(tester.takeException(), isNull);
+    });
+    testWidgets(
+        'category rename and removal preserve links and undo restores the category',
+        (tester) async {
+      final c =
+          PersonalLinkController('owner', _Store(), isCurrent: () => true);
+      addTearDown(c.dispose);
+      await c.load();
+      await c.change((b) {
+        b.categories.add('English');
+        b.links.add(_link.copy(category: 'English'));
+      });
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(body: PersonalLinkShelf(controller: c, actions: {}))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('All links'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Manage categories'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Manage English'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Category name'), 'Reading');
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
       expect(c.book.links.last.category, 'Reading');
-      await tester.tap(find.byTooltip('Manage Reading')); await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove category · keep links')); await tester.pumpAndSettle();
-      expect(c.book.links.last.category, 'Uncategorised'); expect(c.book.links, hasLength(7));
-      expect(await c.undo(), isTrue); await tester.pumpAndSettle();
-      expect(c.book.links.last.category, 'Reading'); expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Manage Reading'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove category · keep links'));
+      await tester.pumpAndSettle();
+      expect(c.book.links.last.category, 'Uncategorised');
+      expect(c.book.links, hasLength(7));
+      expect(await c.undo(), isTrue);
+      await tester.pumpAndSettle();
+      expect(c.book.links.last.category, 'Reading');
+      expect(tester.takeException(), isNull);
     });
     for (final dimensions in [const Size(1200, 800), const Size(360, 800)]) {
       testWidgets(

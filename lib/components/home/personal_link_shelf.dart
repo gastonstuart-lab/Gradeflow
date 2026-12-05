@@ -144,7 +144,9 @@ class _ShelfState extends State<_Shelf> {
     final link = await showDialog<PersonalLink>(
         context: context,
         builder: (_) => guarded(PersonalLinkEditor(
-            categories: [...book.categories], link: original)));
+            categories: [...book.categories],
+            existingLinks: [...book.links],
+            link: original)));
     if (link == null || !mounted || !current || !canEdit) return;
     await change(widget.controller!.change((b) {
       if (!b.categories.contains(link.category))
