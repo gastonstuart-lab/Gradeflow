@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:provider/provider.dart';
@@ -25,8 +27,8 @@ class TeacherHomePresentation extends StatelessWidget {
   final Widget classCard;
   final Widget? teachingDay;
   final Widget shortcuts;
-  final Widget calendar;
-  final Widget reminders;
+  final Widget Function(bool compact) calendar;
+  final Widget Function(bool bounded) reminders;
   final Widget footer;
 
   @override
@@ -37,8 +39,10 @@ class TeacherHomePresentation extends StatelessWidget {
     final subtle = dark ? const Color(0xff9fb4c7) : const Color(0xff60758c);
     final line = dark ? const Color(0xff29445e) : const Color(0xffdce8f3);
     final appearance = context.watch<TeacherAppearanceController?>();
-    final ambient = appearance != null && appearance.enabled &&
-        appearance.background != 'minimal' && appearance.intensity > 0;
+    final ambient = appearance != null &&
+        appearance.enabled &&
+        appearance.background != 'minimal' &&
+        appearance.intensity > 0;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -46,11 +50,17 @@ class TeacherHomePresentation extends StatelessWidget {
           // Preserve the approved gradient, with slight transparency only
           // when an ambient background is intentionally selected.
           colors: (dark
-              ? const [Color(0xff07131f), Color(0xff0a1724), Color(0xff0c1d29)]
-              : const [Color(0xffe5eff9), Color(0xfff6f9fc), Color(0xffeaf5f3)])
-              .map((colour) => ambient
-                  ? colour.withValues(alpha: .78)
-                  : colour)
+                  ? const [
+                      Color(0xff07131f),
+                      Color(0xff0a1724),
+                      Color(0xff0c1d29)
+                    ]
+                  : const [
+                      Color(0xffe5eff9),
+                      Color(0xfff6f9fc),
+                      Color(0xffeaf5f3)
+                    ])
+              .map((colour) => ambient ? colour.withValues(alpha: .78) : colour)
               .toList(),
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -60,123 +70,245 @@ class TeacherHomePresentation extends StatelessWidget {
         header,
         const Divider(height: 1),
         Expanded(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              phone ? 12 : MediaQuery.sizeOf(context).width < 700 ? 18 : 36,
-              phone ? 12 : 30,
-              phone ? 12 : MediaQuery.sizeOf(context).width < 700 ? 18 : 36,
-              // The Home background extends under the dock; keep the final
-              // card and footer fully scrollable above its 68+16px footprint.
-              24 + OSSpacing.dockHeight + OSSpacing.dockBottomMargin,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1380),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!phone) const SizedBox(height: 8),
-                    LayoutBuilder(builder: (context, size) {
-                      final greeting = Text(
-                        'Welcome, $teacherName.',
-                        style: TextStyle(
-                          fontSize: phone ? 23 : size.maxWidth < 600 ? 28 : 34,
-                          height: 1,
-                          letterSpacing: -.8,
-                          fontWeight: FontWeight.w900,
-                          color: text,
-                        ),
-                      );
-                      final date = Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: dark
-                              ? const Color(0xff102334)
-                              : Colors.white.withValues(alpha: .72),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: line),
-                        ),
-                        child: Text(
-                          '${_weekdays[now.weekday - 1]} · ${now.day} ${_months[now.month - 1]}',
-                          style: TextStyle(
-                              color: subtle,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700),
-                        ),
-                      );
-                      if (phone) {
-                        return Wrap(
-                          spacing: 10,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [greeting, date],
-                        );
-                      }
-                      if (size.maxWidth < 620) {
-                        return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              greeting,
-                              const SizedBox(height: 9),
-                              date
-                            ]);
-                      }
-                      return Row(children: [Expanded(child: greeting), date]);
-                    }),
-                    SizedBox(height: phone ? 10 : 14),
-                    LayoutBuilder(builder: (context, size) {
-                      final main = Column(children: [
-                        classCard,
-                        SizedBox(height: phone ? 10 : 18),
-                        if (teachingDay != null) ...[
-                          teachingDay!,
-                          const SizedBox(height: 18),
-                        ],
-                        shortcuts
-                      ]);
-                      final side = Column(children: [
-                        calendar,
-                        const SizedBox(height: 20),
-                        reminders
-                      ]);
-                      if (size.maxWidth < 900) {
-                        return Column(
-                            children: [main, const SizedBox(height: 20), side]);
-                      }
-                      return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 3, child: main),
-                            const SizedBox(width: 24),
-                            Expanded(flex: 2, child: side),
-                          ]);
-                    }),
-                    const SizedBox(height: 22),
-                    footer,
-                  ],
+          child: LayoutBuilder(builder: (context, viewport) {
+            final inset = phone
+                ? 12.0
+                : viewport.maxWidth < 700
+                    ? 18.0
+                    : 36.0;
+            final horizontal = math.max(inset, (viewport.maxWidth - 1380) / 2);
+            final wide = viewport.maxWidth - horizontal * 2 >= 900;
+            const dockClearance =
+                24 + OSSpacing.dockHeight + OSSpacing.dockBottomMargin;
+            final main = Column(children: [
+              classCard,
+              SizedBox(height: phone ? 10 : 18),
+              if (teachingDay != null) ...[
+                teachingDay!,
+                const SizedBox(height: 18),
+              ],
+              shortcuts,
+            ]);
+            return CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                      horizontal, phone ? 12 : 38, horizontal, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        LayoutBuilder(builder: (context, size) {
+                          final greeting = Text(
+                            'Welcome, $teacherName.',
+                            style: TextStyle(
+                              fontSize: phone
+                                  ? 23
+                                  : size.maxWidth < 600
+                                      ? 28
+                                      : 34,
+                              height: 1,
+                              letterSpacing: -.8,
+                              fontWeight: FontWeight.w900,
+                              color: text,
+                            ),
+                          );
+                          final date = Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? const Color(0xff102334)
+                                  : Colors.white.withValues(alpha: .72),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: line),
+                            ),
+                            child: Text(
+                              '${_weekdays[now.weekday - 1]} · ${now.day} ${_months[now.month - 1]}',
+                              style: TextStyle(
+                                  color: subtle,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700),
+                            ),
+                          );
+                          if (phone) {
+                            return Wrap(
+                              spacing: 10,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [greeting, date],
+                            );
+                          }
+                          if (size.maxWidth < 620) {
+                            return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  greeting,
+                                  const SizedBox(height: 9),
+                                  date
+                                ]);
+                          }
+                          return Row(
+                              children: [Expanded(child: greeting), date]);
+                        }),
+                        SizedBox(height: phone ? 10 : 14),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontal),
+                  sliver: SliverLayoutBuilder(builder: (context, size) {
+                    final available = size.viewportMainAxisExtent -
+                        size.precedingScrollExtent -
+                        dockClearance;
+                    final minimum = 438.0 +
+                        12 *
+                            math.max(
+                                0.0,
+                                MediaQuery.textScalerOf(context).scale(14) -
+                                    14);
+                    return SliverToBoxAdapter(
+                      child: wide && available >= minimum
+                          ? _DesktopHomeColumns(
+                              main: main,
+                              maxHeight: available,
+                              minHeight: minimum,
+                              calendar: calendar(true),
+                              reminders: reminders(true),
+                            )
+                          : Column(children: [
+                              main,
+                              const SizedBox(height: 20),
+                              calendar(false),
+                              const SizedBox(height: 20),
+                              reminders(false),
+                            ]),
+                    );
+                  }),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                      horizontal, 22, horizontal, dockClearance),
+                  sliver: SliverToBoxAdapter(
+                    child:
+                        Align(alignment: Alignment.centerLeft, child: footer),
+                  ),
+                ),
+              ],
+            );
+          }),
         ),
       ]),
     );
   }
 }
 
+/// Measure the existing left stack to keep the planning column aligned.
+class _DesktopHomeColumns extends StatefulWidget {
+  const _DesktopHomeColumns({
+    required this.main,
+    required this.maxHeight,
+    required this.minHeight,
+    required this.calendar,
+    required this.reminders,
+  });
+
+  final Widget main;
+  final double maxHeight;
+  final double minHeight;
+  final Widget calendar;
+  final Widget reminders;
+
+  @override
+  State<_DesktopHomeColumns> createState() => _DesktopHomeColumnsState();
+}
+
+class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
+  final _leftKey = GlobalKey();
+  double _expandedHeight = 0;
+  double? _measuredWidth;
+  bool _measurementScheduled = false;
+
+  void _scheduleMeasurement() {
+    if (_measurementScheduled) return;
+    _measurementScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measurementScheduled = false;
+      if (!mounted) return;
+      final size = _leftKey.currentContext?.size;
+      if (size == null) return;
+      // Retain the expanded height when Within reach is collapsed.
+      final expandedHeight = size.width == _measuredWidth
+          ? math.max(size.height, _expandedHeight)
+          : size.height;
+      if (expandedHeight == _expandedHeight && size.width == _measuredWidth) {
+        return;
+      }
+      setState(() {
+        _measuredWidth = size.width;
+        _expandedHeight = expandedHeight;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _scheduleMeasurement();
+    final height =
+        _expandedHeight.clamp(widget.minHeight, widget.maxHeight).toDouble();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 3,
+          child: NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              _scheduleMeasurement();
+              return false;
+            },
+            child: SizeChangedLayoutNotifier(key: _leftKey, child: widget.main),
+          ),
+        ),
+        const SizedBox(width: 24),
+        Expanded(
+          flex: 2,
+          child: SizedBox(
+            height: height,
+            child: Column(children: [
+              SizedBox(
+                  height: math.min(280.0, height * .54),
+                  child: widget.calendar),
+              const SizedBox(height: 12),
+              Expanded(child: widget.reminders),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Approved desktop card material and spacing, without domain behavior.
 class TeacherHomeCard extends StatelessWidget {
-  const TeacherHomeCard({super.key, required this.title, required this.child});
+  const TeacherHomeCard({
+    super.key,
+    required this.title,
+    required this.child,
+    this.compact = false,
+    this.fill = false,
+  });
   final String title;
   final Widget child;
+  final bool compact;
+  final bool fill;
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(22),
+      padding: EdgeInsets.all(compact ? 12 : 22),
       decoration: BoxDecoration(
         color:
             dark ? const Color(0xff0d1d2c) : Colors.white.withValues(alpha: .9),
@@ -199,8 +331,8 @@ class TeacherHomeCard extends StatelessWidget {
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -.5)),
-        const SizedBox(height: 18),
-        child,
+        SizedBox(height: compact ? 6 : 18),
+        if (fill) Expanded(child: child) else child,
       ]),
     );
   }

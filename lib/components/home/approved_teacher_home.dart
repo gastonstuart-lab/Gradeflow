@@ -94,8 +94,8 @@ class ApprovedTeacherHome extends StatelessWidget {
       classCard: _classCard(context),
       teachingDay: _teachingDay(context),
       shortcuts: _destinations(context),
-      calendar: _calendar(context, now),
-      reminders: _reminders(context),
+      calendar: (compact) => _calendar(context, now, compact: compact),
+      reminders: (bounded) => _reminders(context, now, bounded: bounded),
       footer: Text(
         timetable == null ? 'Your selected class stays in focus as you move between teaching tools.' : 'Home follows your timetable. Select a different class to override the current lesson.',
         style: TextStyle(fontSize: 12, color: _subtle(context)),
@@ -489,76 +489,92 @@ class ApprovedTeacherHome extends StatelessWidget {
     'science': onOpenScience,
   });
 
-  Widget _calendar(BuildContext context, DateTime now) {
+  Widget _calendar(BuildContext context, DateTime now,
+      {required bool compact}) {
     final start = DateTime(now.year, now.month);
     final count = DateTime(now.year, now.month + 1, 0).day;
     final offset = start.weekday - 1;
     final total = ((offset + count) / 7).ceil() * 7;
+    final month = Column(children: [
+      Row(children: [
+        SizedBox(width: compact ? 36 : 44),
+        Expanded(
+          child: Text(
+            '${_months[now.month - 1]} ${now.year}',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _text(context),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Open full Planner',
+          constraints: compact
+              ? const BoxConstraints.tightFor(width: 36, height: 36)
+              : null,
+          onPressed: onOpenPlanner,
+          icon: const Icon(Icons.open_in_new, size: 18),
+        ),
+      ]),
+      Row(children: [
+        for (final day in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+          Expanded(
+            child: Text(
+              day,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _subtle(context), fontSize: 12),
+            ),
+          ),
+      ]),
+      SizedBox(height: compact ? 4 : 8),
+      for (var row = 0; row < total ~/ 7; row++)
+        Row(children: [
+          for (var col = 0; col < 7; col++)
+            Expanded(
+              child: _day(
+                context,
+                DateTime(now.year, now.month, row * 7 + col - offset + 1),
+                count,
+                now,
+                compact ? 25 : 44,
+              ),
+            ),
+        ]),
+      SizedBox(height: compact ? 6 : 10),
+      Row(children: [
+        Container(
+          height: 6,
+          width: 6,
+          decoration: BoxDecoration(
+            color: _dark(context)
+                ? const Color(0xff5eead4)
+                : const Color(0xff127c8c),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Dates with imported events or planned tasks',
+            style: TextStyle(color: _subtle(context), fontSize: 11.5),
+          ),
+        ),
+      ]),
+    ]);
     return TeacherHomeCard(
       title: 'School calendar',
-      child: Column(children: [
-        Row(children: [
-          const SizedBox(width: 44),
-          Expanded(
-            child: Text(
-              '${_months[now.month - 1]} ${now.year}',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: _text(context),
-                fontWeight: FontWeight.w600,
+      key: const ValueKey('home-school-calendar'),
+      compact: compact,
+      fill: compact,
+      child: compact
+          ? LayoutBuilder(
+              builder: (_, constraints) => FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(width: constraints.maxWidth, child: month),
               ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Open full Planner',
-            onPressed: onOpenPlanner,
-            icon: const Icon(Icons.open_in_new, size: 18),
-          ),
-        ]),
-        Row(children: [
-          for (final day in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-            Expanded(
-              child: Text(
-                day,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: _subtle(context), fontSize: 12),
-              ),
-            ),
-        ]),
-        const SizedBox(height: 8),
-        for (var row = 0; row < total ~/ 7; row++)
-          Row(children: [
-            for (var col = 0; col < 7; col++)
-              Expanded(
-                child: _day(
-                  context,
-                  DateTime(now.year, now.month, row * 7 + col - offset + 1),
-                  count,
-                  now,
-                ),
-              ),
-          ]),
-        const SizedBox(height: 10),
-        Row(children: [
-          Container(
-            height: 6,
-            width: 6,
-            decoration: BoxDecoration(
-              color: _dark(context)
-                  ? const Color(0xff5eead4)
-                  : const Color(0xff127c8c),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Dates with imported events or planned tasks',
-              style: TextStyle(color: _subtle(context), fontSize: 11.5),
-            ),
-          ),
-        ]),
-      ]),
+            )
+          : month,
     );
   }
 
@@ -567,21 +583,21 @@ class ApprovedTeacherHome extends StatelessWidget {
     DateTime date,
     int count,
     DateTime now,
+    double height,
   ) {
     if (date.month != now.month || date.day > count) {
-      return const SizedBox(height: 44);
+      return SizedBox(height: height);
     }
     final dateString = date.toIso8601String().split('T').first;
-    final isToday = date.year == now.year &&
-        date.month == now.month &&
-        date.day == now.day;
+    final isToday =
+        date.year == now.year && date.month == now.month && date.day == now.day;
     final entryCount = HomePlanningSummary.entriesOnDay(reminders, date);
-    final marker = _dark(context)
-        ? const Color(0xff5eead4)
-        : const Color(0xff127c8c);
+    final marker =
+        _dark(context) ? const Color(0xff5eead4) : const Color(0xff127c8c);
     return Semantics(
       key: ValueKey('home-planner-date-$dateString'),
-      label: '${entryCount == 0 ? "No events" : "$entryCount planned"} on $dateString. Open Planner.',
+      label:
+          '${entryCount == 0 ? "No events" : "$entryCount planned"} on $dateString. Open Planner.',
       button: true,
       child: Material(
         color: isToday
@@ -592,34 +608,37 @@ class ApprovedTeacherHome extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: () => context.go('${AppRoutes.osPlanner}?date=$dateString'),
           child: SizedBox(
-            height: 44,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  '${date.day}',
-                  style: TextStyle(
-                    color: isToday
-                        ? Theme.of(context).colorScheme.onPrimary
-                        : _text(context),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                if (entryCount > 0)
-                  Container(
-                    key: ValueKey('home-calendar-marker-$dateString'),
-                    width: entryCount == 1 ? 5 : 13,
-                    height: 5,
-                    decoration: BoxDecoration(
+            height: height,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    '${date.day}',
+                    style: TextStyle(
                       color: isToday
                           ? Theme.of(context).colorScheme.onPrimary
-                          : marker,
-                      borderRadius: BorderRadius.circular(4),
+                          : _text(context),
                     ),
-                  )
-                else
-                  const SizedBox(height: 5),
-              ],
+                  ),
+                  const SizedBox(height: 3),
+                  if (entryCount > 0)
+                    Container(
+                      key: ValueKey('home-calendar-marker-$dateString'),
+                      width: entryCount == 1 ? 5 : 13,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: isToday
+                            ? Theme.of(context).colorScheme.onPrimary
+                            : marker,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    )
+                  else
+                    const SizedBox(height: 5),
+                ],
+              ),
             ),
           ),
         ),
@@ -670,93 +689,88 @@ class ApprovedTeacherHome extends StatelessWidget {
         ),
       );
 
-  Widget _reminders(BuildContext context) {
-    final now = DateTime.now();
-    final tasks = HomePlanningSummary.needsAttention(reminders, now);
-    final upcoming = HomePlanningSummary.comingUp(reminders, now);
+  Widget _reminders(BuildContext context, DateTime now,
+      {required bool bounded}) {
+    final tasks = HomePlanningSummary.needsAttention(reminders, now,
+        limit: bounded ? null : 3);
+    final upcoming =
+        HomePlanningSummary.comingUp(reminders, now, limit: bounded ? null : 4);
     final today = DateTime(now.year, now.month, now.day);
+    final attention = _planningSection(
+      context,
+      bounded: bounded,
+      listKey: const ValueKey('home-needs-attention-list'),
+      icon: Icons.task_alt_outlined,
+      title: 'Needs attention',
+      emptyMessage: 'No urgent tasks. Add to-dos in Planner.',
+      count: tasks.length,
+      itemAt: (index) {
+        final task = tasks[index];
+        return _planningLine(
+          context,
+          icon: Icons.check_circle_outline,
+          accent: const Color(0xffb17620),
+          title: task.text,
+          dateLabel: task.timestamp.isBefore(today)
+              ? 'Overdue · ${_shortPlanningDate(task.timestamp)}'
+              : 'Due ${_shortPlanningDate(task.timestamp)}',
+        );
+      },
+    );
+    final comingUp = _planningSection(
+      context,
+      bounded: bounded,
+      listKey: const ValueKey('home-coming-up-list'),
+      icon: Icons.event_outlined,
+      title: 'Coming up · next 14 days',
+      emptyMessage: 'No upcoming school events or other dated reminders.',
+      count: upcoming.length,
+      itemAt: (index) {
+        final event = upcoming[index];
+        return _planningLine(
+          context,
+          icon: event.isSchoolEvent
+              ? Icons.school_outlined
+              : Icons.event_note_outlined,
+          accent: const Color(0xff16829a),
+          title: event.text,
+          dateLabel: event.endDate == null
+              ? _shortPlanningDate(event.timestamp)
+              : '${_shortPlanningDate(event.timestamp)} – ${_shortPlanningDate(event.endDate!)}',
+        );
+      },
+    );
     return TeacherHomeCard(
+      key: const ValueKey('home-your-week'),
       title: 'Your week',
+      compact: bounded,
+      fill: bounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (loading)
-            const Text('Loading your plan…')
-          else if (!remindersAvailable)
-            const Text('Planner information unavailable')
+          if (loading || !remindersAvailable)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(loading
+                  ? 'Loading your plan…'
+                  : 'Planner information unavailable'),
+            )
           else ...[
-            Row(children: [
-              Icon(Icons.task_alt_outlined,
-                  size: 18, color: _subtle(context)),
-              const SizedBox(width: 8),
-              Text(
-                'Needs attention',
-                style: TextStyle(
-                  color: _text(context),
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-              ),
-            ]),
-            if (tasks.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(
-                  'No urgent tasks. Add to-dos in Planner.',
-                  style: TextStyle(color: _subtle(context), fontSize: 12),
-                ),
-              )
-            else
-              for (final task in tasks)
-                _planningLine(
-                  context,
-                  icon: Icons.check_circle_outline,
-                  accent: const Color(0xffb17620),
-                  title: task.text,
-                  dateLabel: task.timestamp.isBefore(today)
-                      ? 'Overdue · ${_shortPlanningDate(task.timestamp)}'
-                      : 'Due ${_shortPlanningDate(task.timestamp)}',
-                ),
-            const Divider(height: 22),
-            Row(children: [
-              Icon(Icons.event_outlined,
-                  size: 18, color: _subtle(context)),
-              const SizedBox(width: 8),
-              Text(
-                'Coming up · next 14 days',
-                style: TextStyle(
-                  color: _text(context),
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-              ),
-            ]),
-            if (upcoming.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(
-                  'No upcoming school events or other dated reminders.',
-                  style: TextStyle(color: _subtle(context), fontSize: 12),
-                ),
-              )
-            else
-              for (final event in upcoming)
-                _planningLine(
-                  context,
-                  icon: event.isSchoolEvent
-                      ? Icons.school_outlined
-                      : Icons.event_note_outlined,
-                  accent: const Color(0xff16829a),
-                  title: event.text,
-                  dateLabel: event.endDate == null
-                      ? _shortPlanningDate(event.timestamp)
-                      : '${_shortPlanningDate(event.timestamp)} – ${_shortPlanningDate(event.endDate!)}',
-                ),
+            if (bounded) Expanded(child: attention) else attention,
+            Divider(height: bounded ? 10 : 22),
+            if (bounded) Expanded(child: comingUp) else comingUp,
           ],
-          const SizedBox(height: 10),
+          if (bounded && (loading || !remindersAvailable)) const Spacer(),
+          if (!bounded) const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
+              style: bounded
+                  ? TextButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
               onPressed: onOpenPlanner,
               icon: const Icon(Icons.arrow_forward_rounded, size: 17),
               label: const Text('See full Planner'),
@@ -766,6 +780,99 @@ class ApprovedTeacherHome extends StatelessWidget {
       ),
     );
   }
+
+  Widget _planningSection(
+    BuildContext context, {
+    required bool bounded,
+    required Key listKey,
+    required IconData icon,
+    required String title,
+    required String emptyMessage,
+    required int count,
+    required Widget Function(int) itemAt,
+  }) {
+    final empty = Padding(
+      padding: EdgeInsets.symmetric(vertical: bounded ? 3 : 10),
+      child: Text(
+        emptyMessage,
+        style: TextStyle(color: _subtle(context), fontSize: 12),
+      ),
+    );
+    Widget rowAt(int index) => count == 0 ? empty : itemAt(index);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          Icon(icon, size: 18, color: _subtle(context)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: _text(context),
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ]),
+        if (bounded)
+          Expanded(
+            child: _PlanningList(
+              listKey: listKey,
+              itemCount: count == 0 ? 1 : count,
+              itemAt: rowAt,
+            ),
+          )
+        else if (count == 0)
+          empty
+        else
+          for (var index = 0; index < count; index++) itemAt(index),
+      ],
+    );
+  }
+}
+
+class _PlanningList extends StatefulWidget {
+  const _PlanningList({
+    required this.listKey,
+    required this.itemCount,
+    required this.itemAt,
+  });
+
+  final Key listKey;
+  final int itemCount;
+  final Widget Function(int) itemAt;
+
+  @override
+  State<_PlanningList> createState() => _PlanningListState();
+}
+
+class _PlanningListState extends State<_PlanningList> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+        controller: _controller,
+        thickness: 4,
+        radius: const Radius.circular(4),
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: ListView.builder(
+            key: widget.listKey,
+            controller: _controller,
+            padding: const EdgeInsets.only(right: 10),
+            itemCount: widget.itemCount,
+            itemBuilder: (_, index) => widget.itemAt(index),
+          ),
+        ),
+      );
 }
 
 const _months = [

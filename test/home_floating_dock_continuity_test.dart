@@ -31,12 +31,14 @@ void main() {
         providers: [
           ChangeNotifierProvider<AuthService>(create: (_) => AuthService()),
           ChangeNotifierProvider<ClassService>(create: (_) => ClassService()),
-          ChangeNotifierProvider<StudentService>(create: (_) => StudentService()),
+          ChangeNotifierProvider<StudentService>(
+              create: (_) => StudentService()),
           ChangeNotifierProvider<CommunicationService>(
               create: (_) => CommunicationService()),
           ChangeNotifierProvider<GlobalSystemShellController>(
               create: (_) => GlobalSystemShellController()),
-          ChangeNotifierProvider<GradeFlowOSController>.value(value: controller),
+          ChangeNotifierProvider<GradeFlowOSController>.value(
+              value: controller),
           ChangeNotifierProvider<ThemeModeNotifier>(
             create: (_) => ThemeModeNotifier(),
           ),
@@ -59,7 +61,8 @@ void main() {
     controller.setSurface(OSSurface.planner);
     await tester.pump();
     expect(find.byType(OSDock), findsOneWidget);
-    expect(tester.getSize(find.byKey(const ValueKey('full-page-probe'))).height,
+    expect(
+        tester.getSize(find.byKey(const ValueKey('full-page-probe'))).height,
         closeTo(
           900 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin,
           1,
@@ -72,7 +75,8 @@ void main() {
       controller.setSurface(surface);
       await tester.pump();
       expect(find.byType(OSDock), findsOneWidget);
-      expect(tester.getSize(find.byKey(const ValueKey('full-page-probe'))).height,
+      expect(
+          tester.getSize(find.byKey(const ValueKey('full-page-probe'))).height,
           closeTo(
             900 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin,
             1,
@@ -91,25 +95,91 @@ void main() {
           header: const Text('Header'),
           classCard: const SizedBox(height: 400, child: Text('Class')),
           shortcuts: const SizedBox(height: 400, child: Text('Tools')),
-          calendar: const Text('Calendar'),
-          reminders: const Text('Reminders'),
+          calendar: (_) => const Text('Calendar'),
+          reminders: (_) => const Text('Reminders'),
           footer: const Text('End of Home'),
         ),
       ),
     ));
-    final scroll = tester.widget<SingleChildScrollView>(
-      find.descendant(
-        of: find.byType(TeacherHomePresentation),
-        matching: find.byType(SingleChildScrollView),
-      ),
-    );
-    final padding = scroll.padding!.resolve(TextDirection.ltr);
+    await tester.scrollUntilVisible(find.text('End of Home'), 150);
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
     expect(
-      padding.bottom,
-      greaterThanOrEqualTo(
-        24 + OSSpacing.dockHeight + OSSpacing.dockBottomMargin,
-      ),
+      tester.getBottomLeft(find.text('End of Home')).dy,
+      closeTo(600 - 24 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin, 1),
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('desktop planning column aligns and stays put when shelf closes',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const hero = ValueKey('hero');
+    const shelf = ValueKey('shelf');
+    const calendar = ValueKey('calendar');
+    const week = ValueKey('week');
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TeacherHomePresentation(
+          teacherName: 'Test teacher',
+          now: DateTime(2026, 11, 11),
+          header: const SizedBox(height: 64),
+          classCard: const SizedBox(key: hero, height: 330),
+          shortcuts: const _CollapsibleShelf(key: shelf),
+          calendar: (_) => const SizedBox(key: calendar, height: 230),
+          reminders: (_) => const SizedBox(key: week),
+          footer: const Text('End of Home'),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final weekBounds = tester.getRect(find.byKey(week));
+    expect(tester.getTopLeft(find.byKey(calendar)).dy,
+        tester.getTopLeft(find.byKey(hero)).dy);
+    expect(weekBounds.bottom, tester.getBottomLeft(find.byKey(shelf)).dy);
+    expect(weekBounds.bottom,
+        lessThan(900 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+
+    await tester.tap(find.text('Toggle shortcuts'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.byKey(shelf)).dy,
+        lessThan(weekBounds.bottom));
+    expect(tester.getRect(find.byKey(week)), weekBounds);
+    await tester.tap(find.text('Toggle shortcuts'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1440, 730);
+    await tester.pumpAndSettle();
+    final plannerBottom = tester.getBottomLeft(find.byKey(week)).dy;
+    expect(plannerBottom,
+        lessThan(730 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+    expect(
+        tester.getBottomLeft(find.byKey(shelf)).dy, greaterThan(plannerBottom));
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _CollapsibleShelf extends StatefulWidget {
+  const _CollapsibleShelf({super.key});
+
+  @override
+  State<_CollapsibleShelf> createState() => _CollapsibleShelfState();
+}
+
+class _CollapsibleShelfState extends State<_CollapsibleShelf> {
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: _expanded ? 145 : 50,
+        child: TextButton(
+          onPressed: () => setState(() => _expanded = !_expanded),
+          child: const Text('Toggle shortcuts'),
+        ),
+      );
 }

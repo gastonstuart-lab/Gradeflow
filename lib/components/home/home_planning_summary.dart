@@ -27,7 +27,7 @@ class HomePlanningSummary {
   static List<TeacherWorkspaceReminderSnapshot> needsAttention(
     Iterable<TeacherWorkspaceReminderSnapshot> items,
     DateTime now, {
-    int limit = 3,
+    int? limit = 3,
   }) {
     final endExclusive = _date(now).add(const Duration(days: 8));
     final result = items
@@ -35,7 +35,8 @@ class HomePlanningSummary {
             !item.done && item.isTask && item.timestamp.isBefore(endExclusive))
         .toList()
       ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-    return result.take(limit).toList(growable: false);
+    return (limit == null ? result : result.take(limit))
+        .toList(growable: false);
   }
 
   /// Upcoming school events and unclassified legacy reminders. Past entries
@@ -44,7 +45,7 @@ class HomePlanningSummary {
     Iterable<TeacherWorkspaceReminderSnapshot> items,
     DateTime now, {
     int horizonDays = 14,
-    int limit = 4,
+    int? limit = 4,
   }) {
     final today = _date(now);
     final endExclusive = today.add(Duration(days: horizonDays));
@@ -63,6 +64,7 @@ class HomePlanningSummary {
         final byDate = aEffective.compareTo(bEffective);
         return byDate != 0 ? byDate : a.text.compareTo(b.text);
       });
-    return result.take(limit).toList(growable: false);
+    return (limit == null ? result : result.take(limit))
+        .toList(growable: false);
   }
 }
