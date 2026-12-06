@@ -278,7 +278,9 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
           child: SizedBox(
             height: height,
             child: Column(children: [
-              widget.calendar,
+              SizedBox(
+                  height: math.min(280.0, height * .54),
+                  child: widget.calendar),
               const SizedBox(height: 12),
               Expanded(child: widget.reminders),
             ]),

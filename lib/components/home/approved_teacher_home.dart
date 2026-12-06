@@ -297,7 +297,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                     duration: const Duration(milliseconds: 220),
                     child: Text(
                       loading
-                          ? 'Loading your classes.'
+                          ? 'Loading your classes…'
                           : item?.className ?? 'No class selected',
                       key: ValueKey('home-class-title-${item?.classId}'),
                       maxLines: 2,
@@ -337,7 +337,7 @@ class ApprovedTeacherHome extends StatelessWidget {
               Text(
                   item == null
                       ? 'Choose a class to open the existing classroom.'
-                      : '${item.subject} � ${count == null ? 'Student count unavailable' : '$count students'}',
+                      : '${item.subject} · ${count == null ? 'Student count unavailable' : '$count students'}',
                   style: const TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.w600,
@@ -393,7 +393,7 @@ class ApprovedTeacherHome extends StatelessWidget {
     final following = current != null ? sequence.next : sequence.following;
     String clock(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
     final followingLabel = following == null ? null :
-        'Next: ${following.title} � ${clock(following.startAt)}';
+        'Next: ${following.title} · ${clock(following.startAt)}';
     final isFollowing = scheduledClassId != null && primaryClass?.classId == scheduledClassId;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -410,7 +410,7 @@ class ApprovedTeacherHome extends StatelessWidget {
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
         ]),
         const SizedBox(height: 5),
-        Text('${moment.title} � ${clock(moment.startAt)}-${clock(moment.endAt)}',
+        Text('${moment.title} · ${clock(moment.startAt)}–${clock(moment.endAt)}',
           maxLines: 2, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white70, fontSize: 13)),
         if (followingLabel != null) Text(followingLabel, maxLines: 1,
@@ -495,77 +495,86 @@ class ApprovedTeacherHome extends StatelessWidget {
     final count = DateTime(now.year, now.month + 1, 0).day;
     final offset = start.weekday - 1;
     final total = ((offset + count) / 7).ceil() * 7;
+    final month = Column(children: [
+      Row(children: [
+        SizedBox(width: compact ? 36 : 44),
+        Expanded(
+          child: Text(
+            '${_months[now.month - 1]} ${now.year}',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _text(context),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Open full Planner',
+          constraints: compact
+              ? const BoxConstraints.tightFor(width: 36, height: 36)
+              : null,
+          onPressed: onOpenPlanner,
+          icon: const Icon(Icons.open_in_new, size: 18),
+        ),
+      ]),
+      Row(children: [
+        for (final day in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+          Expanded(
+            child: Text(
+              day,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _subtle(context), fontSize: 12),
+            ),
+          ),
+      ]),
+      SizedBox(height: compact ? 4 : 8),
+      for (var row = 0; row < total ~/ 7; row++)
+        Row(children: [
+          for (var col = 0; col < 7; col++)
+            Expanded(
+              child: _day(
+                context,
+                DateTime(now.year, now.month, row * 7 + col - offset + 1),
+                count,
+                now,
+                compact ? 25 : 44,
+              ),
+            ),
+        ]),
+      SizedBox(height: compact ? 6 : 10),
+      Row(children: [
+        Container(
+          height: 6,
+          width: 6,
+          decoration: BoxDecoration(
+            color: _dark(context)
+                ? const Color(0xff5eead4)
+                : const Color(0xff127c8c),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Dates with imported events or planned tasks',
+            style: TextStyle(color: _subtle(context), fontSize: 11.5),
+          ),
+        ),
+      ]),
+    ]);
     return TeacherHomeCard(
       title: 'School calendar',
       key: const ValueKey('home-school-calendar'),
       compact: compact,
-      child: Column(children: [
-        Row(children: [
-          SizedBox(width: compact ? 36 : 44),
-          Expanded(
-            child: Text(
-              '${_months[now.month - 1]} ${now.year}',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: _text(context),
-                fontWeight: FontWeight.w600,
+      fill: compact,
+      child: compact
+          ? LayoutBuilder(
+              builder: (_, constraints) => FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(width: constraints.maxWidth, child: month),
               ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Open full Planner',
-            constraints: compact
-                ? const BoxConstraints.tightFor(width: 36, height: 36)
-                : null,
-            onPressed: onOpenPlanner,
-            icon: const Icon(Icons.open_in_new, size: 18),
-          ),
-        ]),
-        Row(children: [
-          for (final day in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-            Expanded(
-              child: Text(
-                day,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: _subtle(context), fontSize: 12),
-              ),
-            ),
-        ]),
-        SizedBox(height: compact ? 4 : 8),
-        for (var row = 0; row < total ~/ 7; row++)
-          Row(children: [
-            for (var col = 0; col < 7; col++)
-              Expanded(
-                child: _day(
-                  context,
-                  DateTime(now.year, now.month, row * 7 + col - offset + 1),
-                  count,
-                  now,
-                  compact ? 25 : 44,
-                ),
-              ),
-          ]),
-        SizedBox(height: compact ? 6 : 10),
-        Row(children: [
-          Container(
-            height: 6,
-            width: 6,
-            decoration: BoxDecoration(
-              color: _dark(context)
-                  ? const Color(0xff5eead4)
-                  : const Color(0xff127c8c),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Dates with imported events or planned tasks',
-              style: TextStyle(color: _subtle(context), fontSize: 11.5),
-            ),
-          ),
-        ]),
-      ]),
+            )
+          : month,
     );
   }
 
@@ -703,7 +712,7 @@ class ApprovedTeacherHome extends StatelessWidget {
           accent: const Color(0xffb17620),
           title: task.text,
           dateLabel: task.timestamp.isBefore(today)
-              ? 'Overdue � ${_shortPlanningDate(task.timestamp)}'
+              ? 'Overdue · ${_shortPlanningDate(task.timestamp)}'
               : 'Due ${_shortPlanningDate(task.timestamp)}',
         );
       },
@@ -713,7 +722,7 @@ class ApprovedTeacherHome extends StatelessWidget {
       bounded: bounded,
       listKey: const ValueKey('home-coming-up-list'),
       icon: Icons.event_outlined,
-      title: 'Coming up � next 14 days',
+      title: 'Coming up · next 14 days',
       emptyMessage: 'No upcoming school events or other dated reminders.',
       count: upcoming.length,
       itemAt: (index) {
@@ -727,7 +736,7 @@ class ApprovedTeacherHome extends StatelessWidget {
           title: event.text,
           dateLabel: event.endDate == null
               ? _shortPlanningDate(event.timestamp)
-              : '${_shortPlanningDate(event.timestamp)} - ${_shortPlanningDate(event.endDate!)}',
+              : '${_shortPlanningDate(event.timestamp)} – ${_shortPlanningDate(event.endDate!)}',
         );
       },
     );
@@ -743,7 +752,7 @@ class ApprovedTeacherHome extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(loading
-                  ? 'Loading your plan.'
+                  ? 'Loading your plan…'
                   : 'Planner information unavailable'),
             )
           else ...[
