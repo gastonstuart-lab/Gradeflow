@@ -37,7 +37,11 @@ class ApprovedTeacherHome extends StatelessWidget {
     required this.onToggleTheme,
     required this.onAttention,
     required this.onAssistant,
-    this.heroGradientColors = const [Color(0xff103553), Color(0xff1a5875), Color(0xff148b88)],
+    this.heroGradientColors = const [
+      Color(0xff103553),
+      Color(0xff1a5875),
+      Color(0xff148b88)
+    ],
     this.heroBackgroundImage,
     this.onCustomiseHome,
     this.timetable,
@@ -94,10 +98,12 @@ class ApprovedTeacherHome extends StatelessWidget {
       classCard: _classCard(context),
       teachingDay: _teachingDay(context),
       shortcuts: _destinations(context),
-      calendar: _calendar(context, now),
-      reminders: _reminders(context),
+      calendar: (compact) => _calendar(context, now, compact: compact),
+      reminders: (bounded) => _reminders(context, now, bounded: bounded),
       footer: Text(
-        timetable == null ? 'Your selected class stays in focus as you move between teaching tools.' : 'Home follows your timetable. Select a different class to override the current lesson.',
+        timetable == null
+            ? 'Your selected class stays in focus as you move between teaching tools.'
+            : 'Home follows your timetable. Select a different class to override the current lesson.',
         style: TextStyle(fontSize: 12, color: _subtle(context)),
       ),
     );
@@ -166,7 +172,8 @@ class ApprovedTeacherHome extends StatelessWidget {
       (c) => c.classId == primaryClass?.classId,
     );
     if (currentIndex < 0) return;
-    final nextIndex = (currentIndex + direction + classes.length) % classes.length;
+    final nextIndex =
+        (currentIndex + direction + classes.length) % classes.length;
     onSelectClass(classes[nextIndex].classId);
   }
 
@@ -219,161 +226,172 @@ class ApprovedTeacherHome extends StatelessWidget {
               ),
             ),
           ],
-        if (heroBackgroundImage == null && !phone)
-        const Positioned(
-            right: -18,
-            top: -22,
-            child: IgnorePointer(
-                child: Opacity(
-                    opacity: .15,
-                    child: SizedBox(
-                        width: 330,
-                        height: 250,
-                        child: Stack(children: [
-                          Positioned(
-                              right: 18,
-                              top: 16,
-                              child: Icon(Icons.eco_rounded,
-                                  size: 150, color: Colors.white)),
-                          Positioned(
-                              right: 130,
-                              top: 78,
-                              child: Icon(Icons.water_drop_rounded,
-                                  size: 88, color: Colors.white)),
-                          Positioned(
-                              right: 72,
-                              top: 138,
-                              child: Icon(Icons.hub_rounded,
-                                  size: 112, color: Colors.white)),
-                        ]))))),
-        Padding(
-            padding: EdgeInsets.all(phone ? 14 : 20),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (phone)
-                Row(children: [
-                  if (classes.isNotEmpty && !loading)
-                    Expanded(child: _classSelector(context, item))
-                  else
-                    const Spacer(),
-                  if (onCustomiseHome != null)
-                    IconButton(
-                      tooltip: 'Personalise',
-                      onPressed: onCustomiseHome,
-                      icon: const Icon(Icons.palette_outlined, color: Colors.white),
-                    ),
-                ])
-              else SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 16,
-                    runSpacing: 12,
-                    children: [
-                      const Text('TEACHER HOME',
-                          style: TextStyle(
-                              color: Color(0xffaee3e1),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.8)),
-                      if (classes.isNotEmpty && !loading)
-                        SizedBox(
-                            width: 220, child: _classSelector(context, item)),
-                      if (onCustomiseHome != null)
-                        TextButton.icon(
-                          onPressed: onCustomiseHome,
-                          icon: const Icon(Icons.palette_outlined, size: 18),
-                          label: const Text('Personalise'),
-                          style: TextButton.styleFrom(foregroundColor: Colors.white),
+          if (heroBackgroundImage == null && !phone)
+            const Positioned(
+                right: -18,
+                top: -22,
+                child: IgnorePointer(
+                    child: Opacity(
+                        opacity: .15,
+                        child: SizedBox(
+                            width: 330,
+                            height: 250,
+                            child: Stack(children: [
+                              Positioned(
+                                  right: 18,
+                                  top: 16,
+                                  child: Icon(Icons.eco_rounded,
+                                      size: 150, color: Colors.white)),
+                              Positioned(
+                                  right: 130,
+                                  top: 78,
+                                  child: Icon(Icons.water_drop_rounded,
+                                      size: 88, color: Colors.white)),
+                              Positioned(
+                                  right: 72,
+                                  top: 138,
+                                  child: Icon(Icons.hub_rounded,
+                                      size: 112, color: Colors.white)),
+                            ]))))),
+          Padding(
+              padding: EdgeInsets.all(phone ? 14 : 20),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (phone)
+                      Row(children: [
+                        if (classes.isNotEmpty && !loading)
+                          Expanded(child: _classSelector(context, item))
+                        else
+                          const Spacer(),
+                        if (onCustomiseHome != null)
+                          IconButton(
+                            tooltip: 'Personalise',
+                            onPressed: onCustomiseHome,
+                            icon: const Icon(Icons.palette_outlined,
+                                color: Colors.white),
+                          ),
+                      ])
+                    else
+                      SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 16,
+                            runSpacing: 12,
+                            children: [
+                              const Text('TEACHER HOME',
+                                  style: TextStyle(
+                                      color: Color(0xffaee3e1),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.8)),
+                              if (classes.isNotEmpty && !loading)
+                                SizedBox(
+                                    width: 220,
+                                    child: _classSelector(context, item)),
+                              if (onCustomiseHome != null)
+                                TextButton.icon(
+                                  onPressed: onCustomiseHome,
+                                  icon: const Icon(Icons.palette_outlined,
+                                      size: 18),
+                                  label: const Text('Personalise'),
+                                  style: TextButton.styleFrom(
+                                      foregroundColor: Colors.white),
+                                ),
+                            ],
+                          )),
+                    if (timetable != null) _scheduleStatus(),
+                    SizedBox(height: phone ? 8 : 18),
+                    Row(children: [
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          child: Text(
+                            loading
+                                ? 'Loading your classes…'
+                                : item?.className ?? 'No class selected',
+                            key: ValueKey('home-class-title-${item?.classId}'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: phone ? 27 : 32,
+                              height: 1.05,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -1.4,
+                            ),
+                          ),
                         ),
-                    ],
-                  )),
-              if (timetable != null) _scheduleStatus(),
-              SizedBox(height: phone ? 8 : 18),
-              Row(children: [
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    child: Text(
-                      loading
-                          ? 'Loading your classes…'
-                          : item?.className ?? 'No class selected',
-                      key: ValueKey('home-class-title-${item?.classId}'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: phone ? 27 : 32,
-                        height: 1.05,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -1.4,
                       ),
-                    ),
-                  ),
-                ),
-                if (classes.length > 1 && !loading) ...[
-                  IconButton(
-                    tooltip: 'Previous class',
-                    onPressed: () => _moveClass(-1),
-                    icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
-                  ),
-                  Text(
-                    '${classes.indexWhere((c) => c.classId == item?.classId) + 1} / ${classes.length}',
-                    style: const TextStyle(
-                      color: Color(0xffd6e6ef),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Next class',
-                    onPressed: () => _moveClass(1),
-                    icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
-                  ),
-                ],
-              ]),
-              SizedBox(height: phone ? 2 : 9),
-              Text(
-                  item == null
-                      ? 'Choose a class to open the existing classroom.'
-                      : '${item.subject} · ${count == null ? 'Student count unavailable' : '$count students'}',
-                  style: const TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xffd6e6ef))),
-              if (!phone) ...[
-              const SizedBox(height: 10),
-              Text(
-                  '${classes.length} active class${classes.length == 1 ? '' : 'es'}',
-                  style: const TextStyle(color: Color(0xffd6e6ef))),
-              ],
-              SizedBox(height: phone ? 10 : 20),
-              Wrap(spacing: 10, runSpacing: 10, children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: const Color(0xff164f72),
-                      padding: EdgeInsets.symmetric(
-                          horizontal: phone ? 12 : 20, vertical: phone ? 10 : 16)),
-                  onPressed: loading ? null : onOpenClassroom,
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  label: Text(item == null ? 'Choose class' : 'Open Classroom'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: BorderSide(
-                          color: Colors.white.withValues(alpha: .42)),
-                      padding: EdgeInsets.symmetric(
-                          horizontal: phone ? 12 : 18, vertical: phone ? 10 : 16)),
-                  onPressed: onOpenPlanner,
-                  icon: const Icon(Icons.schedule_rounded),
-                  label: Text(phone ? 'Planner' : 'Check Planner'),
-                ),
-              ]),
-            ])),
-      ]),
+                      if (classes.length > 1 && !loading) ...[
+                        IconButton(
+                          tooltip: 'Previous class',
+                          onPressed: () => _moveClass(-1),
+                          icon: const Icon(Icons.chevron_left_rounded,
+                              color: Colors.white),
+                        ),
+                        Text(
+                          '${classes.indexWhere((c) => c.classId == item?.classId) + 1} / ${classes.length}',
+                          style: const TextStyle(
+                            color: Color(0xffd6e6ef),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Next class',
+                          onPressed: () => _moveClass(1),
+                          icon: const Icon(Icons.chevron_right_rounded,
+                              color: Colors.white),
+                        ),
+                      ],
+                    ]),
+                    SizedBox(height: phone ? 2 : 9),
+                    Text(
+                        item == null
+                            ? 'Choose a class to open the existing classroom.'
+                            : '${item.subject} · ${count == null ? 'Student count unavailable' : '$count students'}',
+                        style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xffd6e6ef))),
+                    if (!phone) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                          '${classes.length} active class${classes.length == 1 ? '' : 'es'}',
+                          style: const TextStyle(color: Color(0xffd6e6ef))),
+                    ],
+                    SizedBox(height: phone ? 10 : 20),
+                    Wrap(spacing: 10, runSpacing: 10, children: [
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xff164f72),
+                            padding: EdgeInsets.symmetric(
+                                horizontal: phone ? 12 : 20,
+                                vertical: phone ? 10 : 16)),
+                        onPressed: loading ? null : onOpenClassroom,
+                        icon: const Icon(Icons.arrow_forward_rounded),
+                        label: Text(
+                            item == null ? 'Choose class' : 'Open Classroom'),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: BorderSide(
+                                color: Colors.white.withValues(alpha: .42)),
+                            padding: EdgeInsets.symmetric(
+                                horizontal: phone ? 12 : 18,
+                                vertical: phone ? 10 : 16)),
+                        onPressed: onOpenPlanner,
+                        icon: const Icon(Icons.schedule_rounded),
+                        label: Text(phone ? 'Planner' : 'Check Planner'),
+                      ),
+                    ]),
+                  ])),
+        ]),
       ),
     );
   }
@@ -384,44 +402,67 @@ class ApprovedTeacherHome extends StatelessWidget {
         combineConsecutivePeriods: combineConsecutivePeriods);
     final current = sequence.current;
     final moment = current ?? sequence.next;
-    if (moment == null) return const Text('No upcoming lessons',
-        style: TextStyle(color: Colors.white70));
-    final duration = (current != null ? moment.endAt : moment.startAt).difference(now);
+    if (moment == null)
+      return const Text('No upcoming lessons',
+          style: TextStyle(color: Colors.white70));
+    final duration =
+        (current != null ? moment.endAt : moment.startAt).difference(now);
     final minutes = (duration.inSeconds / 60).ceil().clamp(0, 10080).toInt();
-    final until = minutes >= 1440 ? '${minutes ~/ 1440}d ${(minutes % 1440) ~/ 60}h'
-        : minutes >= 60 ? '${minutes ~/ 60}h ${minutes % 60}m' : '${minutes}m';
+    final until = minutes >= 1440
+        ? '${minutes ~/ 1440}d ${(minutes % 1440) ~/ 60}h'
+        : minutes >= 60
+            ? '${minutes ~/ 60}h ${minutes % 60}m'
+            : '${minutes}m';
     final following = current != null ? sequence.next : sequence.following;
-    String clock(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-    final followingLabel = following == null ? null :
-        'Next: ${following.title} · ${clock(following.startAt)}';
-    final isFollowing = scheduledClassId != null && primaryClass?.classId == scheduledClassId;
+    String clock(DateTime d) =>
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    final followingLabel = following == null
+        ? null
+        : 'Next: ${following.title} · ${clock(following.startAt)}';
+    final isFollowing =
+        scheduledClassId != null && primaryClass?.classId == scheduledClassId;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .17),
-              borderRadius: BorderRadius.circular(8)),
-            child: Text(current != null ? 'TEACHING NOW' : 'UP NEXT',
-              style: const TextStyle(color: Color(0xffb6fff0), fontSize: 11, fontWeight: FontWeight.w800)),
-          ),
-          Text(current != null ? '$until remaining' : 'Starts in $until',
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-        ]),
+        Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .17),
+                    borderRadius: BorderRadius.circular(8)),
+                child: Text(current != null ? 'TEACHING NOW' : 'UP NEXT',
+                    style: const TextStyle(
+                        color: Color(0xffb6fff0),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800)),
+              ),
+              Text(current != null ? '$until remaining' : 'Starts in $until',
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w600)),
+            ]),
         const SizedBox(height: 5),
-        Text('${moment.title} · ${clock(moment.startAt)}–${clock(moment.endAt)}',
-          maxLines: 2, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white70, fontSize: 13)),
-        if (followingLabel != null) Text(followingLabel, maxLines: 1,
-          overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        Text(
+            '${moment.title} · ${clock(moment.startAt)}–${clock(moment.endAt)}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 13)),
+        if (followingLabel != null)
+          Text(followingLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 12)),
         if (scheduledClassId == null)
           const Text('Schedule entry not linked to a unique saved class.',
-            style: TextStyle(color: Colors.white70, fontSize: 12))
+              style: TextStyle(color: Colors.white70, fontSize: 12))
         else if (!isFollowing)
-          TextButton(onPressed: onFollowTimetable,
-            style: TextButton.styleFrom(foregroundColor: Colors.white),
-            child: const Text('Return to scheduled class')),
+          TextButton(
+              onPressed: onFollowTimetable,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              child: const Text('Return to scheduled class')),
       ]),
     );
   }
@@ -444,10 +485,10 @@ class ApprovedTeacherHome extends StatelessWidget {
           labelText: 'Selected class',
           filled: true,
           fillColor: Color(0xff123f57),
-          labelStyle: TextStyle(
-              fontFamily: appFontFamily, color: Color(0xffd6e6ef)),
-          floatingLabelStyle: TextStyle(
-              fontFamily: appFontFamily, color: Color(0xffd6e6ef)),
+          labelStyle:
+              TextStyle(fontFamily: appFontFamily, color: Color(0xffd6e6ef)),
+          floatingLabelStyle:
+              TextStyle(fontFamily: appFontFamily, color: Color(0xffd6e6ef)),
           contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           isDense: true,
           border: OutlineInputBorder(),
@@ -466,7 +507,6 @@ class ApprovedTeacherHome extends StatelessWidget {
         },
       );
 
-
   // Keep the existing teacher Home and real class selection, but present
   // timetable context in a compact rail instead of three large panels.
   Widget _teachingDay(BuildContext context) => TeacherHomeClassRail(
@@ -481,24 +521,27 @@ class ApprovedTeacherHome extends StatelessWidget {
       );
 
   Widget _destinations(BuildContext context) => PersonalLinkShelf(actions: {
-    'grades': loading ? null : onOpenGrades,
-    'students': loading ? null : onOpenStudents,
-    'studio': () => context.push(AppRoutes.whiteboard),
-    'classroom': loading ? null : onOpenClassroom,
-    'ied': onOpenIedStudio,
-    'science': onOpenScience,
-  });
+        'grades': loading ? null : onOpenGrades,
+        'students': loading ? null : onOpenStudents,
+        'studio': () => context.push(AppRoutes.whiteboard),
+        'classroom': loading ? null : onOpenClassroom,
+        'ied': onOpenIedStudio,
+        'science': onOpenScience,
+      });
 
-  Widget _calendar(BuildContext context, DateTime now) {
+  Widget _calendar(BuildContext context, DateTime now,
+      {required bool compact}) {
     final start = DateTime(now.year, now.month);
     final count = DateTime(now.year, now.month + 1, 0).day;
     final offset = start.weekday - 1;
     final total = ((offset + count) / 7).ceil() * 7;
     return TeacherHomeCard(
       title: 'School calendar',
+      key: const ValueKey('home-school-calendar'),
+      compact: compact,
       child: Column(children: [
         Row(children: [
-          const SizedBox(width: 44),
+          SizedBox(width: compact ? 36 : 44),
           Expanded(
             child: Text(
               '${_months[now.month - 1]} ${now.year}',
@@ -511,6 +554,9 @@ class ApprovedTeacherHome extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Open full Planner',
+            constraints: compact
+                ? const BoxConstraints.tightFor(width: 36, height: 36)
+                : null,
             onPressed: onOpenPlanner,
             icon: const Icon(Icons.open_in_new, size: 18),
           ),
@@ -525,7 +571,7 @@ class ApprovedTeacherHome extends StatelessWidget {
               ),
             ),
         ]),
-        const SizedBox(height: 8),
+        SizedBox(height: compact ? 4 : 8),
         for (var row = 0; row < total ~/ 7; row++)
           Row(children: [
             for (var col = 0; col < 7; col++)
@@ -535,10 +581,11 @@ class ApprovedTeacherHome extends StatelessWidget {
                   DateTime(now.year, now.month, row * 7 + col - offset + 1),
                   count,
                   now,
+                  compact ? 25 : 44,
                 ),
               ),
           ]),
-        const SizedBox(height: 10),
+        SizedBox(height: compact ? 6 : 10),
         Row(children: [
           Container(
             height: 6,
@@ -567,21 +614,21 @@ class ApprovedTeacherHome extends StatelessWidget {
     DateTime date,
     int count,
     DateTime now,
+    double height,
   ) {
     if (date.month != now.month || date.day > count) {
-      return const SizedBox(height: 44);
+      return SizedBox(height: height);
     }
     final dateString = date.toIso8601String().split('T').first;
-    final isToday = date.year == now.year &&
-        date.month == now.month &&
-        date.day == now.day;
+    final isToday =
+        date.year == now.year && date.month == now.month && date.day == now.day;
     final entryCount = HomePlanningSummary.entriesOnDay(reminders, date);
-    final marker = _dark(context)
-        ? const Color(0xff5eead4)
-        : const Color(0xff127c8c);
+    final marker =
+        _dark(context) ? const Color(0xff5eead4) : const Color(0xff127c8c);
     return Semantics(
       key: ValueKey('home-planner-date-$dateString'),
-      label: '${entryCount == 0 ? "No events" : "$entryCount planned"} on $dateString. Open Planner.',
+      label:
+          '${entryCount == 0 ? "No events" : "$entryCount planned"} on $dateString. Open Planner.',
       button: true,
       child: Material(
         color: isToday
@@ -592,34 +639,37 @@ class ApprovedTeacherHome extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: () => context.go('${AppRoutes.osPlanner}?date=$dateString'),
           child: SizedBox(
-            height: 44,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  '${date.day}',
-                  style: TextStyle(
-                    color: isToday
-                        ? Theme.of(context).colorScheme.onPrimary
-                        : _text(context),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                if (entryCount > 0)
-                  Container(
-                    key: ValueKey('home-calendar-marker-$dateString'),
-                    width: entryCount == 1 ? 5 : 13,
-                    height: 5,
-                    decoration: BoxDecoration(
+            height: height,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    '${date.day}',
+                    style: TextStyle(
                       color: isToday
                           ? Theme.of(context).colorScheme.onPrimary
-                          : marker,
-                      borderRadius: BorderRadius.circular(4),
+                          : _text(context),
                     ),
-                  )
-                else
-                  const SizedBox(height: 5),
-              ],
+                  ),
+                  const SizedBox(height: 3),
+                  if (entryCount > 0)
+                    Container(
+                      key: ValueKey('home-calendar-marker-$dateString'),
+                      width: entryCount == 1 ? 5 : 13,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: isToday
+                            ? Theme.of(context).colorScheme.onPrimary
+                            : marker,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    )
+                  else
+                    const SizedBox(height: 5),
+                ],
+              ),
             ),
           ),
         ),
@@ -670,93 +720,88 @@ class ApprovedTeacherHome extends StatelessWidget {
         ),
       );
 
-  Widget _reminders(BuildContext context) {
-    final now = DateTime.now();
-    final tasks = HomePlanningSummary.needsAttention(reminders, now);
-    final upcoming = HomePlanningSummary.comingUp(reminders, now);
+  Widget _reminders(BuildContext context, DateTime now,
+      {required bool bounded}) {
+    final tasks = HomePlanningSummary.needsAttention(reminders, now,
+        limit: bounded ? null : 3);
+    final upcoming =
+        HomePlanningSummary.comingUp(reminders, now, limit: bounded ? null : 4);
     final today = DateTime(now.year, now.month, now.day);
+    final attention = _planningSection(
+      context,
+      bounded: bounded,
+      listKey: const ValueKey('home-needs-attention-list'),
+      icon: Icons.task_alt_outlined,
+      title: 'Needs attention',
+      emptyMessage: 'No urgent tasks. Add to-dos in Planner.',
+      count: tasks.length,
+      itemAt: (index) {
+        final task = tasks[index];
+        return _planningLine(
+          context,
+          icon: Icons.check_circle_outline,
+          accent: const Color(0xffb17620),
+          title: task.text,
+          dateLabel: task.timestamp.isBefore(today)
+              ? 'Overdue · ${_shortPlanningDate(task.timestamp)}'
+              : 'Due ${_shortPlanningDate(task.timestamp)}',
+        );
+      },
+    );
+    final comingUp = _planningSection(
+      context,
+      bounded: bounded,
+      listKey: const ValueKey('home-coming-up-list'),
+      icon: Icons.event_outlined,
+      title: 'Coming up · next 14 days',
+      emptyMessage: 'No upcoming school events or other dated reminders.',
+      count: upcoming.length,
+      itemAt: (index) {
+        final event = upcoming[index];
+        return _planningLine(
+          context,
+          icon: event.isSchoolEvent
+              ? Icons.school_outlined
+              : Icons.event_note_outlined,
+          accent: const Color(0xff16829a),
+          title: event.text,
+          dateLabel: event.endDate == null
+              ? _shortPlanningDate(event.timestamp)
+              : '${_shortPlanningDate(event.timestamp)} – ${_shortPlanningDate(event.endDate!)}',
+        );
+      },
+    );
     return TeacherHomeCard(
+      key: const ValueKey('home-your-week'),
       title: 'Your week',
+      compact: bounded,
+      fill: bounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (loading)
-            const Text('Loading your plan…')
-          else if (!remindersAvailable)
-            const Text('Planner information unavailable')
+          if (loading || !remindersAvailable)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(loading
+                  ? 'Loading your plan…'
+                  : 'Planner information unavailable'),
+            )
           else ...[
-            Row(children: [
-              Icon(Icons.task_alt_outlined,
-                  size: 18, color: _subtle(context)),
-              const SizedBox(width: 8),
-              Text(
-                'Needs attention',
-                style: TextStyle(
-                  color: _text(context),
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-              ),
-            ]),
-            if (tasks.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(
-                  'No urgent tasks. Add to-dos in Planner.',
-                  style: TextStyle(color: _subtle(context), fontSize: 12),
-                ),
-              )
-            else
-              for (final task in tasks)
-                _planningLine(
-                  context,
-                  icon: Icons.check_circle_outline,
-                  accent: const Color(0xffb17620),
-                  title: task.text,
-                  dateLabel: task.timestamp.isBefore(today)
-                      ? 'Overdue · ${_shortPlanningDate(task.timestamp)}'
-                      : 'Due ${_shortPlanningDate(task.timestamp)}',
-                ),
-            const Divider(height: 22),
-            Row(children: [
-              Icon(Icons.event_outlined,
-                  size: 18, color: _subtle(context)),
-              const SizedBox(width: 8),
-              Text(
-                'Coming up · next 14 days',
-                style: TextStyle(
-                  color: _text(context),
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-              ),
-            ]),
-            if (upcoming.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(
-                  'No upcoming school events or other dated reminders.',
-                  style: TextStyle(color: _subtle(context), fontSize: 12),
-                ),
-              )
-            else
-              for (final event in upcoming)
-                _planningLine(
-                  context,
-                  icon: event.isSchoolEvent
-                      ? Icons.school_outlined
-                      : Icons.event_note_outlined,
-                  accent: const Color(0xff16829a),
-                  title: event.text,
-                  dateLabel: event.endDate == null
-                      ? _shortPlanningDate(event.timestamp)
-                      : '${_shortPlanningDate(event.timestamp)} – ${_shortPlanningDate(event.endDate!)}',
-                ),
+            if (bounded) Expanded(child: attention) else attention,
+            Divider(height: bounded ? 10 : 22),
+            if (bounded) Expanded(child: comingUp) else comingUp,
           ],
-          const SizedBox(height: 10),
+          if (bounded && (loading || !remindersAvailable)) const Spacer(),
+          if (!bounded) const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
+              style: bounded
+                  ? TextButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
               onPressed: onOpenPlanner,
               icon: const Icon(Icons.arrow_forward_rounded, size: 17),
               label: const Text('See full Planner'),
@@ -766,6 +811,98 @@ class ApprovedTeacherHome extends StatelessWidget {
       ),
     );
   }
+
+  Widget _planningSection(
+    BuildContext context, {
+    required bool bounded,
+    required Key listKey,
+    required IconData icon,
+    required String title,
+    required String emptyMessage,
+    required int count,
+    required Widget Function(int) itemAt,
+  }) {
+    final empty = Padding(
+      padding: EdgeInsets.symmetric(vertical: bounded ? 3 : 10),
+      child: Text(
+        emptyMessage,
+        style: TextStyle(color: _subtle(context), fontSize: 12),
+      ),
+    );
+    Widget rowAt(int index) => count == 0 ? empty : itemAt(index);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          Icon(icon, size: 18, color: _subtle(context)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: _text(context),
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ]),
+        if (bounded)
+          Expanded(
+            child: _PlanningList(
+              listKey: listKey,
+              itemCount: count == 0 ? 1 : count,
+              itemAt: rowAt,
+            ),
+          )
+        else if (count == 0)
+          empty
+        else
+          for (var index = 0; index < count; index++) itemAt(index),
+      ],
+    );
+  }
+}
+
+class _PlanningList extends StatefulWidget {
+  const _PlanningList({
+    required this.listKey,
+    required this.itemCount,
+    required this.itemAt,
+  });
+
+  final Key listKey;
+  final int itemCount;
+  final Widget Function(int) itemAt;
+
+  @override
+  State<_PlanningList> createState() => _PlanningListState();
+}
+
+class _PlanningListState extends State<_PlanningList> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+        controller: _controller,
+        thickness: 4,
+        radius: const Radius.circular(4),
+        child: ListView.builder(
+          key: widget.listKey,
+          controller: _controller,
+          scrollBehavior:
+              ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          padding: const EdgeInsets.only(right: 10),
+          itemCount: widget.itemCount,
+          itemBuilder: (_, index) => widget.itemAt(index),
+        ),
+      );
 }
 
 const _months = [
