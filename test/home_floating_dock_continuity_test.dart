@@ -153,11 +153,11 @@ void main() {
     expect(tester.getRect(find.byKey(week)), weekBounds);
     await tester.tap(find.text('Toggle shortcuts'));
     await tester.pumpAndSettle();
-    tester.view.physicalSize = const Size(1440, 730);
+    tester.view.physicalSize = const Size(1440, 680);
     await tester.pumpAndSettle();
     final plannerBottom = tester.getBottomLeft(find.byKey(week)).dy;
     expect(plannerBottom,
-        lessThan(730 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+        lessThan(680 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
     expect(
         tester.getBottomLeft(find.byKey(shelf)).dy, greaterThan(plannerBottom));
     expect(tester.takeException(), isNull);

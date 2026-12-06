@@ -172,6 +172,7 @@ class ApprovedTeacherHome extends StatelessWidget {
 
   Widget _classCard(BuildContext context) {
     final phone = MediaQuery.sizeOf(context).width < 600;
+    final compact = TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
     final item = primaryClass;
     final count = item == null ? null : studentCounts[item.classId];
     return Container(
@@ -247,7 +248,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                                   size: 112, color: Colors.white)),
                         ]))))),
         Padding(
-            padding: EdgeInsets.all(phone ? 14 : 20),
+            padding: EdgeInsets.all(phone ? 14 : (compact ? 12 : 20)),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (phone)
@@ -290,7 +291,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                     ],
                   )),
               if (timetable != null) _scheduleStatus(),
-              SizedBox(height: phone ? 8 : 18),
+              SizedBox(height: phone || compact ? 8 : 18),
               Row(children: [
                 Expanded(
                   child: AnimatedSwitcher(
@@ -333,7 +334,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                   ),
                 ],
               ]),
-              SizedBox(height: phone ? 2 : 9),
+              SizedBox(height: phone ? 2 : (compact ? 4 : 9)),
               Text(
                   item == null
                       ? 'Choose a class to open the existing classroom.'
@@ -343,19 +344,19 @@ class ApprovedTeacherHome extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: Color(0xffd6e6ef))),
               if (!phone) ...[
-              const SizedBox(height: 10),
+              SizedBox(height: compact ? 5 : 10),
               Text(
                   '${classes.length} active class${classes.length == 1 ? '' : 'es'}',
                   style: const TextStyle(color: Color(0xffd6e6ef))),
               ],
-              SizedBox(height: phone ? 10 : 20),
+              SizedBox(height: phone || compact ? 10 : 20),
               Wrap(spacing: 10, runSpacing: 10, children: [
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                       backgroundColor: Colors.white,
                       foregroundColor: const Color(0xff164f72),
                       padding: EdgeInsets.symmetric(
-                          horizontal: phone ? 12 : 20, vertical: phone ? 10 : 16)),
+                          horizontal: phone ? 12 : 20, vertical: phone || compact ? 10 : 16)),
                   onPressed: loading ? null : onOpenClassroom,
                   icon: const Icon(Icons.arrow_forward_rounded),
                   label: Text(item == null ? 'Choose class' : 'Open Classroom'),
@@ -366,7 +367,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                       side: BorderSide(
                           color: Colors.white.withValues(alpha: .42)),
                       padding: EdgeInsets.symmetric(
-                          horizontal: phone ? 12 : 18, vertical: phone ? 10 : 16)),
+                          horizontal: phone ? 12 : 18, vertical: phone || compact ? 10 : 16)),
                   onPressed: onOpenPlanner,
                   icon: const Icon(Icons.schedule_rounded),
                   label: Text(phone ? 'Planner' : 'Check Planner'),
@@ -537,7 +538,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                 DateTime(now.year, now.month, row * 7 + col - offset + 1),
                 count,
                 now,
-                compact ? 25 : 44,
+                compact ? 30 : 44,
               ),
             ),
         ]),
