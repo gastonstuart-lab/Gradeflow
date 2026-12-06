@@ -89,115 +89,113 @@ class TeacherHomePresentation extends StatelessWidget {
               ],
               shortcuts,
             ]);
-            return Padding(
-              padding: EdgeInsets.only(bottom: wide ? dockClearance : 0),
-              child: CustomScrollView(
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                        horizontal, phone ? 12 : 38, horizontal, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          LayoutBuilder(builder: (context, size) {
-                            final greeting = Text(
-                              'Welcome, $teacherName.',
+            return CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                      horizontal, phone ? 12 : 38, horizontal, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        LayoutBuilder(builder: (context, size) {
+                          final greeting = Text(
+                            'Welcome, $teacherName.',
+                            style: TextStyle(
+                              fontSize: phone
+                                  ? 23
+                                  : size.maxWidth < 600
+                                      ? 28
+                                      : 34,
+                              height: 1,
+                              letterSpacing: -.8,
+                              fontWeight: FontWeight.w900,
+                              color: text,
+                            ),
+                          );
+                          final date = Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? const Color(0xff102334)
+                                  : Colors.white.withValues(alpha: .72),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: line),
+                            ),
+                            child: Text(
+                              '${_weekdays[now.weekday - 1]} · ${now.day} ${_months[now.month - 1]}',
                               style: TextStyle(
-                                fontSize: phone
-                                    ? 23
-                                    : size.maxWidth < 600
-                                        ? 28
-                                        : 34,
-                                height: 1,
-                                letterSpacing: -.8,
-                                fontWeight: FontWeight.w900,
-                                color: text,
-                              ),
+                                  color: subtle,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700),
+                            ),
+                          );
+                          if (phone) {
+                            return Wrap(
+                              spacing: 10,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [greeting, date],
                             );
-                            final date = Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: dark
-                                    ? const Color(0xff102334)
-                                    : Colors.white.withValues(alpha: .72),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: line),
-                              ),
-                              child: Text(
-                                '${_weekdays[now.weekday - 1]} · ${now.day} ${_months[now.month - 1]}',
-                                style: TextStyle(
-                                    color: subtle,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700),
-                              ),
-                            );
-                            if (phone) {
-                              return Wrap(
-                                spacing: 10,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [greeting, date],
-                              );
-                            }
-                            if (size.maxWidth < 620) {
-                              return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    greeting,
-                                    const SizedBox(height: 9),
-                                    date
-                                  ]);
-                            }
-                            return Row(
-                                children: [Expanded(child: greeting), date]);
-                          }),
-                          SizedBox(height: phone ? 10 : 14),
-                        ],
-                      ),
+                          }
+                          if (size.maxWidth < 620) {
+                            return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  greeting,
+                                  const SizedBox(height: 9),
+                                  date
+                                ]);
+                          }
+                          return Row(
+                              children: [Expanded(child: greeting), date]);
+                        }),
+                        SizedBox(height: phone ? 10 : 14),
+                      ],
                     ),
                   ),
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: horizontal),
-                    sliver: SliverLayoutBuilder(builder: (context, size) {
-                      final available = size.viewportMainAxisExtent -
-                          size.precedingScrollExtent;
-                      final minimum = 438.0 +
-                          12 *
-                              math.max(
-                                  0.0,
-                                  MediaQuery.textScalerOf(context).scale(14) -
-                                      14);
-                      return SliverToBoxAdapter(
-                        child: wide && available >= minimum
-                            ? _DesktopHomeColumns(
-                                main: main,
-                                maxHeight: available,
-                                minHeight: minimum,
-                                calendar: calendar(true),
-                                reminders: reminders(true),
-                              )
-                            : Column(children: [
-                                main,
-                                const SizedBox(height: 20),
-                                calendar(false),
-                                const SizedBox(height: 20),
-                                reminders(false),
-                              ]),
-                      );
-                    }),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontal),
+                  sliver: SliverLayoutBuilder(builder: (context, size) {
+                    final available = size.viewportMainAxisExtent -
+                        size.precedingScrollExtent -
+                        dockClearance;
+                    final minimum = 438.0 +
+                        12 *
+                            math.max(
+                                0.0,
+                                MediaQuery.textScalerOf(context).scale(14) -
+                                    14);
+                    return SliverToBoxAdapter(
+                      child: wide && available >= minimum
+                          ? _DesktopHomeColumns(
+                              main: main,
+                              maxHeight: available,
+                              minHeight: minimum,
+                              calendar: calendar(true),
+                              reminders: reminders(true),
+                            )
+                          : Column(children: [
+                              main,
+                              const SizedBox(height: 20),
+                              calendar(false),
+                              const SizedBox(height: 20),
+                              reminders(false),
+                            ]),
+                    );
+                  }),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                      horizontal, 22, horizontal, dockClearance),
+                  sliver: SliverToBoxAdapter(
+                    child:
+                        Align(alignment: Alignment.centerLeft, child: footer),
                   ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                        horizontal, 22, horizontal, wide ? 24 : dockClearance),
-                    sliver: SliverToBoxAdapter(
-                      child:
-                          Align(alignment: Alignment.centerLeft, child: footer),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             );
           }),
         ),
