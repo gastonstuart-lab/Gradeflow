@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gradeflow/components/home/personal_link_shelf.dart';
 import 'package:gradeflow/components/home/teacher_home_integration_panel.dart';
+import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/os/os_palette.dart';
+import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
 import 'package:gradeflow/theme.dart';
 
@@ -61,6 +65,43 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
   }
+
+  testWidgets('the full timetable Home stays aligned after leaving fullscreen',
+      (tester) async {
+    size(tester, const Size(1920, 1080));
+    final classes = List.generate(9, (i) => _class('class-$i', 'Class $i'));
+    final day = (DateTime.now().weekday - 1 + 1) % 7;
+    await tester.pumpWidget(MaterialApp(
+      theme: darkTheme,
+      home: Scaffold(
+        body: TeacherHomeIntegrationPanel(
+          approvedAppearance: true,
+          primaryClass: classes.first,
+          classes: classes,
+          primaryReminder: null,
+          onCustomiseHome: () {},
+          timetable: HomeWeeklyTimetable(name: 'Test timetable', classes: [
+            TimeSlotClass(dayOfWeek: day, startMinutes: 480, endMinutes: 530,
+                title: 'Class 0', classId: 'class-0'),
+            TimeSlotClass(dayOfWeek: day, startMinutes: 540, endMinutes: 590,
+                title: 'Class 1', classId: 'class-1'),
+          ]),
+        ),
+      ),
+    ));
+
+    final week = find.byKey(const ValueKey('home-your-week'));
+    final shelf = find.byType(PersonalLinkShelf);
+    for (final viewport in [const Size(1920, 1080), const Size(1864, 892)]) {
+      tester.view.physicalSize = viewport;
+      await tester.pumpAndSettle();
+      final weekBottom = tester.getBottomLeft(week).dy;
+      expect(weekBottom, closeTo(tester.getBottomLeft(shelf).dy, 1));
+      expect(weekBottom,
+          lessThan(viewport.height - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   testWidgets(
       'approved Home sends the selected existing class to each class destination',

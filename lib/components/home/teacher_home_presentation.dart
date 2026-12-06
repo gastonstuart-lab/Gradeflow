@@ -31,6 +31,9 @@ class TeacherHomePresentation extends StatelessWidget {
   final Widget Function(bool bounded) reminders;
   final Widget footer;
 
+  static bool compactDesktop(Size size) =>
+      size.width >= 972 && size.height < 970;
+
   @override
   Widget build(BuildContext context) {
     final phone = MediaQuery.sizeOf(context).width < 600;
@@ -78,14 +81,17 @@ class TeacherHomePresentation extends StatelessWidget {
                     : 36.0;
             final horizontal = math.max(inset, (viewport.maxWidth - 1380) / 2);
             final wide = viewport.maxWidth - horizontal * 2 >= 900;
-            const dockClearance =
-                24 + OSSpacing.dockHeight + OSSpacing.dockBottomMargin;
+            final compact = wide && compactDesktop(MediaQuery.sizeOf(context));
+            final gap = compact ? 8.0 : 18.0;
+            final dockClearance = (compact ? 12 : 24) +
+                OSSpacing.dockHeight +
+                OSSpacing.dockBottomMargin;
             final main = Column(children: [
               classCard,
-              SizedBox(height: phone ? 10 : 18),
+              SizedBox(height: phone ? 10 : gap),
               if (teachingDay != null) ...[
                 teachingDay!,
-                const SizedBox(height: 18),
+                SizedBox(height: gap),
               ],
               shortcuts,
             ]);
@@ -93,7 +99,7 @@ class TeacherHomePresentation extends StatelessWidget {
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                      horizontal, phone ? 12 : 38, horizontal, 0),
+                      horizontal, phone || compact ? 12 : 38, horizontal, 0),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -151,7 +157,12 @@ class TeacherHomePresentation extends StatelessWidget {
                           return Row(
                               children: [Expanded(child: greeting), date]);
                         }),
-                        SizedBox(height: phone ? 10 : 14),
+                        SizedBox(
+                            height: compact
+                                ? 8
+                                : phone
+                                    ? 10
+                                    : 14),
                       ],
                     ),
                   ),
@@ -172,6 +183,7 @@ class TeacherHomePresentation extends StatelessWidget {
                       child: wide && available >= minimum
                           ? _DesktopHomeColumns(
                               main: main,
+                              compact: compact,
                               maxHeight: available,
                               minHeight: minimum,
                               calendar: calendar(true),
@@ -208,6 +220,7 @@ class TeacherHomePresentation extends StatelessWidget {
 class _DesktopHomeColumns extends StatefulWidget {
   const _DesktopHomeColumns({
     required this.main,
+    required this.compact,
     required this.maxHeight,
     required this.minHeight,
     required this.calendar,
@@ -215,6 +228,7 @@ class _DesktopHomeColumns extends StatefulWidget {
   });
 
   final Widget main;
+  final bool compact;
   final double maxHeight;
   final double minHeight;
   final Widget calendar;
@@ -229,6 +243,15 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
   double _expandedHeight = 0;
   double? _measuredWidth;
   bool _measurementScheduled = false;
+
+  @override
+  void didUpdateWidget(covariant _DesktopHomeColumns oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.compact != oldWidget.compact) {
+      _expandedHeight = 0;
+      _measuredWidth = null;
+    }
+  }
 
   void _scheduleMeasurement() {
     if (_measurementScheduled) return;
