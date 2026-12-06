@@ -117,7 +117,14 @@ void main() {
     _setViewport(tester, const Size(390, 800));
     await _pumpHome(tester, const []);
     final planner = find.text('See full Planner', skipOffstage: false);
-    await tester.scrollUntilVisible(planner, 240);
+    await tester.scrollUntilVisible(
+      planner,
+      240,
+      scrollable: find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
     expect(
         find.text('No urgent tasks. Add to-dos in Planner.'), findsOneWidget);
     expect(find.text('No upcoming school events or other dated reminders.'),
