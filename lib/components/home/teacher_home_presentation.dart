@@ -183,6 +183,7 @@ class TeacherHomePresentation extends StatelessWidget {
                       child: wide && available >= minimum
                           ? _DesktopHomeColumns(
                               main: main,
+                              compact: compact,
                               maxHeight: available,
                               minHeight: minimum,
                               calendar: calendar(true),
@@ -219,6 +220,7 @@ class TeacherHomePresentation extends StatelessWidget {
 class _DesktopHomeColumns extends StatefulWidget {
   const _DesktopHomeColumns({
     required this.main,
+    required this.compact,
     required this.maxHeight,
     required this.minHeight,
     required this.calendar,
@@ -226,6 +228,7 @@ class _DesktopHomeColumns extends StatefulWidget {
   });
 
   final Widget main;
+  final bool compact;
   final double maxHeight;
   final double minHeight;
   final Widget calendar;
@@ -240,6 +243,15 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
   double _expandedHeight = 0;
   double? _measuredWidth;
   bool _measurementScheduled = false;
+
+  @override
+  void didUpdateWidget(covariant _DesktopHomeColumns oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.compact != oldWidget.compact) {
+      _expandedHeight = 0;
+      _measuredWidth = null;
+    }
+  }
 
   void _scheduleMeasurement() {
     if (_measurementScheduled) return;
