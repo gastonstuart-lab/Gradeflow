@@ -184,6 +184,106 @@ void main() {
   });
 
   testWidgets(
+      'live resize and manual class switch without reload preserve alignment or switch cleanly to stacked',
+      (tester) async {
+    final classes = List.generate(9, (i) => _class('class-$i', 'Class $i'));
+    final now = DateTime.now();
+    final today = now.weekday - 1;
+    final nowMinutes = now.hour * 60 + now.minute;
+    final start1 = (nowMinutes - 15).clamp(0, 1300);
+    final end1 = start1 + 45;
+    final start2 = end1 + 10;
+    final end2 = start2 + 45;
+    final timetable = HomeWeeklyTimetable(name: 'Test timetable', classes: [
+      TimeSlotClass(
+          dayOfWeek: today,
+          startMinutes: start1,
+          endMinutes: end1,
+          title: 'Class 0',
+          classId: 'class-0'),
+      TimeSlotClass(
+          dayOfWeek: today,
+          startMinutes: start2,
+          endMinutes: end2,
+          title: 'Class 1',
+          classId: 'class-1'),
+    ]);
+
+    var selected = classes.first;
+    final week = find.byKey(const ValueKey('home-your-week'));
+    final shelf = find.byType(PersonalLinkShelf);
+    final calendar = find.byKey(const ValueKey('home-school-calendar'));
+
+    size(tester, const Size(1440, 900));
+    await tester.pumpWidget(MaterialApp(
+      theme: darkTheme,
+      home: Scaffold(
+        body: SafeArea(
+          child: StatefulBuilder(
+            builder: (context, setState) => TeacherHomeIntegrationPanel(
+              approvedAppearance: true,
+              primaryClass: selected,
+              classes: classes,
+              primaryReminder: null,
+              onCustomiseHome: () {},
+              scheduledClassId: 'class-0',
+              onSelectClass: (id) => setState(() =>
+                  selected = classes.singleWhere((c) => c.classId == id)),
+              onFollowTimetable: () =>
+                  setState(() => selected = classes.first),
+              timetable: timetable,
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // Installed-app height aligns both columns above the dock.
+    expect(tester.getBottomLeft(week).dy,
+        closeTo(tester.getBottomLeft(shelf).dy, 1));
+    expect(tester.getBottomLeft(shelf).dy,
+        lessThan(900 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+
+    // Resize down to normal Chrome without reloading, then manually select
+    // a different class via the rail and return to scheduled class.
+    tester.view.physicalSize = const Size(1440, 820);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-rail-class-class-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Return to scheduled class'), findsOneWidget);
+    expect(tester.getBottomLeft(week).dy,
+        closeTo(tester.getBottomLeft(shelf).dy, 1));
+    expect(tester.getBottomLeft(shelf).dy,
+        lessThan(820 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+    expect(tester.getSize(calendar).height, greaterThanOrEqualTo(260));
+
+    // Resize down to where the left column runs out of room: switches to the
+    // usable stacked layout (calendar & Your week below Within reach).
+    tester.view.physicalSize = const Size(1440, 690);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(calendar).dy,
+        greaterThan(tester.getBottomLeft(shelf).dy));
+    expect(tester.getTopLeft(week).dy,
+        greaterThan(tester.getBottomLeft(calendar).dy));
+    expect(tester.getSize(calendar).height, greaterThanOrEqualTo(280));
+
+    // Return to scheduled class and resize back up to Chrome height without
+    // reloading: restores aligned two-column layout above the dock.
+    await tester.tap(find.text('Return to scheduled class'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1440, 820);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(calendar).dy,
+        lessThan(tester.getBottomLeft(shelf).dy));
+    expect(tester.getBottomLeft(week).dy,
+        closeTo(tester.getBottomLeft(shelf).dy, 1));
+    expect(tester.getBottomLeft(shelf).dy,
+        lessThan(820 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
       'approved Home sends the selected existing class to each class destination',
       (tester) async {
     size(tester);

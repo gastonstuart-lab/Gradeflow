@@ -7,7 +7,7 @@ import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 /// Presentation extracted from the approved 72ad2d7 teaching desktop.
 /// Slots receive functional content; this widget owns no preview or saved state.
-class TeacherHomePresentation extends StatelessWidget {
+class TeacherHomePresentation extends StatefulWidget {
   const TeacherHomePresentation({
     super.key,
     required this.teacherName,
@@ -33,6 +33,58 @@ class TeacherHomePresentation extends StatelessWidget {
 
   static bool compactDesktop(Size size) =>
       size.width >= 972 && size.height < 970;
+
+  @override
+  State<TeacherHomePresentation> createState() =>
+      _TeacherHomePresentationState();
+}
+
+class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
+  final _stackedMainKey = GlobalKey();
+  double? _twoColumnOverflowThreshold;
+  double? _measuredInnerWidth;
+  bool? _measuredCompact;
+  double? _lastStackedHeight;
+  bool _stackedCheckScheduled = false;
+
+  void _handleTwoColumnOverflow({
+    required double neededHeight,
+    required double innerWidth,
+    required bool compact,
+  }) {
+    if (!mounted) return;
+    if (_twoColumnOverflowThreshold == neededHeight &&
+        _measuredInnerWidth == innerWidth &&
+        _measuredCompact == compact) {
+      return;
+    }
+    setState(() {
+      _twoColumnOverflowThreshold = neededHeight;
+      _measuredInnerWidth = innerWidth;
+      _measuredCompact = compact;
+      _lastStackedHeight = null;
+    });
+  }
+
+  void _scheduleStackedReprobe() {
+    if (_stackedCheckScheduled) return;
+    _stackedCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _stackedCheckScheduled = false;
+      if (!mounted || _twoColumnOverflowThreshold == null) return;
+      final size = _stackedMainKey.currentContext?.size;
+      if (size == null) return;
+      final previous = _lastStackedHeight;
+      _lastStackedHeight = size.height;
+      // If stacked content shrank (for example, after clearing a manual
+      // class override), re-probe once whether two columns now fit.
+      if (previous != null && size.height < previous - 0.5) {
+        setState(() {
+          _twoColumnOverflowThreshold = null;
+        });
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +122,7 @@ class TeacherHomePresentation extends StatelessWidget {
         ),
       ),
       child: Column(children: [
-        header,
+        widget.header,
         const Divider(height: 1),
         Expanded(
           child: LayoutBuilder(builder: (context, viewport) {
@@ -80,20 +132,22 @@ class TeacherHomePresentation extends StatelessWidget {
                     ? 18.0
                     : 36.0;
             final horizontal = math.max(inset, (viewport.maxWidth - 1380) / 2);
-            final wide = viewport.maxWidth - horizontal * 2 >= 900;
-            final compact = wide && compactDesktop(MediaQuery.sizeOf(context));
+            final innerWidth = viewport.maxWidth - horizontal * 2;
+            final wide = innerWidth >= 900;
+            final compact =
+                wide && TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
             final gap = compact ? 6.0 : 18.0;
             final dockClearance = (compact ? 12 : 24) +
                 OSSpacing.dockHeight +
                 OSSpacing.dockBottomMargin;
             final main = Column(children: [
-              classCard,
+              widget.classCard,
               SizedBox(height: phone ? 10 : gap),
-              if (teachingDay != null) ...[
-                teachingDay!,
+              if (widget.teachingDay != null) ...[
+                widget.teachingDay!,
                 SizedBox(height: gap),
               ],
-              shortcuts,
+              widget.shortcuts,
             ]);
             return CustomScrollView(
               slivers: [
@@ -113,7 +167,7 @@ class TeacherHomePresentation extends StatelessWidget {
                       children: [
                         LayoutBuilder(builder: (context, size) {
                           final greeting = Text(
-                            'Welcome, $teacherName.',
+                            'Welcome, ${widget.teacherName}.',
                             style: TextStyle(
                               fontSize: phone
                                   ? 23
@@ -137,7 +191,7 @@ class TeacherHomePresentation extends StatelessWidget {
                               border: Border.all(color: line),
                             ),
                             child: Text(
-                              '${_weekdays[now.weekday - 1]} · ${now.day} ${_months[now.month - 1]}',
+                              '${_weekdays[widget.now.weekday - 1]} · ${widget.now.day} ${_months[widget.now.month - 1]}',
                               style: TextStyle(
                                   color: subtle,
                                   fontSize: 11.5,
@@ -186,22 +240,52 @@ class TeacherHomePresentation extends StatelessWidget {
                                 0.0,
                                 MediaQuery.textScalerOf(context).scale(14) -
                                     14);
+                    final sameTwoColumnGeometry =
+                        _measuredCompact == compact &&
+                            _measuredInnerWidth != null &&
+                            (innerWidth - _measuredInnerWidth!).abs() <= 1.0;
+                    final twoColumnOverflows = sameTwoColumnGeometry &&
+                        _twoColumnOverflowThreshold != null &&
+                        available < _twoColumnOverflowThreshold! - 0.5;
+                    final useTwoColumns =
+                        wide && available >= minimum && !twoColumnOverflows;
+                    if (!useTwoColumns && twoColumnOverflows) {
+                      _scheduleStackedReprobe();
+                    }
                     return SliverToBoxAdapter(
-                      child: wide && available >= minimum
+                      child: useTwoColumns
                           ? _DesktopHomeColumns(
                               main: main,
                               compact: compact,
                               maxHeight: available,
                               minHeight: minimum,
-                              calendar: calendar(true),
-                              reminders: reminders(true),
+                              onOverflow: (neededHeight) =>
+                                  _handleTwoColumnOverflow(
+                                neededHeight: neededHeight,
+                                innerWidth: innerWidth,
+                                compact: compact,
+                              ),
+                              calendar: widget.calendar(true),
+                              reminders: widget.reminders(true),
                             )
                           : Column(children: [
-                              main,
+                              NotificationListener<
+                                  SizeChangedLayoutNotification>(
+                                onNotification: (_) {
+                                  if (twoColumnOverflows) {
+                                    _scheduleStackedReprobe();
+                                  }
+                                  return false;
+                                },
+                                child: SizeChangedLayoutNotifier(
+                                  key: _stackedMainKey,
+                                  child: main,
+                                ),
+                              ),
                               const SizedBox(height: 20),
-                              calendar(false),
+                              widget.calendar(false),
                               const SizedBox(height: 20),
-                              reminders(false),
+                              widget.reminders(false),
                             ]),
                     );
                   }),
@@ -210,8 +294,8 @@ class TeacherHomePresentation extends StatelessWidget {
                   padding: EdgeInsets.fromLTRB(
                       horizontal, 22, horizontal, dockClearance),
                   sliver: SliverToBoxAdapter(
-                    child:
-                        Align(alignment: Alignment.centerLeft, child: footer),
+                    child: Align(
+                        alignment: Alignment.centerLeft, child: widget.footer),
                   ),
                 ),
               ],
@@ -230,6 +314,7 @@ class _DesktopHomeColumns extends StatefulWidget {
     required this.compact,
     required this.maxHeight,
     required this.minHeight,
+    required this.onOverflow,
     required this.calendar,
     required this.reminders,
   });
@@ -238,6 +323,7 @@ class _DesktopHomeColumns extends StatefulWidget {
   final bool compact;
   final double maxHeight;
   final double minHeight;
+  final ValueChanged<double> onOverflow;
   final Widget calendar;
   final Widget reminders;
 
@@ -268,6 +354,12 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
       if (!mounted) return;
       final size = _leftKey.currentContext?.size;
       if (size == null) return;
+      // Switch to the usable stacked layout when the left stack runs out of
+      // room above the floating dock instead of overflowing into it.
+      if (size.height > widget.maxHeight + 0.5) {
+        widget.onOverflow(size.height);
+        return;
+      }
       // Retain the expanded height when Within reach is collapsed.
       final expandedHeight = size.width == _measuredWidth
           ? math.max(size.height, _expandedHeight)
