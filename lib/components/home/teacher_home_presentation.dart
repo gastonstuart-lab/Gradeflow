@@ -32,7 +32,7 @@ class TeacherHomePresentation extends StatefulWidget {
   final Widget footer;
 
   static bool compactDesktop(Size size) =>
-      size.width >= 972 && size.height < 970;
+      size.width >= 972 && size.height < 1070;
 
   @override
   State<TeacherHomePresentation> createState() =>
@@ -41,11 +41,30 @@ class TeacherHomePresentation extends StatefulWidget {
 
 class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
   final _stackedMainKey = GlobalKey();
+  final _footerKey = GlobalKey();
   double? _twoColumnOverflowThreshold;
   double? _measuredInnerWidth;
   bool? _measuredCompact;
   double? _lastStackedHeight;
+  double _footerHeight = 18.0;
   bool _stackedCheckScheduled = false;
+  bool _footerCheckScheduled = false;
+
+  void _scheduleFooterMeasurement() {
+    if (_footerCheckScheduled) return;
+    _footerCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _footerCheckScheduled = false;
+      if (!mounted) return;
+      final size = _footerKey.currentContext?.size;
+      if (size == null) return;
+      if ((size.height - _footerHeight).abs() > 0.5) {
+        setState(() {
+          _footerHeight = size.height;
+        });
+      }
+    });
+  }
 
   void _handleTwoColumnOverflow({
     required double neededHeight,
@@ -137,9 +156,15 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
             final compact =
                 wide && TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
             final gap = compact ? 6.0 : 18.0;
-            final dockClearance = (compact ? 12 : 24) +
-                OSSpacing.dockHeight +
-                OSSpacing.dockBottomMargin;
+            final footerTopGap = compact ? 10.0 : 14.0;
+            final dockTopClearance =
+                OSSpacing.dockHeight + OSSpacing.dockBottomMargin;
+            final dockClearance = (compact ? 12 : 24) + dockTopClearance;
+            final twoColumnReserve = math.max(
+              dockClearance,
+              dockTopClearance + footerTopGap + _footerHeight,
+            );
+            _scheduleFooterMeasurement();
             final main = Column(children: [
               widget.classCard,
               SizedBox(height: phone ? 10 : gap),
@@ -233,7 +258,7 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
                   sliver: SliverLayoutBuilder(builder: (context, size) {
                     final available = size.viewportMainAxisExtent -
                         size.precedingScrollExtent -
-                        dockClearance;
+                        (wide ? twoColumnReserve : dockClearance);
                     final minimum = 438.0 +
                         12 *
                             math.max(
@@ -292,10 +317,15 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
                 ),
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                      horizontal, 22, horizontal, dockClearance),
+                      horizontal, footerTopGap, horizontal, dockClearance),
                   sliver: SliverToBoxAdapter(
                     child: Align(
-                        alignment: Alignment.centerLeft, child: widget.footer),
+                      alignment: Alignment.centerLeft,
+                      child: KeyedSubtree(
+                        key: _footerKey,
+                        child: widget.footer,
+                      ),
+                    ),
                   ),
                 ),
               ],

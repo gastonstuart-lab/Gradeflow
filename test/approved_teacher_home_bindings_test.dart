@@ -141,6 +141,9 @@ void main() {
 
     for (final override in [false, true]) {
       for (final viewport in [
+        const Size(1440, 990),
+        const Size(1440, 989),
+        const Size(1440, 970),
         const Size(1440, 900),
         const Size(1440, 820),
         const Size(1440, 800),
@@ -176,6 +179,9 @@ void main() {
             reason: 'override=$override viewport=$viewport');
         expect(shelfBottom, lessThan(dockTop),
             reason: 'override=$override viewport=$viewport');
+        final footer = find.textContaining('Home follows your timetable');
+        expect(tester.getBottomLeft(footer).dy, lessThanOrEqualTo(dockTop),
+            reason: 'footer clears dock at override=$override viewport=$viewport');
         expect(tester.getSize(calendar).height, greaterThanOrEqualTo(260),
             reason: 'calendar spacing preserved at $viewport');
         expect(tester.takeException(), isNull);
@@ -268,18 +274,28 @@ void main() {
         greaterThan(tester.getBottomLeft(calendar).dy));
     expect(tester.getSize(calendar).height, greaterThanOrEqualTo(280));
 
-    // Return to scheduled class and resize back up to Chrome height without
-    // reloading: restores aligned two-column layout above the dock.
+    // Return to scheduled class and resize back up through 970, 989, 990, 1080
+    // without reloading: stays aligned two-column with footer clearing the dock.
     await tester.tap(find.text('Return to scheduled class'));
     await tester.pumpAndSettle();
-    tester.view.physicalSize = const Size(1440, 820);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(calendar).dy,
-        lessThan(tester.getBottomLeft(shelf).dy));
-    expect(tester.getBottomLeft(week).dy,
-        closeTo(tester.getBottomLeft(shelf).dy, 1));
-    expect(tester.getBottomLeft(shelf).dy,
-        lessThan(820 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+    for (final height in [820.0, 970.0, 989.0, 990.0, 1080.0]) {
+      tester.view.physicalSize = Size(1440, height);
+      await tester.pumpAndSettle();
+      final dockTop = height - OSSpacing.dockHeight - OSSpacing.dockBottomMargin;
+      expect(tester.getTopLeft(calendar).dy,
+          lessThan(tester.getBottomLeft(shelf).dy),
+          reason: 'two-column at height=$height');
+      expect(tester.getBottomLeft(week).dy,
+          closeTo(tester.getBottomLeft(shelf).dy, 1),
+          reason: 'aligned at height=$height');
+      expect(tester.getBottomLeft(shelf).dy, lessThan(dockTop),
+          reason: 'shelf clears dock at height=$height');
+      expect(
+        tester.getBottomLeft(find.textContaining('Home follows your timetable')).dy,
+        lessThanOrEqualTo(dockTop),
+        reason: 'footer clears dock at height=$height',
+      );
+    }
     expect(tester.takeException(), isNull);
   });
 
