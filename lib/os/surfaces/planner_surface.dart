@@ -1,8 +1,15 @@
+import 'package:gradeflow/components/cover_handover_dialog.dart';
 import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
+import 'package:gradeflow/models/cover_handover.dart';
+import 'package:gradeflow/services/cover_handover_service.dart';
+import 'package:gradeflow/services/seating_service.dart';
+import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/services/timetable_import_plan.dart';
 import 'package:gradeflow/components/timetable_import_dialog.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
+import 'package:gradeflow/models/seating_layout.dart';
+import 'package:gradeflow/models/student.dart';
 /// GradeFlow OS - Planner Surface
 ///
 /// Teacher-wide calendar, reminders, timetable, and school-wide planning.
@@ -81,6 +88,7 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
 
   final DashboardPreferencesService _preferences =
       const DashboardPreferencesService();
+  final CoverHandoverService _coverService = const CoverHandoverService();
   final TextEditingController _reminderCtrl = TextEditingController();
 
   String? _loadedUserId;
@@ -91,6 +99,7 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
   List<_PlannerReminder> _reminders = const <_PlannerReminder>[];
   List<_PlannerTimetable> _timetables = const <_PlannerTimetable>[];
   String? _selectedTimetableId;
+  Map<String, CoverHandover> _coverHandovers = const {};
 
   @override
   void initState() {
@@ -198,11 +207,13 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     try {
       final reminders = await _loadReminders(userId);
       final timetableState = await _loadTimetables(userId);
+      final coverHandovers = await _coverService.loadForUser(userId);
       if (!mounted || _loadedUserId != userId) return;
       setState(() {
         _reminders = reminders;
         _timetables = timetableState.timetables;
         _selectedTimetableId = timetableState.selectedTimetableId;
+        _coverHandovers = coverHandovers;
         _planningLoading = false;
       });
     } catch (e) {
@@ -212,6 +223,105 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
         _planningLoading = false;
       });
     }
+  }
+
+  Future<void> _openCoverForLesson(
+    DateTime lessonDate,
+    List<TimeSlotClass> block,
+  ) async {
+    final lesson = block.first;
+    final linked = context
+        .read<ClassService>()
+        .activeClasses
+        .where((c) => c.classId == lesson.classId && !c.isArchived)
+        .firstOrNull;
+    if (linked == null) {
+      _showPlannerFeedback(
+        'Link this lesson to a class in your timetable before arranging cover.',
+        tone: WorkspaceFeedbackTone.warning,
+      );
+      return;
+    }
+
+    var students = const <Student>[];
+    SeatingLayout? layout;
+    try {
+      final studentService = context.read<StudentService>();
+      await studentService.loadStudents(linked.classId);
+      students = studentService.students;
+      if (!mounted) return;
+      final seatingService = context.read<SeatingService>();
+      await seatingService.loadLayouts(
+        linked.classId,
+        studentCount: students.length,
+      );
+      layout = seatingService.activeLayout(linked.classId);
+    } catch (_) {
+      // Allow tests without full Classroom providers to still arrange cover.
+    }
+    if (!mounted) return;
+
+    final key = coverHandoverKey(
+      classId: linked.classId,
+      dateIso: coverDateIso(lessonDate),
+    );
+    final result = await showCoverHandoverDialog(
+      context,
+      classItem: linked,
+      lessonDate: lessonDate,
+      lessonBlock: block,
+      students: students,
+      layout: layout,
+      existing: _coverHandovers[key],
+    );
+    if (!mounted || result == null) return;
+
+    final userId = widget.syntheticPreview == null
+        ? _plannerStorageUserId(context.read<AuthService>())
+        : null;
+
+    if (result.removed) {
+      if (userId != null) {
+        final next = await _coverService.deleteHandover(
+          userId: userId,
+          classId: linked.classId,
+          dateIso: coverDateIso(lessonDate),
+        );
+        if (!mounted) return;
+        setState(() => _coverHandovers = next);
+      } else {
+        setState(() {
+          final next = Map<String, CoverHandover>.from(_coverHandovers);
+          next.remove(key);
+          _coverHandovers = next;
+        });
+      }
+      _showPlannerFeedback(
+        'Removed dated cover for ${linked.className}.',
+        tone: WorkspaceFeedbackTone.info,
+      );
+      return;
+    }
+
+    final savedHandover = result.handover;
+    if (savedHandover == null) return;
+    if (userId != null) {
+      final next = await _coverService.saveHandover(
+        userId: userId,
+        handover: savedHandover,
+      );
+      if (!mounted) return;
+      setState(() => _coverHandovers = next);
+    } else {
+      setState(() {
+        _coverHandovers = Map<String, CoverHandover>.from(_coverHandovers)
+          ..[savedHandover.key] = savedHandover;
+      });
+    }
+    _showPlannerFeedback(
+      'Saved ${savedHandover.status.label.toLowerCase()} cover for ${linked.className} on ${savedHandover.dateIso}.',
+      tone: WorkspaceFeedbackTone.success,
+    );
   }
 
   Future<List<_PlannerReminder>> _loadReminders(String userId) async {
@@ -945,6 +1055,8 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
       }),
       timetables: _timetables,
       selectedTimetable: selectedTimetable,
+      coverHandovers: _coverHandovers,
+      onOpenCover: _openCoverForLesson,
       focusedMonth: _focusedMonth,
       selectedDate: _selectedDate,
       reminderController: _reminderCtrl,
@@ -997,6 +1109,8 @@ class _PlannerDashboardView extends StatelessWidget {
     required this.onGoToday,
     required this.timetables,
     required this.selectedTimetable,
+    required this.coverHandovers,
+    required this.onOpenCover,
     required this.focusedMonth,
     required this.selectedDate,
     required this.reminderController,
@@ -1026,6 +1140,9 @@ class _PlannerDashboardView extends StatelessWidget {
   final VoidCallback onGoToday;
   final List<_PlannerTimetable> timetables;
   final _PlannerTimetable? selectedTimetable;
+  final Map<String, CoverHandover> coverHandovers;
+  final void Function(DateTime lessonDate, List<TimeSlotClass> block)
+      onOpenCover;
   final DateTime focusedMonth;
   final DateTime? selectedDate;
   final TextEditingController reminderController;
@@ -1082,6 +1199,8 @@ class _PlannerDashboardView extends StatelessWidget {
               (syntheticPreview?.teacherId ?? user?.userId)).toList(),
       date: chosenDay, todayView: phone || displayMode == _PlannerDisplayMode.today,
       phone: phone, lunch: lunch, periods: periods,
+      coverHandovers: coverHandovers,
+      onOpenCover: onOpenCover,
       onSelectDate: (day) { onSelectDate(day); if (!phone) onChangeDisplayMode(_PlannerDisplayMode.today); },
       onUpload: onUploadTimetable, onManage: onManageTimetables);
     final calendar = switch (displayMode) {

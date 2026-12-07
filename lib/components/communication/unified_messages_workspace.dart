@@ -366,7 +366,7 @@ class _UnifiedMessagesWorkspaceState extends State<UnifiedMessagesWorkspace> {
         icon: Icons.lock_outline_rounded,
         title: 'Access unavailable',
         subtitle:
-            'Your account is not currently provisioned for school staff messaging or department spaces.',
+            'School staff messaging and department spaces require staff provisioning (/communicationAccess) for this account. Your private Classes, Planner, Classroom, and Gradebook tools work normally.',
       );
     }
 

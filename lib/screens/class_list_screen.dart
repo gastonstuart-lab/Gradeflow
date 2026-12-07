@@ -2695,6 +2695,13 @@ class _ClassListScreenState extends State<ClassListScreen> {
       title: 'Classes workspace',
       subtitle:
           'Manage rosters, imports, class lifecycle, and section rollover from one place that feels ready for daily use.',
+      leadingActions: [
+        IconButton(
+          tooltip: 'Back to Classes',
+          onPressed: () => context.go(AppRoutes.osClasses),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
+      ],
       trailingActions: [
         TextButton.icon(
           onPressed: _driveSigningIn ? null : _ensureDriveAccessToken,

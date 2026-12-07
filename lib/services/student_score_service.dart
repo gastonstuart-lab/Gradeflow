@@ -99,6 +99,12 @@ class StudentScoreService extends ChangeNotifier {
             s.gradeItemId == score.gradeItemId,
       );
       final oldScore = idx == -1 ? null : existing[idx].score;
+      if (idx != -1 && oldScore == score.score) {
+        return;
+      }
+      if (idx == -1 && score.score == null) {
+        return;
+      }
       if (idx == -1) {
         existing.add(score);
       } else {

@@ -407,7 +407,7 @@ class _SchoolNoticesWorkspaceState extends State<SchoolNoticesWorkspace> {
         icon: Icons.lock_outline_rounded,
         title: 'Access unavailable',
         subtitle: service.error ??
-            'School Notices access has not been provisioned for this account.',
+            'School Notices require staff provisioning (/communicationAccess) for this account. Your private Classes, Planner, Classroom, and Gradebook tools work normally.',
         action: OutlinedButton.icon(
           onPressed: () => service.load(),
           icon: const Icon(Icons.refresh_rounded, size: 18),
