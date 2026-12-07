@@ -4,6 +4,8 @@
 
 Read [Workspace upgrade requirements](design/2026-12-07-workspace-upgrade.md) after securing the #217/#216 integration baseline. This is the approved product direction, not merge/deploy approval. Visual assets remain pending transfer; Equipment Centre deferred. Do not duplicate #213–215 merges; confirm CI and owner review first.
 
+- **Reconciled Combined Release Candidate (7 December 2026):** `preview/teacher-pilot-combined` (Draft **PR [#216](https://github.com/gastonstuart-lab/Gradeflow/pull/216)**) fast-forwarded to `ad5c54f`, unifying `#213`, `#214`, `#215`, and `#217` (auto-merged into `preview/teacher-pilot-combined`) into one draft PR targeting `main`. Reconciliation comments posted on `#213`–`#215` to prevent duplicate merges. Sanitized full app audit committed at [2026-12-07 Complete App Audit](docs/audits/2026-12-07-complete-app-audit.md). Zero merges into `main` and zero production deploys performed.
+
 
 ## Checkpoint — 7 December 2026 (Evening) · Connected 4-Period Academic Year & Auto-Bound Classroom/Gradebook Flow (`ad5c54f`, Draft PR `#217`)
 
