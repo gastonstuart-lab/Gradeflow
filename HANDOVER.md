@@ -1,5 +1,10 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner-approved next workspace direction — 7 December 2026
+
+Read [Workspace upgrade requirements](design/2026-12-07-workspace-upgrade.md) after securing the #217/#216 integration baseline. This is the approved product direction, not merge/deploy approval. Visual assets remain pending transfer; Equipment Centre deferred. Do not duplicate #213–215 merges; confirm CI and owner review first.
+
+
 ## Checkpoint — 7 December 2026 (Evening) · Connected 4-Period Academic Year & Auto-Bound Classroom/Gradebook Flow (`ad5c54f`, Draft PR `#217`)
 
 - **Guardrails & branch layering:** Zero merges, zero production Hosting deploys, zero live Firebase rules/`functions/`/access edits, and zero live school data touched. `origin/main` stays `93020e50d809c79e31134b13e3e2ad328c32ee93`; Draft PRs `#213`–`#216` remain intact (`#216` @ `5be73af`).
