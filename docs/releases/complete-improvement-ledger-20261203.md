@@ -165,3 +165,15 @@ applicable). A green test, draft PR, mockup, demo, merge, or disabled flag alone
 not close a feature. Retain blocked/unfinished rows, name the exact next action and
 keep their source/evidence links. Final handoff must enumerate shipped rows and
 remaining rows; never replace this list with “everything done.”
+
+## Status update — 7 December 2026 (Teacher Pilot Combined Preview `5be73af`)
+
+All 52 original rows above plus newer pilot items are reconciled below without dropping any item:
+
+| Category | Items | Current state | Next gate |
+| --- | --- | --- | --- |
+| **Shipped live on `gradeflow-20260113` (`93020e5`)** | `T01`–`T09` (including `#209`–`#212` `Within reach` & earlier Home sizing), `P01`–`P05`, `P07` (verified live participation deduction/reload/Undo), `P08`, `C01`–`C06`, `C09` baseline, `C11`, `W01`–`W04`, `W07`–`W10`, `S01`–`S05`, `S07` | Running in live production (`93020e5`); Communication UI routes remain gated by per-account `/communicationAccess/{uid}` provisioning (`C12`) | Preserve; do not disable saved participation or Communication containment |
+| **Verified in preview (`5be73af`, Draft PRs `#213`–`#216`)** | `G01`–`G06` (active period routing + no legacy fallback + separate academic Undo + `Export Excel` via `#214`), Home Chrome alignment & dock clearance (`#213` reworked `7fde32d`), Planner compact default + dated Cover/A4 handover/Packet + fresh-teacher empty CTA + clear unprovisioned `/communication` explanation (`#215`), `S01`–`S03` parity | Passed `flutter analyze`, `143/143` combined widget tests, `13/13` Functions checks, 8-viewport Home Chrome comparisons, and 7-step Chrome + Firebase Emulator E2E walkthrough | Stuart visual review (Chrome & installed PWA) -> merge order decision -> protected Hosting release |
+| **Still open (human/ops or unbuilt UI scope)** | `C12` (owner & pilot teacher `/communicationAccess/{uid}` provisioning in live project + repo `firestore.rules`/`storage.rules` sync), `C07` (conversation file attachments), `C08` (Communication -> Planner task with source link) | Provisioning intentionally gated on Stuart approval; `C07`/`C08` remain unbuilt rather than mocked | Approve `/communicationAccess` provisioning for owner/pilot accounts when ready; schedule `C07`/`C08` post-pilot if desired |
+| **Explicitly deferred** | `P06` (custom behaviour category editor beyond 10 fixed categories), `W05` (full whiteboard auto-collapse customization), `W06` (external web stock/GIF search API beyond local SVG stickers), `C10` (AI catch-up/draft reply), `S06` (independent projection security/same-origin credential isolation), cloud multi-device sync for dated cover handovers | Preserved visibly as deferred so live core reliability ships first | Revisit after teacher pilot launch only with explicit scope/cost approval |
+
