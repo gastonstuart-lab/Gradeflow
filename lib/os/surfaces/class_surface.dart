@@ -12,11 +12,14 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/config/instructos_design.dart';
+import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/emulator_classroom_participation.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
@@ -34,6 +37,7 @@ class ClassSurface extends StatefulWidget {
 class _ClassSurfaceState extends State<ClassSurface> {
   bool _hydrating = false;
   String? _lastHydrationUserId;
+  GradingPeriodBook? _periodBook;
 
   @override
   void initState() {
@@ -57,6 +61,7 @@ class _ClassSurfaceState extends State<ClassSurface> {
     if (oldWidget.classId != widget.classId) {
       _lastHydrationUserId = null;
       setState(() {
+        _periodBook = null;
         _hydrating =
             context.read<ClassService>().getClassById(widget.classId) == null;
       });
@@ -109,6 +114,23 @@ class _ClassSurfaceState extends State<ClassSurface> {
         await classService.loadClasses(user.userId);
       }
       await studentService.loadStudents(requestedClassId);
+      GradingPeriodBook? loadedBook;
+      final cls = classService.getClassById(requestedClassId);
+      if (user != null &&
+          cls != null &&
+          cls.teacherId == user.userId &&
+          !cls.isArchived &&
+          EmulatorClassroomParticipation.periodsAvailable &&
+          !GradeFlowExistingProjectPreview.syntheticOnly) {
+        try {
+          loadedBook = await EmulatorClassroomParticipation
+              .periodRepositoryFor(user.userId)
+              .load(requestedClassId);
+        } catch (_) {}
+      }
+      if (mounted && widget.classId == requestedClassId) {
+        setState(() => _periodBook = loadedBook);
+      }
     } catch (e) {
       debugPrint('Failed to hydrate OS class surface: $e');
     } finally {
@@ -141,6 +163,10 @@ class _ClassSurfaceState extends State<ClassSurface> {
         .students
         .where((s) => s.classId == widget.classId)
         .length;
+    final hasNativePeriod = _periodBook != null &&
+        _periodBook!.active.policyVersion ==
+            GradingPeriod.nativeCalculationVersion;
+    final activePeriodLabel = _periodBook?.active.label;
     final tools =
         <({IconData icon, String label, String detail, String route})>[
       (
@@ -152,7 +178,9 @@ class _ClassSurfaceState extends State<ClassSurface> {
       (
         icon: Icons.menu_book_outlined,
         label: 'Gradebook',
-        detail: 'Assessments, scores and Excel export',
+        detail: activePeriodLabel == null
+            ? 'Assessments, scores and Excel export'
+            : 'Active period: $activePeriodLabel · scores, rollover & Excel',
         route: AppRoutes.osClassGradebook(widget.classId)
       ),
       (
@@ -170,26 +198,42 @@ class _ClassSurfaceState extends State<ClassSurface> {
       (
         icon: Icons.description_outlined,
         label: 'Exams',
-        detail: 'Review and enter exam scores',
-        route: AppRoutes.osClassExams(widget.classId)
+        detail: hasNativePeriod
+            ? 'Open in $activePeriodLabel Gradebook'
+            : 'Review and enter exam scores',
+        route: hasNativePeriod
+            ? AppRoutes.osClassGradebook(widget.classId)
+            : AppRoutes.osClassExams(widget.classId)
       ),
       (
         icon: Icons.assessment_outlined,
         label: 'Results',
-        detail: 'Review calculated class outcomes',
-        route: AppRoutes.osClassResults(widget.classId)
+        detail: hasNativePeriod
+            ? 'Review $activePeriodLabel & archived period results'
+            : 'Review calculated class outcomes',
+        route: hasNativePeriod
+            ? AppRoutes.osClassGradebook(widget.classId)
+            : AppRoutes.osClassResults(widget.classId)
       ),
       (
         icon: Icons.download_outlined,
         label: 'Reports & export',
-        detail: 'Prepare files and printable reports',
-        route: AppRoutes.osClassExport(widget.classId)
+        detail: hasNativePeriod
+            ? 'Export active & archived grading period Excel'
+            : 'Prepare files and printable reports',
+        route: hasNativePeriod
+            ? AppRoutes.osClassGradebook(widget.classId)
+            : AppRoutes.osClassExport(widget.classId)
       ),
       (
         icon: Icons.tune_outlined,
         label: 'Grading settings',
-        detail: 'Review categories and weights',
-        route: AppRoutes.osClassCategories(widget.classId)
+        detail: hasNativePeriod
+            ? 'Edit categories & splits in $activePeriodLabel'
+            : 'Review categories and weights',
+        route: hasNativePeriod
+            ? AppRoutes.osClassGradebook(widget.classId)
+            : AppRoutes.osClassCategories(widget.classId)
       ),
     ];
     final appearance = context.watch<TeacherAppearanceController?>();

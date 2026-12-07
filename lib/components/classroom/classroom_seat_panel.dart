@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
 import 'package:gradeflow/models/seating_layout.dart';
 import 'package:gradeflow/models/student.dart';
+import 'package:gradeflow/repositories/data_repository.dart';
+import 'package:gradeflow/repositories/period_gradebook_adapter.dart';
+import 'package:gradeflow/services/academic_calendar_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/screens/native_gradebook_screen.dart';
 import 'package:gradeflow/services/gradebook_workspace.dart';
@@ -29,7 +32,10 @@ class ClassroomSeatPanel extends StatefulWidget {
       required this.students,
       required this.service,
       required this.arranging,
-      this.scoreCategory});
+      this.scoreCategory,
+      this.periodLabel,
+      this.scheduledTimeLabel,
+      this.onPeriodUpdated});
   final String classId;
   final SeatingSeat seat;
   final SeatingTable table;
@@ -37,6 +43,9 @@ class ClassroomSeatPanel extends StatefulWidget {
   final SeatingService service;
   final bool arranging;
   final String? scoreCategory;
+  final String? periodLabel;
+  final String? scheduledTimeLabel;
+  final VoidCallback? onPeriodUpdated;
   @override
   State<ClassroomSeatPanel> createState() => _ClassroomSeatPanelState();
 }
@@ -69,6 +78,21 @@ class _ClassroomSeatPanelState extends State<ClassroomSeatPanel> {
           if (student != null) Text(student.chineseName),
           Text(widget.table.label,
               style: Theme.of(context).textTheme.bodySmall),
+          if (widget.periodLabel != null || widget.scheduledTimeLabel != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                [
+                  if (widget.periodLabel != null) widget.periodLabel!,
+                  if (widget.scheduledTimeLabel != null)
+                    'Teaching ${widget.scheduledTimeLabel!}',
+                ].join(' · '),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ),
           const SizedBox(height: 16),
           if (student != null) ...[
             ClassroomGradeEntry(
@@ -77,6 +101,8 @@ class _ClassroomSeatPanelState extends State<ClassroomSeatPanel> {
               classId: widget.classId,
               studentId: student.studentId,
               initialCategory: widget.scoreCategory,
+              enablePeriodQuickGrade: true,
+              onPeriodUpdated: widget.onPeriodUpdated,
               openLegacy: () => showDialog<void>(
                   context: context,
                   barrierDismissible: false,
@@ -234,12 +260,16 @@ class ClassroomGradeEntry extends StatefulWidget {
       required this.studentId,
       required this.openLegacy,
       this.initialCategory,
-      this.loadPeriod});
+      this.loadPeriod,
+      this.enablePeriodQuickGrade = false,
+      this.onPeriodUpdated});
   final String classId;
   final String studentId;
   final String? initialCategory;
   final VoidCallback openLegacy;
   final Future<ClassroomPeriodEntry?> Function()? loadPeriod;
+  final bool enablePeriodQuickGrade;
+  final VoidCallback? onPeriodUpdated;
   @override
   State<ClassroomGradeEntry> createState() => _ClassroomGradeEntryState();
 }
@@ -269,8 +299,25 @@ class _ClassroomGradeEntryState extends State<ClassroomGradeEntry> {
     if (owner == null || record == null || record.teacherId != owner) {
       throw StateError('Classroom or account changed.');
     }
-    return loadClassroomPeriodEntry(
-        EmulatorClassroomParticipation.periodRepositoryFor(owner), record);
+    final repository =
+        EmulatorClassroomParticipation.periodRepositoryFor(owner);
+    var resolved = await loadClassroomPeriodEntry(repository, record);
+    if (resolved == null &&
+        widget.enablePeriodQuickGrade &&
+        !record.isArchived &&
+        repository.isCloud) {
+      final existing = await repository.load(widget.classId);
+      if (existing == null) {
+        final calendar =
+            await const AcademicCalendarService().loadForUser(owner);
+        await repository.ensurePeriod(
+          widget.classId,
+          label: calendar.resolveForDate(DateTime.now()).label,
+        );
+        resolved = await loadClassroomPeriodEntry(repository, record);
+      }
+    }
+    return resolved;
   }
 
   Future<void> _load() async {
@@ -354,6 +401,7 @@ class _ClassroomGradeEntryState extends State<ClassroomGradeEntry> {
                               child: Text('Classroom or account changed.'))));
     }));
     if (mounted) {
+      widget.onPeriodUpdated?.call();
       setState(() => loading = true);
       await _load();
     }
@@ -367,6 +415,20 @@ class _ClassroomGradeEntryState extends State<ClassroomGradeEntry> {
               classId: widget.classId,
               studentId: widget.studentId,
               initialCategory: widget.initialCategory)
+        else if (!loading &&
+            !failed &&
+            entry != null &&
+            widget.enablePeriodQuickGrade)
+          ClassroomQuickGradeEditor(
+            key: ValueKey(
+                'period-quick:${entry!.$1.selectedId}:${widget.studentId}'),
+            classId: widget.classId,
+            studentId: widget.studentId,
+            initialCategory: widget.initialCategory,
+            periodLabel: entry!.$1.book!.active.label,
+            repository: PeriodGradebookAdapter(entry!.$1, entry!.$2),
+            onScoreSaved: widget.onPeriodUpdated,
+          )
         else
           Card(
               margin: EdgeInsets.zero,
@@ -402,10 +464,16 @@ class ClassroomQuickGradeEditor extends StatefulWidget {
     required this.classId,
     required this.studentId,
     this.initialCategory,
+    this.repository,
+    this.periodLabel,
+    this.onScoreSaved,
   });
   final String classId;
   final String studentId;
   final String? initialCategory;
+  final DataRepository? repository;
+  final String? periodLabel;
+  final VoidCallback? onScoreSaved;
 
   @override
   State<ClassroomQuickGradeEditor> createState() =>
@@ -423,7 +491,10 @@ class _ClassroomQuickGradeEditorState extends State<ClassroomQuickGradeEditor> {
   @override
   void initState() {
     super.initState();
-    book = GradebookWorkspace(RepositoryFactory.instance, widget.classId);
+    book = GradebookWorkspace(
+      widget.repository ?? RepositoryFactory.instance,
+      widget.classId,
+    );
     _load();
   }
 
@@ -515,6 +586,7 @@ class _ClassroomQuickGradeEditorState extends State<ClassroomQuickGradeEditor> {
     try {
       await book.saveScore(widget.studentId, item, value, teacher);
       if (!mounted) return;
+      widget.onScoreSaved?.call();
       setState(() {
         status = book.saveState == GradebookSaveState.historyIncomplete
             ? 'Saved; history needs review.'
@@ -522,6 +594,25 @@ class _ClassroomQuickGradeEditorState extends State<ClassroomQuickGradeEditor> {
       });
     } catch (error) {
       if (mounted) setState(() => status = 'Not saved: $error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _undo() async {
+    if (!book.canUndo || busy) return;
+    setState(() {
+      busy = true;
+      status = 'Undoing…';
+    });
+    try {
+      await book.undoLastEdit();
+      if (!mounted) return;
+      widget.onScoreSaved?.call();
+      _syncScore();
+      setState(() => status = 'Undone');
+    } catch (error) {
+      if (mounted) setState(() => status = 'Undo failed: $error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -537,7 +628,24 @@ class _ClassroomQuickGradeEditorState extends State<ClassroomQuickGradeEditor> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Quick grade', style: Theme.of(context).textTheme.titleSmall),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Quick grade',
+                      style: Theme.of(context).textTheme.titleSmall),
+                ),
+                if (widget.periodLabel != null)
+                  Flexible(
+                    child: Text(
+                      widget.periodLabel!,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 8),
             if (!loaded)
               Text(status ?? 'Loading assessments…')
@@ -594,9 +702,23 @@ class _ClassroomQuickGradeEditorState extends State<ClassroomQuickGradeEditor> {
                 ],
               ),
               const SizedBox(height: 8),
-              FilledButton(
-                onPressed: busy ? null : _save,
-                child: const Text('Save score'),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: busy ? null : _save,
+                      child: const Text('Save score'),
+                    ),
+                  ),
+                  if (book.canUndo) ...[
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Undo last score edit',
+                      onPressed: busy ? null : _undo,
+                      icon: const Icon(Icons.undo, size: 20),
+                    ),
+                  ],
+                ],
               ),
               if (status != null)
                 Padding(

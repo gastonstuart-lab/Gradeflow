@@ -1,14 +1,25 @@
+import 'package:gradeflow/components/academic_calendar_dialog.dart';
 import 'package:gradeflow/components/classroom/classroom_seat_panel.dart';
+import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:gradeflow/components/cover_handover_dialog.dart';
 import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
 import 'package:gradeflow/components/seating/classroom_picker_animator.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
+import 'package:gradeflow/models/academic_calendar.dart';
+import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/cover_handover.dart';
+import 'package:gradeflow/models/grade_item.dart';
+import 'package:gradeflow/models/student_score.dart';
 import 'package:gradeflow/os/surfaces/classroom_presentation_view.dart';
+import 'package:gradeflow/services/academic_calendar_service.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
+import 'package:gradeflow/services/classroom_lesson_context.dart';
 import 'package:gradeflow/services/cover_handover_service.dart';
+import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
+import 'package:gradeflow/repositories/repository_factory.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -76,7 +87,11 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
 
   bool _openingParticipation = false;
   final CoverHandoverService _coverService = const CoverHandoverService();
+  final AcademicCalendarService _calendarService =
+      const AcademicCalendarService();
   CoverHandover? _todayCover;
+  AcademicCalendarConfig? _academicCalendar;
+  ClassroomLessonContext? _lessonContext;
 
   Future<void> _openSavedParticipation(
       Student student, List<Student> students) async {
@@ -100,25 +115,35 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
       var book = await repository.load(classId);
       if (!stillCurrent()) return;
       if (book == null) {
-        final create = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Set up participation'),
-            content: Text(
-              repository.isCloud
-                  ? 'Initialize or adopt a grading period for this class to save lesson participation.'
-                  : 'Create a grading period for this fictional classroom to save lesson participation.',
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create grading period')),
-            ],
-          ),
-        );
-        if (!stillCurrent() || create != true) return;
         if (repository.isCloud) {
-          book = await repository.ensurePeriod(classId);
+          final calendar = _academicCalendar ??
+              await _calendarService.loadForUser(owner);
+          if (!stillCurrent()) return;
+          final currentCycle = calendar.resolveForDate(DateTime.now());
+          book = await repository.ensurePeriod(
+            classId,
+            label: currentCycle.label,
+          );
+          if (!stillCurrent()) return;
         } else {
+          final create = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Set up participation'),
+              content: const Text(
+                'Create a grading period for this fictional classroom to save lesson participation.',
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Create grading period')),
+              ],
+            ),
+          );
+          if (!stillCurrent() || create != true) return;
           book = await GradingPeriodService(repository).create(
             context: GradebookDataset.fromLegacy(
               classRecord: classroom,
@@ -133,8 +158,8 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
             label: 'Classroom participation',
             at: DateTime.now().toUtc(),
           );
+          if (!stillCurrent()) return;
         }
-        if (!stillCurrent()) return;
       }
       final periodId = book.activePeriodId;
       final activePeriod = book.active;
@@ -188,6 +213,9 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   transaction: EmulatorClassroomParticipation.recorderFor(owner, store),
                   students: roster,
                   initialStudentId: student.studentId,
+                  scheduledLesson: _lessonContext?.activeScheduledLesson,
+                  periodLabel: _lessonContext?.activePeriodLabel ??
+                      activePeriod.label,
                 )
               : AlertDialog(
                   content: const Text('Classroom or account changed.'),
@@ -207,7 +235,10 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         ));
       }
     } finally {
-      if (mounted) setState(() => _openingParticipation = false);
+      if (mounted) {
+        setState(() => _openingParticipation = false);
+        unawaited(_refreshLessonContext());
+      }
     }
   }
 
@@ -316,12 +347,239 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         } catch (_) {
           _todayCover = null;
         }
+        await _refreshLessonContext();
       }
     } finally {
       if (mounted) {
         setState(() => _loading = false);
       }
     }
+  }
+
+  Future<void> _refreshLessonContext() async {
+    final auth = context.read<AuthService>();
+    final classService = context.read<ClassService>();
+    final studentService = context.read<StudentService>();
+    final owner = auth.currentUser?.userId;
+    final classItem = classService.getClassById(widget.classId);
+    if (owner == null || classItem == null) return;
+
+    final now = DateTime.now();
+    try {
+      final calendar = await _calendarService.loadForUser(owner, now: now);
+      HomeWeeklyTimetable? timetable;
+      try {
+        timetable = await const HomeWeeklyTimetableService().loadSelected(owner);
+      } catch (_) {}
+
+      GradingPeriodBook? book;
+      if (EmulatorClassroomParticipation.periodsAvailable &&
+          !GradeFlowExistingProjectPreview.syntheticOnly &&
+          classItem.teacherId == owner &&
+          !classItem.isArchived) {
+        try {
+          final repo =
+              EmulatorClassroomParticipation.periodRepositoryFor(owner);
+          book = await repo.load(widget.classId);
+          if (book == null && repo.isCloud) {
+            final currentCycle = calendar.resolveForDate(now);
+            book = await repo.ensurePeriod(
+              widget.classId,
+              label: currentCycle.label,
+            );
+          }
+        } catch (_) {}
+      }
+
+      List<GradeItem> legacyAssessments = const [];
+      List<StudentScore> legacyScores = const [];
+      if (book == null) {
+        try {
+          final workspace =
+              GradebookWorkspace(RepositoryFactory.instance, widget.classId);
+          await workspace.load();
+          legacyAssessments = workspace.items;
+          for (final item in legacyAssessments) {
+            for (final s in studentService.students) {
+              final score = workspace.score(s.studentId, item.gradeItemId);
+              if (score != null) {
+                legacyScores.add(StudentScore(
+                  studentId: s.studentId,
+                  gradeItemId: item.gradeItemId,
+                  score: score,
+                  createdAt: now,
+                  updatedAt: now,
+                ));
+              }
+            }
+          }
+          workspace.dispose();
+        } catch (_) {}
+      }
+
+      if (!mounted) return;
+      AttendanceFollowUpService? att;
+      try {
+        att = Provider.of<AttendanceFollowUpService?>(context, listen: false);
+      } catch (_) {}
+
+      final resolved = ClassroomLessonContextResolver.resolve(
+        classItem: classItem,
+        ownedClasses: classService.activeClasses
+            .where((c) => c.teacherId == owner)
+            .toList(),
+        teacherId: owner,
+        now: now,
+        calendar: calendar,
+        timetable: timetable,
+        book: book,
+        rosterCount: studentService.students
+            .where((s) => s.classId == widget.classId)
+            .length,
+        todayCover: _todayCover,
+        attendanceService: att,
+        legacyAssessments: legacyAssessments,
+        legacyScores: legacyScores,
+      );
+      setState(() {
+        _academicCalendar = calendar;
+        _lessonContext = resolved;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openAcademicCalendar() async {
+    final owner = context.read<AuthService>().currentUser?.userId;
+    if (owner == null) return;
+    final updated = await showAcademicCalendarDialog(
+      context,
+      userId: owner,
+      initial: _academicCalendar,
+    );
+    if (updated != null && mounted) {
+      await _refreshLessonContext();
+    }
+  }
+
+  Future<void> _switchClassDialog() async {
+    final owner = context.read<AuthService>().currentUser?.userId;
+    final classService = context.read<ClassService>();
+    final classes = classService.activeClasses
+        .where((c) => owner == null || c.teacherId == owner)
+        .toList();
+    if (classes.isEmpty) return;
+    final scheduledId = _lessonContext?.currentTimetableClass?.classId;
+    final chosen = await showDialog<Class>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Switch Classroom class'),
+        children: [
+          for (final item in classes)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, item),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${item.className} · ${item.subject}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (item.classId == scheduledId) ...[
+                    const SizedBox(width: 8),
+                    const Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text('Teaching now'),
+                    ),
+                  ] else if (item.classId == widget.classId) ...[
+                    const SizedBox(width: 8),
+                    const Icon(Icons.check, size: 16),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null && mounted && chosen.classId != widget.classId) {
+      context.go(AppRoutes.osClassroom(chosen.classId));
+    }
+  }
+
+  Future<void> _openAttentionSheet() async {
+    final ctx = _lessonContext;
+    if (ctx == null || ctx.attentionItems.isEmpty) return;
+    final classItem = context.read<ClassService>().getClassById(widget.classId);
+    final students = context.read<StudentService>().students;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Needs review · ${classItem?.className ?? ''}'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in ctx.attentionItems)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(switch (item.kind) {
+                    ClassroomAttentionKind.rolloverReady ||
+                    ClassroomAttentionKind.cycleClosingSoon =>
+                      Icons.date_range_outlined,
+                    ClassroomAttentionKind.missingScores ||
+                    ClassroomAttentionKind.missingExam =>
+                      Icons.edit_note,
+                    ClassroomAttentionKind.coverPending =>
+                      Icons.assignment_ind_outlined,
+                    ClassroomAttentionKind.unmarkedAttendance =>
+                      Icons.fact_check_outlined,
+                    ClassroomAttentionKind.participationReady =>
+                      Icons.check_circle_outline,
+                  }),
+                  title: Text(item.title),
+                  subtitle: Text(item.detail),
+                  trailing: TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialogContext);
+                      switch (item.kind) {
+                        case ClassroomAttentionKind.rolloverReady:
+                        case ClassroomAttentionKind.cycleClosingSoon:
+                        case ClassroomAttentionKind.missingScores:
+                        case ClassroomAttentionKind.missingExam:
+                          context.go(AppRoutes.osClassGradebook(widget.classId));
+                          break;
+                        case ClassroomAttentionKind.coverPending:
+                          unawaited(_openCoverDialog());
+                          break;
+                        case ClassroomAttentionKind.unmarkedAttendance:
+                          if (classItem != null) {
+                            showLessonAttendanceSheet(
+                              context,
+                              classId: widget.classId,
+                              className: classItem.className,
+                              students: students,
+                            );
+                          }
+                          break;
+                        case ClassroomAttentionKind.participationReady:
+                          break;
+                      }
+                    },
+                    child: Text(item.actionLabel),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openCoverDialog() async {
@@ -537,7 +795,11 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                 students: students,
                 service: service,
                 arranging: _setupMode,
-                scoreCategory: _scoreCategory),
+                scoreCategory: _scoreCategory,
+                periodLabel: _lessonContext?.activePeriodLabel,
+                scheduledTimeLabel:
+                    _lessonContext?.activeScheduledLesson?.timeLabel,
+                onPeriodUpdated: () => unawaited(_refreshLessonContext())),
           ] else if (_setupMode && selectedTable != null) ...[
             TextButton.icon(
                 onPressed: () => setState(() => _selectedTableId = null),
@@ -608,6 +870,10 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   () => _pick(table: true)),
               action(Icons.grid_on_outlined, 'Full gradebook',
                   () => context.go(AppRoutes.osClassGradebook(widget.classId))),
+              action(Icons.date_range_outlined, 'Academic calendar & cycle',
+                  _openAcademicCalendar),
+              action(Icons.swap_horiz_outlined, 'Switch class / substitute view',
+                  _switchClassDialog),
               action(
                   Icons.assignment_ind_outlined,
                   _todayCover == null
@@ -1008,6 +1274,78 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                       ]),
                     ),
                     const SizedBox(height: 6),
+                    if (_lessonContext != null && !_setupMode)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              ActionChip(
+                                key: const ValueKey(
+                                    'classroom-timetable-context-chip'),
+                                visualDensity: VisualDensity.compact,
+                                avatar: Icon(
+                                  _lessonContext!.isScheduledNow
+                                      ? Icons.schedule_rounded
+                                      : Icons.swap_horiz_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(_lessonContext!.isScheduledNow
+                                    ? 'Teaching now · ${_lessonContext!.activeScheduledLesson!.timeLabel}'
+                                    : _lessonContext!
+                                            .isManualOverrideForAnotherLesson
+                                        ? 'Manual · Scheduled now: ${_lessonContext!.currentTimetableClass!.className}'
+                                        : 'Manual / unscheduled lesson'),
+                                onPressed: _lessonContext!
+                                        .isManualOverrideForAnotherLesson
+                                    ? () => context.go(AppRoutes.osClassroom(
+                                        _lessonContext!
+                                            .currentTimetableClass!.classId))
+                                    : _switchClassDialog,
+                              ),
+                              const SizedBox(width: 6),
+                              ActionChip(
+                                key: const ValueKey(
+                                    'classroom-period-context-chip'),
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(Icons.layers_outlined,
+                                    size: 16),
+                                label: Text(
+                                    '${_lessonContext!.activePeriodLabel} · ${_lessonContext!.calendar.yearLabel}'),
+                                onPressed: _openAcademicCalendar,
+                              ),
+                              const SizedBox(width: 6),
+                              ActionChip(
+                                key: const ValueKey(
+                                    'classroom-switch-class-btn'),
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(Icons.class_outlined,
+                                    size: 16),
+                                label: const Text('Switch class'),
+                                onPressed: _switchClassDialog,
+                              ),
+                              if (_lessonContext!.attentionItems.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                ActionChip(
+                                  key: const ValueKey(
+                                      'classroom-attention-btn'),
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: Icon(
+                                    Icons.notifications_active_outlined,
+                                    size: 16,
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
+                                  ),
+                                  label: Text(
+                                      '${_lessonContext!.attentionItems.length} to review'),
+                                  onPressed: _openAttentionSheet,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                     if (widget.plannerV2 && _setupMode)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),

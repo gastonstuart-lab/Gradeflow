@@ -6,9 +6,11 @@ import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:excel/excel.dart' hide Border;
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/models/academic_calendar.dart';
 import 'package:gradeflow/models/grade_item.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/services/academic_calendar_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
@@ -51,6 +53,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   GradebookWorkspace? _book;
   GradebookWorkspace get book => _book!;
   ClassroomPeriodEntry? _periodEntry;
+  AcademicCalendarConfig? _calendar;
   bool _checkingPeriod = false;
   String? _periodError;
   int _resolveGeneration = 0;
@@ -124,10 +127,26 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         if (record == null || record.teacherId != owner) {
           throw StateError('Classroom or account changed.');
         }
-        loaded = await loadClassroomPeriodEntry(
-          EmulatorClassroomParticipation.periodRepositoryFor(owner),
-          record,
-        );
+        final repository =
+            EmulatorClassroomParticipation.periodRepositoryFor(owner);
+        final calendar =
+            await const AcademicCalendarService().loadForUser(owner);
+        if (!mounted || generation != _resolveGeneration) return;
+        _calendar = calendar;
+        loaded = await loadClassroomPeriodEntry(repository, record);
+        if (loaded == null && !record.isArchived && repository.isCloud) {
+          final existing = await repository.load(widget.classId);
+          if (!mounted || generation != _resolveGeneration) return;
+          if (existing == null) {
+            final currentCycle = calendar.resolveForDate(DateTime.now());
+            await repository.ensurePeriod(
+              widget.classId,
+              label: currentCycle.label,
+            );
+            if (!mounted || generation != _resolveGeneration) return;
+            loaded = await loadClassroomPeriodEntry(repository, record);
+          }
+        }
       }
       if (!mounted || generation != _resolveGeneration) {
         loaded?.$1.dispose();
@@ -1210,12 +1229,19 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
 
     setState(() => working = true);
     try {
+      final calendar =
+          await const AcademicCalendarService().loadForUser(owner);
+      if (!mounted) return;
+      _calendar = calendar;
       final repository =
           EmulatorClassroomParticipation.periodRepositoryFor(owner);
       final session = GradingPeriodUiController(
         repository,
         classId,
-        ensureInitial: () => repository.ensurePeriod(classId),
+        ensureInitial: () => repository.ensurePeriod(
+          classId,
+          label: calendar.resolveForDate(DateTime.now()).label,
+        ),
       );
       await session.initialize();
       if (!mounted) {
@@ -1239,6 +1265,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                     session: session,
                     classRecord: record,
                     authService: auth,
+                    initialCalendar: _calendar,
                     onParticipation: EmulatorClassroomParticipation.enabled
                         ? _showSavedParticipation
                         : null,
@@ -1463,6 +1490,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             session: entry.$1,
             classRecord: entry.$2,
             authService: auth,
+            initialCalendar: _calendar,
             onParticipation:
                 EmulatorClassroomParticipation.enabled ? _showSavedParticipation : null,
             onClose: () {

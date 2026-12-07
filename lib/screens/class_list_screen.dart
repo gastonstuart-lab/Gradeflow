@@ -11,6 +11,7 @@ import 'package:gradeflow/services/class_schedule_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/class_setup_identity.dart';
 import 'package:gradeflow/services/demo_data_service.dart';
+import 'package:gradeflow/services/emulator_classroom_participation.dart';
 import 'package:gradeflow/services/final_exam_service.dart';
 import 'package:gradeflow/services/grade_item_service.dart';
 import 'package:gradeflow/services/student_service.dart';
@@ -98,6 +99,12 @@ class _ClassListScreenState extends State<ClassListScreen> {
     Class classItem, {
     String incompleteAction = 'The operation stopped before later steps.',
   }) async {
+    if (EmulatorClassroomParticipation.periodsAvailable) {
+      // Native grading periods provision categories and 6/6/6/2 assessments on
+      // first period bootstrap; seeding legacy categories would mark the new
+      // class as legacy-adopted instead of native.
+      return true;
+    }
     try {
       await context.read<GradingCategoryService>().seedDefaultCategories(
             classItem.classId,
@@ -124,6 +131,13 @@ class _ClassListScreenState extends State<ClassListScreen> {
   /// A recovery entry remains available after closing/reopening the page.
   /// It is opt-in and is harmless for a class with existing categories.
   Future<void> _repairDefaultGradingSetup(Class classItem) async {
+    if (EmulatorClassroomParticipation.periodsAvailable) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Grading setup is ready for "${classItem.className}".'),
+      ));
+      return;
+    }
     try {
       await context.read<GradingCategoryService>().seedDefaultCategories(
             classItem.classId,
@@ -1903,10 +1917,13 @@ class _ClassListScreenState extends State<ClassListScreen> {
               await classService.addClass(newClass);
               classPersisted = true;
             }
-            try {
-              await catService.seedDefaultCategories(classId, throwOnFailure: true);
-            } catch (_) {
-              throw const ClassGradingSetupPending();
+            if (!EmulatorClassroomParticipation.periodsAvailable) {
+              try {
+                await catService.seedDefaultCategories(classId,
+                    throwOnFailure: true);
+              } catch (_) {
+                throw const ClassGradingSetupPending();
+              }
             }
           },
           content: SingleChildScrollView(

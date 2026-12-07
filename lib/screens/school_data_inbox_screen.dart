@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/components/academic_calendar_dialog.dart';
 import 'package:gradeflow/components/drive_file_picker_dialog.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/models/class.dart';
@@ -1243,7 +1244,7 @@ class _AddSchoolDataCard extends StatelessWidget {
           ),
           const SizedBox(height: WorkspaceSpacing.lg),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Icon(
                 Icons.auto_awesome_rounded,
@@ -1259,6 +1260,18 @@ class _AddSchoolDataCard extends StatelessWidget {
                     height: 1.35,
                   ),
                 ),
+              ),
+              const SizedBox(width: WorkspaceSpacing.sm),
+              OutlinedButton.icon(
+                key: const ValueKey('knowledge-hub-calendar-btn'),
+                onPressed: () {
+                  final uid = context.read<AuthService>().currentUser?.userId;
+                  if (uid == null) return;
+                  showAcademicCalendarDialog(context, userId: uid);
+                },
+                icon: const Icon(Icons.date_range_outlined, size: 16),
+                label: const Text('Grading cycle dates'),
+                style: WorkspaceButtonStyles.outlined(context),
               ),
             ],
           ),
@@ -1753,7 +1766,22 @@ class _InboxPermissionBanner extends StatelessWidget {
           ),
           const SizedBox(width: WorkspaceSpacing.md),
           OutlinedButton(
-            onPressed: null,
+            key: const ValueKey('knowledge-hub-learn-more-btn'),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('School shared folders & privacy'),
+                content: const Text(
+                  'Files you upload from your computer or Google Drive stay scoped to your signed-in account unless your school explicitly provisions a shared folder. School-wide search stays off until approved by your administrator.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
             style: WorkspaceButtonStyles.outlined(context),
             child: const Text('Learn more'),
           ),

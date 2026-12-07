@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/student.dart';
 import '../services/behaviour_policy_preferences.dart';
+import '../services/classroom_lesson_context.dart';
 import '../services/lesson_participation_ledger.dart';
 import '../services/participation_period_transaction.dart';
 import 'participation_teacher_panel.dart';
@@ -14,11 +15,15 @@ class PeriodParticipationDialog extends StatefulWidget {
     required this.transaction,
     required this.students,
     this.initialStudentId,
+    this.scheduledLesson,
+    this.periodLabel,
   });
 
   final ParticipationPeriodRecorder transaction;
   final List<Student> students;
   final String? initialStudentId;
+  final ScheduledLessonBinding? scheduledLesson;
+  final String? periodLabel;
 
   @override
   State<PeriodParticipationDialog> createState() =>
@@ -39,18 +44,64 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
   @override
   void initState() {
     super.initState();
-    _initial = widget.transaction.store.load().then((snap) async {
-      await _loadPolicyForOwner(snap.ownerId);
-      return snap;
-    });
+    _initial = _loadInitialSnapshot();
   }
 
-  Future<void> _loadPolicyForOwner(String ownerId) async {
-    if (_policyLoadedOwnerId == ownerId) return;
-    _policyLoadedOwnerId = ownerId;
-    final loaded = await BehaviourPolicyPreferences(ownerId: ownerId).load();
-    if (!mounted) return;
-    setState(() => _policyConfig = loaded);
+  Future<ParticipationPeriodSnapshot> _loadInitialSnapshot() async {
+    var snap = await widget.transaction.store.load();
+    if (_policyLoadedOwnerId != snap.ownerId) {
+      _policyLoadedOwnerId = snap.ownerId;
+      _policyConfig =
+          await BehaviourPolicyPreferences(ownerId: snap.ownerId).load();
+    }
+    if (!mounted) return snap;
+
+    final scheduled = widget.scheduledLesson;
+    if (scheduled != null) {
+      final matching = snap.lessons
+          .where((l) => l.scope.occurrenceId == scheduled.occurrenceId)
+          .firstOrNull;
+      if (matching != null) {
+        _select(matching);
+        return snap;
+      }
+      if (!snap.sealed && widget.students.isNotEmpty) {
+        final scope = (
+          ownerId: snap.ownerId,
+          classId: snap.classId,
+          periodId: snap.periodId,
+          occurrenceId: scheduled.occurrenceId,
+          startsAt: scheduled.startsAtUtc,
+        );
+        try {
+          snap = await widget.transaction.record(
+            scope: scope,
+            roster: widget.students.map((s) => s.studentId),
+            newAssessmentId: 'participation:${scope.occurrenceId}',
+            at: scope.startsAt,
+            expectedRevision: snap.revision,
+          );
+          _confirmed = snap;
+          final ledger = snap.lessons.singleWhere((row) => row.scope == scope);
+          _select(ledger);
+        } catch (_) {
+          _error =
+              'Could not auto-start scheduled lesson. Tap Start lesson to retry.';
+        }
+        return snap;
+      }
+    }
+
+    if (snap.lessons.isNotEmpty) {
+      final ordered = [...snap.lessons]..sort((a, b) {
+          final time = a.scope.startsAt.compareTo(b.scope.startsAt);
+          return time != 0
+              ? time
+              : a.scope.occurrenceId.compareTo(b.scope.occurrenceId);
+        });
+      _select(ordered.last);
+    }
+    return snap;
   }
 
   Future<void> _customizePolicy(String ownerId) async {
@@ -320,7 +371,29 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(children: [
-                      const Expanded(child: Text('Private participation')),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Private participation',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            if (widget.periodLabel != null ||
+                                widget.scheduledLesson != null)
+                              Text(
+                                [
+                                  if (widget.periodLabel != null &&
+                                      widget.periodLabel!.trim().isNotEmpty)
+                                    widget.periodLabel!.trim(),
+                                  if (widget.scheduledLesson != null)
+                                    'Scheduled ${widget.scheduledLesson!.timeLabel}',
+                                ].join(' · '),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                      ),
                       IconButton(
                         tooltip: 'Close participation',
                         onPressed:
