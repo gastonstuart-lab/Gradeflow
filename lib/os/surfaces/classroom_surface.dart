@@ -144,6 +144,9 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
             ),
           );
           if (!stillCurrent() || create != true) return;
+          final creationCalendar = _academicCalendar ??
+              await _calendarService.loadForUser(owner);
+          if (!stillCurrent()) return;
           book = await GradingPeriodService(repository).create(
             context: GradebookDataset.fromLegacy(
               classRecord: classroom,
@@ -155,7 +158,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
               exams: const [],
             ),
             periodId: const Uuid().v4(),
-            label: 'Classroom participation',
+            label: creationCalendar.resolveForDate(DateTime.now()).label,
             at: DateTime.now().toUtc(),
           );
           if (!stillCurrent()) return;
@@ -174,9 +177,15 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         await showDialog<void>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: const Text('Confirm grading period rollover'),
+            title: Text(
+              pendingRollover.isAmbiguous
+                  ? 'Review grading period before recording'
+                  : 'Confirm grading period rollover',
+            ),
             content: Text(
-              '${pendingRollover.currentPeriodLabel} ended before today\'s lesson. Archive ${pendingRollover.currentPeriodLabel} and start ${pendingRollover.nextCycle.label} in Gradebook before recording new participation so previous marks stay separate.',
+              pendingRollover.isAmbiguous
+                  ? '${pendingRollover.currentPeriodLabel} cannot be safely matched to ${pendingRollover.nextCycle.label}. Review or archive ${pendingRollover.currentPeriodLabel} in Gradebook before recording new participation so previous marks stay separate.'
+                  : '${pendingRollover.currentPeriodLabel} ended before today\'s lesson. Archive ${pendingRollover.currentPeriodLabel} and start ${pendingRollover.nextCycle.label} in Gradebook before recording new participation so previous marks stay separate.',
             ),
             actions: [
               TextButton(
@@ -252,6 +261,8 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                       activePeriod.label,
                   pendingRolloverCycleLabel:
                       _lessonContext?.pendingRollover?.nextCycle.label,
+                  pendingRolloverIsAmbiguous:
+                      _lessonContext?.pendingRollover?.isAmbiguous ?? false,
                   onOpenGradebook: () =>
                       context.go(AppRoutes.osClassGradebook(classId)),
                 )
@@ -890,6 +901,8 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                     _lessonContext?.activeScheduledLesson?.timeLabel,
                 pendingRolloverCycleLabel:
                     _lessonContext?.pendingRollover?.nextCycle.label,
+                pendingRolloverIsAmbiguous:
+                    _lessonContext?.pendingRollover?.isAmbiguous ?? false,
                 onPeriodUpdated: () => unawaited(_refreshLessonContext())),
           ] else if (_setupMode && selectedTable != null) ...[
             TextButton.icon(

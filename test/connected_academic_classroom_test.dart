@@ -7,6 +7,8 @@ import 'package:gradeflow/components/period_participation_dialog.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/academic_calendar.dart';
 import 'package:gradeflow/models/cover_handover.dart';
+import 'package:gradeflow/models/grade_item.dart';
+import 'package:gradeflow/models/grading_category.dart';
 import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/repositories/grading_period_repository.dart';
 import 'package:gradeflow/repositories/period_gradebook_adapter.dart';
@@ -827,5 +829,443 @@ void main() {
       expect(historicalCells, contains('80'));
       expect(historicalCells, isNot(contains('94')));
     });
+
+    test(
+        'pendingCycleRollover guards Current period, custom names after boundary, and stale same-name periods',
+        () async {
+      final calendar = AcademicCalendarConfig.defaultsFor(DateTime(2026, 9, 10));
+      final base = fixture.legacy();
+      final nativeDataset = GradebookDataset(
+        ownerId: base.ownerId,
+        classId: base.classId,
+        className: base.className,
+        subject: base.subject,
+        groupNumber: base.groupNumber,
+        schoolYear: base.schoolYear,
+        term: base.term,
+        courseworkWeightPercent: 40,
+        students: base.students,
+        categories: [
+          for (final name in ['Quiz', 'Classwork', 'Homework', 'Participation'])
+            fixture.category(name, 25),
+        ],
+        assessments: base.assessments,
+        scores: base.scores,
+        exams: base.exams,
+      );
+
+      // 1. Standard label from a prior academic year cannot rely on name alone.
+      final staleSameNameRepo = InMemoryGradingPeriodRepository(ownerId: 'owner');
+      await GradingPeriodService(staleSameNameRepo).adoptLegacy(
+        dataset: nativeDataset,
+        periodId: 'stale-2025',
+        label: 'Semester 1 — Midterm',
+        at: DateTime.utc(2025, 9, 10),
+      );
+      final stalePending = ClassroomLessonContextResolver.pendingCycleRollover(
+        calendar: calendar,
+        book: (await staleSameNameRepo.load('class'))!,
+        now: DateTime(2026, 10, 5, 9, 25),
+      );
+      expect(stalePending, isNotNull);
+      expect(stalePending!.isAmbiguous, isTrue);
+
+      // 2. Adopted generic "Current period" is guarded even inside active dates.
+      final adoptedRepo = InMemoryGradingPeriodRepository(ownerId: 'owner');
+      await GradingPeriodService(adoptedRepo).adoptLegacy(
+        dataset: nativeDataset,
+        periodId: 'adopted',
+        label: 'Current period',
+        at: DateTime.utc(2026, 11, 15),
+      );
+      final adoptedPending = ClassroomLessonContextResolver.pendingCycleRollover(
+        calendar: calendar,
+        book: (await adoptedRepo.load('class'))!,
+        now: DateTime(2026, 11, 16, 9, 25),
+      );
+      expect(adoptedPending, isNotNull);
+      expect(adoptedPending!.isAmbiguous, isTrue);
+      expect(adoptedPending.nextCycle.label, 'Semester 1 — Final');
+
+      // 3. Custom-named period works inside its creation cycle, then blocks after boundary.
+      final customRepo = InMemoryGradingPeriodRepository(ownerId: 'owner');
+      await GradingPeriodService(customRepo).adoptLegacy(
+        dataset: nativeDataset,
+        periodId: 'custom-1',
+        label: 'Unit 1 Physics',
+        at: DateTime.utc(2026, 9, 10),
+      );
+      final customBook = (await customRepo.load('class'))!;
+      expect(
+        ClassroomLessonContextResolver.pendingCycleRollover(
+          calendar: calendar,
+          book: customBook,
+          now: DateTime(2026, 10, 5, 9, 25),
+        ),
+        isNull,
+      );
+      final customAfterBoundary =
+          ClassroomLessonContextResolver.pendingCycleRollover(
+        calendar: calendar,
+        book: customBook,
+        now: DateTime(2026, 11, 16, 9, 25),
+      );
+      expect(customAfterBoundary, isNotNull);
+      expect(customAfterBoundary!.nextCycle.label, 'Semester 1 — Final');
+      expect(
+        calendar
+            .suggestNextCycle(
+              ['Unit 1 Physics'],
+              now: DateTime(2026, 11, 16),
+            )
+            .label,
+        'Semester 1 — Final',
+      );
+    });
+
+    final rollbackScenarios = [
+      (
+        periodId: 'legacy_cur',
+        label: 'Current period',
+        createdAt: DateTime.utc(2026, 9, 1),
+        oldQuizMark: 76.0,
+        oldParticipationMark: 95.0,
+        expectAmbiguousCopy: true,
+      ),
+      (
+        periodId: 'custom_1',
+        label: 'Unit 1 Physics',
+        createdAt: DateTime.utc(2026, 9, 10),
+        oldQuizMark: 82.0,
+        oldParticipationMark: 85.0,
+        expectAmbiguousCopy: false,
+      ),
+    ];
+
+    for (final scenario in rollbackScenarios) {
+      testWidgets(
+          'guards ${scenario.label} after boundary until Gradebook archival, then writes only to new period',
+          (tester) async {
+        tester.view.physicalSize = const Size(1440, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        String cellDump(Uint8List bytes) {
+          final book = Excel.decodeBytes(bytes);
+          final values = <String>[];
+          for (final sheet in book.tables.values) {
+            for (final row in sheet.rows) {
+              for (final cell in row) {
+                if (cell?.value != null) values.add('${cell!.value}');
+              }
+            }
+          }
+          return values.join('|');
+        }
+
+        final calendar =
+            AcademicCalendarConfig.defaultsFor(DateTime(2026, 9, 10));
+        final boundaryNow = DateTime(2026, 11, 16, 9, 25); // Mon in S1 Final
+        final scheduled = ScheduledLessonBinding(
+          occurrenceId: 'sched-2026-11-16-0910',
+          startsAtUtc: DateTime.utc(2026, 11, 16, 1, 10),
+          endsAtUtc: DateTime.utc(2026, 11, 16, 2, 0),
+          timeLabel: '09:10–10:00',
+          title: 'Science 3B',
+        );
+        final repo = InMemoryGradingPeriodRepository(ownerId: 'owner');
+        final base = fixture.legacy();
+        final seeded = GradebookDataset(
+          ownerId: base.ownerId,
+          classId: base.classId,
+          className: base.className,
+          subject: base.subject,
+          groupNumber: base.groupNumber,
+          schoolYear: base.schoolYear,
+          term: base.term,
+          courseworkWeightPercent: 40,
+          students: base.students,
+          categories: [
+            for (final entry in [
+              ('quiz', 'Quiz'),
+              ('classwork', 'Classwork'),
+              ('homework', 'Homework'),
+              ('participation', 'Participation'),
+            ])
+              GradingCategory(
+                categoryId: '${scenario.periodId}:${entry.$1}',
+                classId: 'class',
+                name: entry.$2,
+                weightPercent: 25,
+                aggregationMethod: AggregationMethod.average,
+                isActive: true,
+                createdAt: scenario.createdAt,
+                updatedAt: scenario.createdAt,
+              ),
+          ],
+          assessments: [
+            GradeItem(
+              gradeItemId: '${scenario.periodId}:quiz:1',
+              classId: 'class',
+              categoryId: '${scenario.periodId}:quiz',
+              name: 'Quiz 1',
+              maxScore: 100,
+              isActive: true,
+              createdAt: scenario.createdAt,
+              updatedAt: scenario.createdAt,
+            ),
+            GradeItem(
+              gradeItemId: '${scenario.periodId}:participation:1',
+              classId: 'class',
+              categoryId: '${scenario.periodId}:participation',
+              name: 'Lesson 1',
+              maxScore: 100,
+              isActive: true,
+              createdAt: scenario.createdAt,
+              updatedAt: scenario.createdAt,
+            ),
+          ],
+          scores: [
+            fixture.score(
+              '${scenario.periodId}:quiz:1',
+              scenario.oldQuizMark,
+            ),
+            fixture.score(
+              '${scenario.periodId}:participation:1',
+              scenario.oldParticipationMark,
+            ),
+          ],
+          exams: const [],
+        );
+
+        await GradingPeriodService(repo).adoptLegacy(
+          dataset: seeded,
+          periodId: scenario.periodId,
+          label: scenario.label,
+          at: scenario.createdAt,
+        );
+
+        final ctx = ClassroomLessonContextResolver.resolve(
+          classItem: fixture.classRecord(),
+          ownedClasses: [fixture.classRecord()],
+          teacherId: 'owner',
+          now: boundaryNow,
+          calendar: calendar,
+          book: (await repo.load('class'))!,
+          rosterCount: seeded.students.length,
+        );
+        expect(ctx.pendingRollover, isNotNull);
+        expect(ctx.pendingRollover!.nextCycle.label, 'Semester 1 — Final');
+        expect(ctx.pendingRollover!.isAmbiguous, scenario.expectAmbiguousCopy);
+        expect(
+          ctx.attentionItems.map((i) => i.kind),
+          contains(ClassroomAttentionKind.rolloverReady),
+        );
+
+        // 1. Scheduled participation must NOT start or write into old period.
+        final oldStore = GradingPeriodParticipationStore(
+          repo,
+          classId: 'class',
+          periodId: scenario.periodId,
+          categoryId: '${scenario.periodId}:participation',
+          reservedDefaultIds: [
+            for (var n = 2; n <= 6; n++) '${scenario.periodId}:participation:$n',
+          ],
+        );
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: PeriodParticipationDialog(
+              key: ValueKey('guard-part-${scenario.periodId}'),
+              transaction: ParticipationPeriodTransaction(oldStore),
+              students: seeded.students,
+              initialStudentId: 'one',
+              scheduledLesson: scheduled,
+              periodLabel: scenario.label,
+              pendingRolloverCycleLabel: ctx.pendingRollover!.nextCycle.label,
+              pendingRolloverIsAmbiguous: ctx.pendingRollover!.isAmbiguous,
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('participation-rollover-guard')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey('participation-score')), findsNothing);
+        expect((await oldStore.load()).lessons, isEmpty);
+
+        // 2. Quick Grade must also block silent writes into the old period.
+        final auth = AuthService();
+        await auth.login('teacher@example.invalid', 'pw');
+        await tester.pumpWidget(ChangeNotifierProvider<AuthService>.value(
+          value: auth,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ClassroomGradeEntry(
+                key: ValueKey('guard-grade-${scenario.periodId}'),
+                classId: 'class',
+                studentId: 'one',
+                enablePeriodQuickGrade: true,
+                periodLabel: scenario.label,
+                pendingRolloverCycleLabel: ctx.pendingRollover!.nextCycle.label,
+                pendingRolloverIsAmbiguous: ctx.pendingRollover!.isAmbiguous,
+                loadPeriod: () =>
+                    loadClassroomPeriodEntry(repo, fixture.classRecord()),
+                openLegacy: () {},
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('classroom-grade-rollover-guard')),
+            findsOneWidget);
+        expect(find.byType(ClassroomQuickGradeEditor), findsNothing);
+
+        // 3. Explicit Gradebook finalisation & archival via PeriodGradebookWorkspace.
+        final exported = <String, Uint8List>{};
+        final session = GradingPeriodUiController(repo, 'class');
+        await session.initialize();
+        await tester.pumpWidget(MaterialApp(
+          home: PeriodGradebookWorkspace(
+            key: ValueKey('workspace-${scenario.periodId}'),
+            session: session,
+            classRecord: fixture.classRecord(),
+            initialCalendar: calendar,
+            export: (bytes, name) async {
+              exported[name] = bytes;
+            },
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('period-new-btn')));
+        await tester.pumpAndSettle();
+        final nameField = tester.widget<TextField>(find.byType(TextField).last);
+        expect(nameField.controller?.text, 'Semester 1 — Final');
+        await tester.tap(find.byKey(const ValueKey('confirm-new-period-btn')));
+        await tester.pumpAndSettle();
+
+        final afterRollover = (await repo.load('class'))!;
+        final archivedOld = afterRollover.periods
+            .firstWhere((p) => p.periodId == scenario.periodId);
+        expect(archivedOld.isSealed, isTrue);
+        expect(afterRollover.active.label, 'Semester 1 — Final');
+        final newPeriodId = afterRollover.activePeriodId;
+        expect(
+          ClassroomLessonContextResolver.pendingCycleRollover(
+            calendar: calendar,
+            book: afterRollover,
+            now: boundaryNow,
+          ),
+          isNull,
+        );
+
+        // 4. New lesson participation & academic marks write ONLY to the new period.
+        final newStore = GradingPeriodParticipationStore(
+          repo,
+          classId: 'class',
+          periodId: newPeriodId,
+          categoryId: '$newPeriodId:participation',
+          reservedDefaultIds: [
+            for (var n = 1; n <= 6; n++) '$newPeriodId:participation:$n',
+          ],
+        );
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: PeriodParticipationDialog(
+              key: ValueKey('new-part-$newPeriodId'),
+              transaction: ParticipationPeriodTransaction(newStore),
+              students: seeded.students,
+              initialStudentId: 'one',
+              scheduledLesson: scheduled,
+              periodLabel: 'Semester 1 — Final',
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        final dedBtn = find
+            .byKey(ValueKey('incident-${BehaviourReason.values.first.name}'));
+        await tester.ensureVisible(dedBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(dedBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('90 / 100'), findsOneWidget);
+
+        final activeSession = GradingPeriodUiController(repo, 'class');
+        await activeSession.initialize();
+        final activeAdapter =
+            PeriodGradebookAdapter(activeSession, fixture.classRecord());
+        final activeWorkspace = GradebookWorkspace(activeAdapter, 'class');
+        await activeWorkspace.load();
+        final newQuiz = activeWorkspace.items
+            .firstWhere((a) => a.gradeItemId == '$newPeriodId:quiz:1');
+        for (final item in activeWorkspace.categoryItems(newQuiz.categoryId)) {
+          await activeWorkspace.saveScore(
+              'one', item, 93, 'teacher@example.invalid');
+        }
+        activeWorkspace.dispose();
+        activeSession.dispose();
+
+        // 5. Verify old marks preserved and active vs historical Excel outputs differ accurately.
+        final exportSession = GradingPeriodUiController(repo, 'class');
+        await exportSession.initialize();
+        await tester.pumpWidget(MaterialApp(
+          home: PeriodGradebookWorkspace(
+            key: ValueKey('export-$newPeriodId'),
+            session: exportSession,
+            classRecord: fixture.classRecord(),
+            initialCalendar: calendar,
+            export: (bytes, name) async {
+              exported[name] = bytes;
+            },
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('period-export-active-btn')));
+        await tester.pumpAndSettle();
+        expect(exported.containsKey('gradebook_class_$newPeriodId.xlsx'), isTrue);
+
+        await tester.tap(find.byKey(ValueKey('period-$newPeriodId')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('${scenario.label} · Archived').last);
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('period-export-historical-btn')));
+        await tester.pumpAndSettle();
+        expect(
+            exported.containsKey('historical_class_${scenario.periodId}.xlsx'),
+            isTrue);
+
+        final activeCells =
+            cellDump(exported['gradebook_class_$newPeriodId.xlsx']!);
+        final historicalCells =
+            cellDump(exported['historical_class_${scenario.periodId}.xlsx']!);
+
+        expect(activeCells, contains('|93.00|'));
+        expect(activeCells, contains('|90.00|'));
+        expect(
+            activeCells,
+            isNot(contains('|${scenario.oldQuizMark.toStringAsFixed(2)}|')));
+        expect(
+            activeCells,
+            isNot(contains(
+                '|${scenario.oldParticipationMark.toStringAsFixed(2)}|')));
+
+        expect(
+            historicalCells,
+            contains('|${scenario.oldQuizMark.toStringAsFixed(2)}|'));
+        expect(
+            historicalCells,
+            contains('|${scenario.oldParticipationMark.toStringAsFixed(2)}|'));
+        expect(historicalCells, isNot(contains('|93.00|')));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        session.dispose();
+        exportSession.dispose();
+      });
+    }
   });
 }

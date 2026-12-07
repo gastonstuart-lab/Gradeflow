@@ -37,7 +37,8 @@ class GradebookWorkspace extends ChangeNotifier {
     finally { _undoing=false;_notify(); }
   }
   bool _disposed = false;
-  static Future<void> _tail = Future.value();
+  static final Expando<Future<void>> _tails = Expando<Future<void>>();
+  static final Expando<int> _pendingCounts = Expando<int>();
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -180,7 +181,9 @@ class GradebookWorkspace extends ChangeNotifier {
     saveState = GradebookSaveState.saving;
     error = null;
     _notify();
-    _tail = _tail.then((_) async {
+    final previous = _tails[repository] ?? Future<void>.value();
+    _pendingCounts[repository] = (_pendingCounts[repository] ?? 0) + 1;
+    _tails[repository] = previous.then((_) async {
       try {
         final result = await task();
         if (saveState != GradebookSaveState.historyIncomplete)
@@ -191,6 +194,13 @@ class GradebookWorkspace extends ChangeNotifier {
         error = e.toString();
         completer.completeError(e, st);
       } finally {
+        final remaining = (_pendingCounts[repository] ?? 1) - 1;
+        if (remaining <= 0) {
+          _pendingCounts[repository] = null;
+          _tails[repository] = null;
+        } else {
+          _pendingCounts[repository] = remaining;
+        }
         _notify();
       }
     });

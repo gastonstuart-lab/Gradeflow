@@ -18,6 +18,7 @@ class PeriodParticipationDialog extends StatefulWidget {
     this.scheduledLesson,
     this.periodLabel,
     this.pendingRolloverCycleLabel,
+    this.pendingRolloverIsAmbiguous = false,
     this.onOpenGradebook,
   });
 
@@ -27,6 +28,7 @@ class PeriodParticipationDialog extends StatefulWidget {
   final ScheduledLessonBinding? scheduledLesson;
   final String? periodLabel;
   final String? pendingRolloverCycleLabel;
+  final bool pendingRolloverIsAmbiguous;
   final VoidCallback? onOpenGradebook;
 
   @override
@@ -436,7 +438,9 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Confirm rollover before recording new lessons',
+                                widget.pendingRolloverIsAmbiguous
+                                    ? 'Review active period before recording new lessons'
+                                    : 'Confirm rollover before recording new lessons',
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleSmall
@@ -444,7 +448,9 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${widget.periodLabel ?? 'The active period'} has ended. Archive it and start ${widget.pendingRolloverCycleLabel} in Gradebook so previous marks stay separate.',
+                                widget.pendingRolloverIsAmbiguous
+                                    ? '${widget.periodLabel ?? 'The active period'} cannot be safely matched to ${widget.pendingRolloverCycleLabel}. Review or archive it in Gradebook so previous marks stay separate.'
+                                    : '${widget.periodLabel ?? 'The active period'} has ended. Archive it and start ${widget.pendingRolloverCycleLabel} in Gradebook so previous marks stay separate.',
                               ),
                               if (widget.onOpenGradebook != null) ...[
                                 const SizedBox(height: 8),

@@ -198,16 +198,29 @@ class AcademicCalendarConfig {
   }
 
   /// Suggest the next grading cycle label given already existing/active labels.
-  AcademicCycleRange suggestNextCycle(Iterable<String> existingLabels) {
+  AcademicCycleRange suggestNextCycle(
+    Iterable<String> existingLabels, {
+    DateTime? now,
+  }) {
     final matched = existingLabels
         .map(AcademicCycleId.matchLabel)
         .whereType<AcademicCycleId>()
         .toSet();
+    final reference = now ?? DateTime.now();
+    final scheduled = resolveForDate(reference);
+    if (matched.isEmpty) {
+      return scheduled;
+    }
+    if (now != null &&
+        !matched.contains(scheduled.id) &&
+        scheduled.containsDate(reference)) {
+      return scheduled;
+    }
     for (final cycle in cycles) {
       if (!matched.contains(cycle.id)) return cycle;
     }
     // If all 4 already exist, suggest the calendar cycle for today (or final).
-    return resolveForDate(DateTime.now());
+    return scheduled;
   }
 
   AcademicCalendarConfig copyWith({

@@ -51,18 +51,28 @@ class ScheduledLessonBinding {
   });
 }
 
+enum PendingRolloverReason {
+  cycleEnded,
+  unverifiedCycleMatch,
+}
+
 class PendingCycleRollover {
   final String currentPeriodId;
   final String currentPeriodLabel;
   final AcademicCycleRange currentCycleRange;
   final AcademicCycleRange nextCycle;
+  final PendingRolloverReason reason;
 
   const PendingCycleRollover({
     required this.currentPeriodId,
     required this.currentPeriodLabel,
     required this.currentCycleRange,
     required this.nextCycle,
+    this.reason = PendingRolloverReason.cycleEnded,
   });
+
+  bool get isAmbiguous =>
+      reason == PendingRolloverReason.unverifiedCycleMatch;
 }
 
 class ClassroomLessonContext {
@@ -231,22 +241,90 @@ class ClassroomLessonContextResolver {
   }) {
     final activePeriod = book?.active;
     if (book == null || activePeriod == null) return null;
-    final matchedCycleId = AcademicCycleId.matchLabel(activePeriod.label);
-    if (matchedCycleId == null) return null;
-    final periodRange = calendar.cycleForId(matchedCycleId);
-    final daysAfterClose = DateTime(now.year, now.month, now.day)
-        .difference(periodRange.normalizedEnd)
-        .inDays;
-    if (daysAfterClose <= 0) return null;
+
+    final today = DateTime(now.year, now.month, now.day);
+    final createdLocal = activePeriod.createdAt.toLocal();
+    final createdDay = DateTime(
+      createdLocal.year,
+      createdLocal.month,
+      createdLocal.day,
+    );
+    final scheduledCycle = calendar.resolveForDate(today);
     final nextCycle = calendar.suggestNextCycle(
       book.periods.map((p) => p.label),
+      now: today,
     );
-    if (nextCycle.id == matchedCycleId) return null;
+    final yearStartLimit = calendar.cycles.first.normalizedStart.subtract(
+      const Duration(days: 30),
+    );
+    final createdBeforeAcademicYear = createdDay.isBefore(yearStartLimit);
+    final createdCycle = calendar.resolveForDate(createdDay);
+
+    final matchedCycleId = AcademicCycleId.matchLabel(activePeriod.label);
+    if (matchedCycleId != null) {
+      final periodRange = calendar.cycleForId(matchedCycleId);
+      final daysAfterClose = today.difference(periodRange.normalizedEnd).inDays;
+      if (daysAfterClose > 0) {
+        if (nextCycle.id == matchedCycleId) return null;
+        return PendingCycleRollover(
+          currentPeriodId: activePeriod.periodId,
+          currentPeriodLabel: activePeriod.label,
+          currentCycleRange: periodRange,
+          nextCycle: nextCycle,
+          reason: PendingRolloverReason.cycleEnded,
+        );
+      }
+
+      // Do not trust display name alone: catch periods created in an earlier
+      // academic year or mismatched with the active scheduled cycle.
+      final periodStartLimit = periodRange.normalizedStart.subtract(
+        const Duration(days: 30),
+      );
+      final isPriorYearStale =
+          createdBeforeAcademicYear || createdDay.isBefore(periodStartLimit);
+      final labelDisagreesWithSchedule = matchedCycleId != scheduledCycle.id &&
+          !periodRange.containsDate(today) &&
+          createdCycle.id != scheduledCycle.id;
+
+      if (isPriorYearStale || labelDisagreesWithSchedule) {
+        return PendingCycleRollover(
+          currentPeriodId: activePeriod.periodId,
+          currentPeriodLabel: activePeriod.label,
+          currentCycleRange: createdCycle,
+          nextCycle: scheduledCycle,
+          reason: PendingRolloverReason.unverifiedCycleMatch,
+        );
+      }
+      return null;
+    }
+
+    // Active period display name does not match a standard cycle (e.g. an
+    // adopted "Current period" or custom teacher name). Never write silently
+    // unless the period is a native period created inside this scheduled cycle.
+    final normalizedLabel = activePeriod.label.trim().toLowerCase();
+    final isGenericAdoptedPeriod = normalizedLabel == 'current period' ||
+        normalizedLabel == 'original' ||
+        activePeriod.policyVersion == GradingPeriod.calculationVersion;
+    final createdInScheduledWindow = !createdBeforeAcademicYear &&
+        createdCycle.id == scheduledCycle.id &&
+        !today.isAfter(createdCycle.normalizedEnd);
+
+    if (!isGenericAdoptedPeriod && createdInScheduledWindow) {
+      return null;
+    }
+
+    final crossedBoundary = !isGenericAdoptedPeriod &&
+        !createdBeforeAcademicYear &&
+        today.isAfter(createdCycle.normalizedEnd) &&
+        createdCycle.id != scheduledCycle.id;
     return PendingCycleRollover(
       currentPeriodId: activePeriod.periodId,
       currentPeriodLabel: activePeriod.label,
-      currentCycleRange: periodRange,
+      currentCycleRange: createdCycle,
       nextCycle: nextCycle,
+      reason: crossedBoundary
+          ? PendingRolloverReason.cycleEnded
+          : PendingRolloverReason.unverifiedCycleMatch,
     );
   }
 
@@ -275,24 +353,27 @@ class ClassroomLessonContextResolver {
     if (pendingRollover != null) {
       items.add(ClassroomAttentionItem(
         kind: ClassroomAttentionKind.rolloverReady,
-        title: 'Finalize ${pendingRollover.currentPeriodLabel}',
-        detail:
-            'Cycle window ended. Archive scores & start ${pendingRollover.nextCycle.label}.',
+        title: pendingRollover.isAmbiguous
+            ? 'Review ${pendingRollover.currentPeriodLabel}'
+            : 'Finalize ${pendingRollover.currentPeriodLabel}',
+        detail: pendingRollover.isAmbiguous
+            ? 'Period does not match ${pendingRollover.nextCycle.label}. Review or archive scores before recording new lessons.'
+            : 'Cycle window ended. Archive scores & start ${pendingRollover.nextCycle.label}.',
         actionLabel: 'Open Gradebook',
       ));
     } else if (activePeriod != null) {
       final matchedCycleId = AcademicCycleId.matchLabel(activePeriod.label);
-      if (matchedCycleId != null) {
-        final periodRange = calendar.cycleForId(matchedCycleId);
-        final daysLeft = periodRange.daysRemainingFrom(now);
-        if (daysLeft >= 0 && daysLeft <= 7) {
-          items.add(ClassroomAttentionItem(
-            kind: ClassroomAttentionKind.cycleClosingSoon,
-            title: '${activePeriod.label} closing in ${daysLeft}d',
-            detail: 'Check remaining scores and Exam marks before rollover.',
-            actionLabel: 'Review Gradebook',
-          ));
-        }
+      final periodRange = matchedCycleId != null
+          ? calendar.cycleForId(matchedCycleId)
+          : cycle;
+      final daysLeft = periodRange.daysRemainingFrom(now);
+      if (daysLeft >= 0 && daysLeft <= 7) {
+        items.add(ClassroomAttentionItem(
+          kind: ClassroomAttentionKind.cycleClosingSoon,
+          title: '${activePeriod.label} closing in ${daysLeft}d',
+          detail: 'Check remaining scores and Exam marks before rollover.',
+          actionLabel: 'Review Gradebook',
+        ));
       }
     } else {
       final daysLeft = cycle.daysRemainingFrom(now);
