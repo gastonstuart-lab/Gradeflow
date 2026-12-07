@@ -104,6 +104,86 @@ void main() {
   });
 
   testWidgets(
+      'normal Chrome desktop windows align Your week and Within reach above dock with populated timetable',
+      (tester) async {
+    final classes = List.generate(9, (i) => _class('class-$i', 'Class $i'));
+    final now = DateTime.now();
+    final today = now.weekday - 1;
+    final nowMinutes = now.hour * 60 + now.minute;
+    final start1 = (nowMinutes - 15).clamp(0, 1300);
+    final end1 = start1 + 45;
+    final start2 = end1 + 10;
+    final end2 = start2 + 45;
+    final timetable = HomeWeeklyTimetable(name: 'Test timetable', classes: [
+      TimeSlotClass(
+          dayOfWeek: today,
+          startMinutes: start1,
+          endMinutes: end1,
+          title: 'Class 0',
+          classId: 'class-0'),
+      TimeSlotClass(
+          dayOfWeek: today,
+          startMinutes: start2,
+          endMinutes: end2,
+          title: 'Class 1',
+          classId: 'class-1'),
+      TimeSlotClass(
+          dayOfWeek: (today + 1) % 7,
+          startMinutes: 480,
+          endMinutes: 530,
+          title: 'Class 2',
+          classId: 'class-2'),
+    ]);
+
+    final week = find.byKey(const ValueKey('home-your-week'));
+    final shelf = find.byType(PersonalLinkShelf);
+    final calendar = find.byKey(const ValueKey('home-school-calendar'));
+
+    for (final override in [false, true]) {
+      for (final viewport in [
+        const Size(1440, 900),
+        const Size(1440, 820),
+        const Size(1440, 800),
+        const Size(1280, 800),
+        const Size(1864, 892),
+      ]) {
+        size(tester, viewport);
+        await tester.pumpWidget(MaterialApp(
+          theme: darkTheme,
+          home: Scaffold(
+            body: SafeArea(
+              child: TeacherHomeIntegrationPanel(
+                approvedAppearance: true,
+                primaryClass: override ? classes[1] : classes.first,
+                classes: classes,
+                primaryReminder: null,
+                onCustomiseHome: () {},
+                scheduledClassId: 'class-0',
+                onFollowTimetable: () {},
+                timetable: timetable,
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        final weekBottom = tester.getBottomLeft(week).dy;
+        final shelfBottom = tester.getBottomLeft(shelf).dy;
+        final dockTop =
+            viewport.height - OSSpacing.dockHeight - OSSpacing.dockBottomMargin;
+
+        expect(weekBottom, closeTo(shelfBottom, 1),
+            reason: 'override=$override viewport=$viewport');
+        expect(shelfBottom, lessThan(dockTop),
+            reason: 'override=$override viewport=$viewport');
+        expect(tester.getSize(calendar).height, greaterThanOrEqualTo(260),
+            reason: 'calendar spacing preserved at $viewport');
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets(
       'approved Home sends the selected existing class to each class destination',
       (tester) async {
     size(tester);

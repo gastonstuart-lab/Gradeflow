@@ -103,13 +103,17 @@ class ApprovedTeacherHome extends StatelessWidget {
     );
   }
 
-  Widget _header(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
+  Widget _header(BuildContext context) {
+    final compact =
+        TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
+    return Container(
+        padding: EdgeInsets.symmetric(
+            horizontal: 26, vertical: compact ? 6 : 12),
         color: _dark(context)
             ? const Color(0xff0d1d2c)
             : Colors.white.withValues(alpha: .9),
         child: Row(children: [
-          const InstructOSBrandMark(size: 40),
+          InstructOSBrandMark(size: compact ? 34 : 40),
           const SizedBox(width: 10),
           Expanded(
               child: Column(
@@ -159,6 +163,7 @@ class ApprovedTeacherHome extends StatelessWidget {
           ],
         ]),
       );
+  }
 
   void _moveClass(int direction) {
     if (loading || classes.length < 2) return;
@@ -205,7 +210,7 @@ class ApprovedTeacherHome extends StatelessWidget {
             foregroundColor: const Color(0xff164f72),
             padding: EdgeInsets.symmetric(
                 horizontal: phone || compact ? 12 : 20,
-                vertical: phone || compact ? 10 : 16)),
+                vertical: phone || compact ? 8 : 16)),
         onPressed: loading ? null : onOpenClassroom,
         icon: const Icon(Icons.arrow_forward_rounded),
         label: Text(item == null ? 'Choose class' : 'Open Classroom'),
@@ -216,7 +221,7 @@ class ApprovedTeacherHome extends StatelessWidget {
             side: BorderSide(color: Colors.white.withValues(alpha: .42)),
             padding: EdgeInsets.symmetric(
                 horizontal: phone || compact ? 12 : 18,
-                vertical: phone || compact ? 10 : 16)),
+                vertical: phone || compact ? 8 : 16)),
         onPressed: onOpenPlanner,
         icon: const Icon(Icons.schedule_rounded),
         label: Text(phone ? 'Planner' : 'Check Planner'),
@@ -295,7 +300,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                                       size: 112, color: Colors.white)),
                             ]))))),
           Padding(
-              padding: EdgeInsets.all(phone ? 14 : (compact ? 12 : 20)),
+              padding: EdgeInsets.all(phone ? 14 : (compact ? 10 : 20)),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -331,7 +336,8 @@ class ApprovedTeacherHome extends StatelessWidget {
                               if (classes.isNotEmpty && !loading)
                                 SizedBox(
                                     width: 220,
-                                    child: _classSelector(context, item)),
+                                    child: _classSelector(context, item,
+                                        compact: compact)),
                               if (onCustomiseHome != null)
                                 TextButton.icon(
                                   onPressed: onCustomiseHome,
@@ -339,12 +345,18 @@ class ApprovedTeacherHome extends StatelessWidget {
                                       size: 18),
                                   label: const Text('Personalise'),
                                   style: TextButton.styleFrom(
-                                      foregroundColor: Colors.white),
+                                      foregroundColor: Colors.white,
+                                      minimumSize: compact
+                                          ? const Size(0, 34)
+                                          : null,
+                                      tapTargetSize: compact
+                                          ? MaterialTapTargetSize.shrinkWrap
+                                          : null),
                                 ),
                             ],
                           )),
-                    if (timetable != null) _scheduleStatus(),
-                    SizedBox(height: phone || compact ? 8 : 18),
+                    if (timetable != null) _scheduleStatus(compact: compact),
+                    SizedBox(height: phone || compact ? 4 : 18),
                     Row(children: [
                       Expanded(
                         child: AnimatedSwitcher(
@@ -357,7 +369,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: phone ? 27 : 32,
+                              fontSize: phone ? 27 : (compact ? 28 : 32),
                               height: 1.05,
                               color: Colors.white,
                               fontWeight: FontWeight.w900,
@@ -410,7 +422,7 @@ class ApprovedTeacherHome extends StatelessWidget {
     );
   }
 
-  Widget _scheduleStatus() {
+  Widget _scheduleStatus({bool compact = false}) {
     final now = DateTime.now();
     final sequence = HomeTeachingSequence.fromSchedule(timetable!.classes, now,
         combineConsecutivePeriods: combineConsecutivePeriods);
@@ -428,11 +440,12 @@ class ApprovedTeacherHome extends StatelessWidget {
         'Next: ${following.title} · ${clock(following.startAt)}';
     final isFollowing = scheduledClassId != null && primaryClass?.classId == scheduledClassId;
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: EdgeInsets.only(top: compact ? 6 : 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            padding: EdgeInsets.symmetric(
+                horizontal: 9, vertical: compact ? 3 : 5),
             decoration: BoxDecoration(color: Colors.white.withValues(alpha: .17),
               borderRadius: BorderRadius.circular(8)),
             child: Text(current != null ? 'TEACHING NOW' : 'UP NEXT',
@@ -440,8 +453,16 @@ class ApprovedTeacherHome extends StatelessWidget {
           ),
           Text(current != null ? '$until remaining' : 'Starts in $until',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          if (compact && scheduledClassId != null && !isFollowing)
+            TextButton(onPressed: onFollowTimetable,
+              style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 22),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              child: const Text('Return to scheduled class')),
         ]),
-        const SizedBox(height: 5),
+        SizedBox(height: compact ? 3 : 5),
         Text('${moment.title} · ${clock(moment.startAt)}–${clock(moment.endAt)}',
           maxLines: 2, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white70, fontSize: 13)),
@@ -450,7 +471,7 @@ class ApprovedTeacherHome extends StatelessWidget {
         if (scheduledClassId == null)
           const Text('Schedule entry not linked to a unique saved class.',
             style: TextStyle(color: Colors.white70, fontSize: 12))
-        else if (!isFollowing)
+        else if (!compact && !isFollowing)
           TextButton(onPressed: onFollowTimetable,
             style: TextButton.styleFrom(foregroundColor: Colors.white),
             child: const Text('Return to scheduled class')),
@@ -458,7 +479,8 @@ class ApprovedTeacherHome extends StatelessWidget {
     );
   }
 
-  Widget _classSelector(BuildContext context, Class? item) =>
+  Widget _classSelector(BuildContext context, Class? item,
+          {bool compact = false}) =>
       DropdownButtonFormField<String>(
         key: ValueKey('home-class-selector-${item?.classId}'),
         initialValue: classes.any((c) => c.classId == item?.classId)
@@ -472,17 +494,18 @@ class ApprovedTeacherHome extends StatelessWidget {
           color: Colors.white,
           fontSize: 13,
         ),
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Selected class',
           filled: true,
-          fillColor: Color(0xff123f57),
-          labelStyle: TextStyle(
+          fillColor: const Color(0xff123f57),
+          labelStyle: const TextStyle(
               fontFamily: appFontFamily, color: Color(0xffd6e6ef)),
-          floatingLabelStyle: TextStyle(
+          floatingLabelStyle: const TextStyle(
               fontFamily: appFontFamily, color: Color(0xffd6e6ef)),
-          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          contentPadding: EdgeInsets.symmetric(
+              horizontal: 12, vertical: compact ? 6 : 8),
           isDense: true,
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
         ),
         items: [
           for (final c in classes)
@@ -510,16 +533,22 @@ class ApprovedTeacherHome extends StatelessWidget {
         onUploadTimetable: onUploadTimetable,
         combineConsecutivePeriods: combineConsecutivePeriods,
         onCombineConsecutivePeriodsChanged: onCombineConsecutivePeriodsChanged,
+        compact: TeacherHomePresentation.compactDesktop(
+            MediaQuery.sizeOf(context)),
       );
 
-  Widget _destinations(BuildContext context) => PersonalLinkShelf(actions: {
-    'grades': loading ? null : onOpenGrades,
-    'students': loading ? null : onOpenStudents,
-    'studio': () => context.push(AppRoutes.whiteboard),
-    'classroom': loading ? null : onOpenClassroom,
-    'ied': onOpenIedStudio,
-    'science': onOpenScience,
-  });
+  Widget _destinations(BuildContext context) => PersonalLinkShelf(
+        compact: TeacherHomePresentation.compactDesktop(
+            MediaQuery.sizeOf(context)),
+        actions: {
+          'grades': loading ? null : onOpenGrades,
+          'students': loading ? null : onOpenStudents,
+          'studio': () => context.push(AppRoutes.whiteboard),
+          'classroom': loading ? null : onOpenClassroom,
+          'ied': onOpenIedStudio,
+          'science': onOpenScience,
+        },
+      );
 
   Widget _calendar(BuildContext context, DateTime now,
       {required bool compact}) {

@@ -82,7 +82,7 @@ class TeacherHomePresentation extends StatelessWidget {
             final horizontal = math.max(inset, (viewport.maxWidth - 1380) / 2);
             final wide = viewport.maxWidth - horizontal * 2 >= 900;
             final compact = wide && compactDesktop(MediaQuery.sizeOf(context));
-            final gap = compact ? 8.0 : 18.0;
+            final gap = compact ? 6.0 : 18.0;
             final dockClearance = (compact ? 12 : 24) +
                 OSSpacing.dockHeight +
                 OSSpacing.dockBottomMargin;
@@ -99,7 +99,14 @@ class TeacherHomePresentation extends StatelessWidget {
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                      horizontal, phone || compact ? 12 : 38, horizontal, 0),
+                      horizontal,
+                      phone
+                          ? 12
+                          : compact
+                              ? 8
+                              : 38,
+                      horizontal,
+                      0),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,7 +166,7 @@ class TeacherHomePresentation extends StatelessWidget {
                         }),
                         SizedBox(
                             height: compact
-                                ? 8
+                                ? 6
                                 : phone
                                     ? 10
                                     : 14),
