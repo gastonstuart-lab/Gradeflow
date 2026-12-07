@@ -17,6 +17,8 @@ class PeriodParticipationDialog extends StatefulWidget {
     this.initialStudentId,
     this.scheduledLesson,
     this.periodLabel,
+    this.pendingRolloverCycleLabel,
+    this.onOpenGradebook,
   });
 
   final ParticipationPeriodRecorder transaction;
@@ -24,6 +26,8 @@ class PeriodParticipationDialog extends StatefulWidget {
   final String? initialStudentId;
   final ScheduledLessonBinding? scheduledLesson;
   final String? periodLabel;
+  final String? pendingRolloverCycleLabel;
+  final VoidCallback? onOpenGradebook;
 
   @override
   State<PeriodParticipationDialog> createState() =>
@@ -41,6 +45,10 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
   BehaviourPolicyConfig _policyConfig = BehaviourPolicyConfig.defaults();
   String? _policyLoadedOwnerId;
 
+  bool get _rolloverBlocked =>
+      widget.pendingRolloverCycleLabel != null &&
+      widget.pendingRolloverCycleLabel!.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -51,8 +59,14 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
     var snap = await widget.transaction.store.load();
     if (_policyLoadedOwnerId != snap.ownerId) {
       _policyLoadedOwnerId = snap.ownerId;
-      _policyConfig =
-          await BehaviourPolicyPreferences(ownerId: snap.ownerId).load();
+      BehaviourPolicyPreferences(ownerId: snap.ownerId).load().then(
+        (loaded) {
+          if (mounted) {
+            setState(() => _policyConfig = loaded);
+          }
+        },
+        onError: (_) {},
+      );
     }
     if (!mounted) return snap;
 
@@ -65,7 +79,7 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
         _select(matching);
         return snap;
       }
-      if (!snap.sealed && widget.students.isNotEmpty) {
+      if (!snap.sealed && !_rolloverBlocked && widget.students.isNotEmpty) {
         final scope = (
           ownerId: snap.ownerId,
           classId: snap.classId,
@@ -308,7 +322,7 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
   }
 
   Future<void> _start(ParticipationPeriodSnapshot before) async {
-    if (_saving || _unconfirmed) return;
+    if (_saving || _unconfirmed || _rolloverBlocked) return;
     final scope = (
       ownerId: before.ownerId,
       classId: before.classId,
@@ -406,6 +420,45 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                           ? 'Could not open the participation gradebook.'
                           : 'Loading saved lessons…'),
                     if (snapshot != null) ...[
+                      if (_rolloverBlocked)
+                        Container(
+                          key: const ValueKey('participation-rollover-guard'),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .tertiaryContainer
+                                .withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Confirm rollover before recording new lessons',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${widget.periodLabel ?? 'The active period'} has ended. Archive it and start ${widget.pendingRolloverCycleLabel} in Gradebook so previous marks stay separate.',
+                              ),
+                              if (widget.onOpenGradebook != null) ...[
+                                const SizedBox(height: 8),
+                                FilledButton(
+                                  onPressed: () {
+                                    Navigator.pop(context);
+                                    widget.onOpenGradebook!();
+                                  },
+                                  child: const Text('Open Gradebook'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -414,13 +467,14 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                             onPressed: _saving ||
                                     _unconfirmed ||
                                     snapshot.sealed ||
+                                    _rolloverBlocked ||
                                     widget.students.isEmpty ||
                                     _error != null
                                 ? null
                                 : () => _start(snapshot),
                             child: const Text('Start lesson'),
                           ),
-                          if (!snapshot.sealed)
+                          if (!snapshot.sealed && !_rolloverBlocked)
                             OutlinedButton.icon(
                               key: const ValueKey('customize-behaviour-policy-btn'),
                               onPressed: _saving
@@ -485,8 +539,10 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                               ? null
                               : (id) => setState(() => _studentId = id),
                         ),
-                        if (snapshot.sealed)
-                          const Text('This grading period is read only.')
+                        if (snapshot.sealed || _rolloverBlocked)
+                          Text(snapshot.sealed
+                              ? 'This grading period is read only.'
+                              : 'Confirm rollover to ${widget.pendingRolloverCycleLabel} in Gradebook before recording participation.')
                         else
                           Expanded(
                             child: ParticipationTeacherPanel(

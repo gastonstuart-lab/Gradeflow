@@ -1,3 +1,4 @@
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,12 +9,14 @@ import 'package:gradeflow/models/academic_calendar.dart';
 import 'package:gradeflow/models/cover_handover.dart';
 import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/repositories/grading_period_repository.dart';
+import 'package:gradeflow/repositories/period_gradebook_adapter.dart';
 import 'package:gradeflow/screens/period_gradebook_workspace.dart';
 import 'package:gradeflow/screens/school_data_inbox_screen.dart';
 import 'package:gradeflow/services/academic_calendar_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/classroom_lesson_context.dart';
+import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/services/grading_period_participation_store.dart';
 import 'package:gradeflow/services/grading_period_service.dart';
 import 'package:gradeflow/services/grading_period_ui_controller.dart';
@@ -461,6 +464,368 @@ void main() {
             .score,
         88,
       );
+    });
+
+    testWidgets(
+        'blocks silent writes across cycle rollover until confirmed, keeps Undo separate, and exports verified old vs active Excel values',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repo = InMemoryGradingPeriodRepository(ownerId: 'owner');
+      final baseData = fixture.legacy();
+      final legacyWithMark = GradebookDataset(
+        ownerId: baseData.ownerId,
+        classId: baseData.classId,
+        className: baseData.className,
+        subject: baseData.subject,
+        groupNumber: baseData.groupNumber,
+        schoolYear: baseData.schoolYear,
+        term: baseData.term,
+        courseworkWeightPercent: 40,
+        students: baseData.students,
+        categories: [
+          for (final name in ['Quiz', 'Classwork', 'Homework', 'Participation'])
+            fixture.category(name, 25),
+        ],
+        assessments: baseData.assessments,
+        scores: [
+          for (final s in baseData.scores)
+            s.studentId == 'one' && s.gradeItemId == 'quiz1'
+                ? s.copyWith(score: 80)
+                : s,
+        ],
+        exams: baseData.exams,
+      );
+
+      final gs = GradingPeriodService(repo);
+      await gs.adoptLegacy(
+        dataset: legacyWithMark,
+        periodId: 'old',
+        label: 'Original',
+        at: DateTime.utc(2026, 8, 25),
+      );
+      await gs.rollover(
+        classId: 'class',
+        periodId: 'old',
+        expectedRevision: 0,
+        nextPeriodId: 'p1',
+        label: 'Semester 1 — Midterm',
+        at: DateTime.utc(2026, 9, 1),
+      );
+      // Seed an explicit known old mark (80) in Semester 1 — Midterm.
+      final p1Session = GradingPeriodUiController(repo, 'class');
+      await p1Session.initialize();
+      addTearDown(p1Session.dispose);
+      final p1Adapter =
+          PeriodGradebookAdapter(p1Session, fixture.classRecord());
+      final p1Workspace = GradebookWorkspace(p1Adapter, 'class');
+      await p1Workspace.load();
+      addTearDown(p1Workspace.dispose);
+      final p1Quiz1 =
+          p1Workspace.items.firstWhere((a) => a.gradeItemId == 'p1:quiz:1');
+      for (final item in p1Workspace.categoryItems(p1Quiz1.categoryId)) {
+        await p1Workspace.saveScore('one', item, 80, 'teacher@example.invalid');
+      }
+
+      final calendar = AcademicCalendarConfig.defaultsFor(DateTime(2026, 9, 10));
+      final newCycleNow =
+          DateTime(2026, 11, 16, 9, 25); // Mon in Semester 1 — Final (starts Nov 14)
+      final pending = ClassroomLessonContextResolver.pendingCycleRollover(
+        calendar: calendar,
+        book: (await repo.load('class'))!,
+        now: newCycleNow,
+      );
+      expect(pending, isNotNull);
+      expect(pending!.currentPeriodLabel, 'Semester 1 — Midterm');
+      expect(pending.nextCycle.label, 'Semester 1 — Final');
+
+      // 1. Opening scheduled participation in new cycle while Midterm is open must NOT auto-start or roll over.
+      final p1Store = GradingPeriodParticipationStore(
+        repo,
+        classId: 'class',
+        periodId: 'p1',
+        categoryId: 'p1:participation',
+        reservedDefaultIds: [
+          for (var n = 1; n <= 6; n++) 'p1:participation:$n',
+        ],
+      );
+      final scheduled = ScheduledLessonBinding(
+        occurrenceId: 'sched-2026-11-02-0910',
+        startsAtUtc: DateTime.utc(2026, 11, 2, 1, 10),
+        endsAtUtc: DateTime.utc(2026, 11, 2, 2, 0),
+        timeLabel: '09:10–10:00',
+        title: 'Science 3B',
+      );
+      final students = legacyWithMark.students;
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PeriodParticipationDialog(
+            transaction: ParticipationPeriodTransaction(p1Store),
+            students: students,
+            initialStudentId: 'one',
+            scheduledLesson: scheduled,
+            periodLabel: 'Semester 1 — Midterm',
+            pendingRolloverCycleLabel: pending.nextCycle.label,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('participation-rollover-guard')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('participation-score')), findsNothing);
+      expect((await p1Store.load()).lessons, isEmpty);
+      expect((await repo.load('class'))!.activePeriodId, 'p1');
+
+      // 2. Classroom quick-grade entry must also block silent writes into the expired-cycle period.
+      final auth = AuthService();
+      await auth.login('teacher@example.invalid', 'pw');
+      await tester.pumpWidget(ChangeNotifierProvider<AuthService>.value(
+        value: auth,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ClassroomGradeEntry(
+              classId: 'class',
+              studentId: 'one',
+              enablePeriodQuickGrade: true,
+              pendingRolloverCycleLabel: pending.nextCycle.label,
+              loadPeriod: () =>
+                  loadClassroomPeriodEntry(repo, fixture.classRecord()),
+              openLegacy: () {},
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('classroom-grade-rollover-guard')),
+          findsOneWidget);
+      expect(find.byType(ClassroomQuickGradeEditor), findsNothing);
+
+      // 3. Confirm rollover explicitly into Semester 1 — Final (p2).
+      final preRollBook = (await repo.load('class'))!;
+      await gs.rollover(
+        classId: 'class',
+        periodId: 'p1',
+        expectedRevision: preRollBook.revision,
+        nextPeriodId: 'p2',
+        label: 'Semester 1 — Final',
+        at: newCycleNow.toUtc(),
+      );
+
+      // 4. Scheduled lesson now writes participation into p2; deduction + undo only affect p2.
+      final p2Store = GradingPeriodParticipationStore(
+        repo,
+        classId: 'class',
+        periodId: 'p2',
+        categoryId: 'p2:participation',
+        reservedDefaultIds: [
+          for (var n = 1; n <= 6; n++) 'p2:participation:$n',
+        ],
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PeriodParticipationDialog(
+            transaction: ParticipationPeriodTransaction(p2Store),
+            students: students,
+            initialStudentId: 'one',
+            scheduledLesson: scheduled,
+            periodLabel: 'Semester 1 — Final',
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final dedBtn =
+          find.byKey(ValueKey('incident-${BehaviourReason.values.first.name}'));
+      await tester.ensureVisible(dedBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(dedBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('90 / 100'), findsOneWidget);
+
+      // 5. Enter academic Quiz 1 = 94 in p2 via GradebookWorkspace on PeriodGradebookAdapter, reload, and verify academic Undo leaves participation (90) intact.
+      final p2Session = GradingPeriodUiController(repo, 'class');
+      await p2Session.initialize();
+      addTearDown(p2Session.dispose);
+      final adapter = PeriodGradebookAdapter(p2Session, fixture.classRecord());
+      final p2Workspace = GradebookWorkspace(adapter, 'class');
+      await p2Workspace.load();
+      addTearDown(p2Workspace.dispose);
+      final quiz1 =
+          p2Workspace.items.firstWhere((a) => a.gradeItemId == 'p2:quiz:1');
+      for (final item in p2Workspace.categoryItems(quiz1.categoryId)) {
+        await p2Workspace.saveScore('one', item, 94, 'teacher@example.invalid');
+      }
+      // Reload fresh session and confirm 94 + participation 90 persisted in p2 while p1 kept 80.
+      final reloadedSession = GradingPeriodUiController(repo, 'class');
+      await reloadedSession.initialize();
+      addTearDown(reloadedSession.dispose);
+      expect(
+        reloadedSession.book!.active.dataset.scores
+            .where((s) => s.studentId == 'one' && s.gradeItemId == 'p2:quiz:1')
+            .single
+            .score,
+        94,
+      );
+      expect(
+        reloadedSession.book!.active.dataset.scores
+            .where((s) =>
+                s.studentId == 'one' && s.gradeItemId == 'p2:participation:1')
+            .single
+            .score,
+        90,
+      );
+      expect(
+        reloadedSession.book!.periods
+            .firstWhere((p) => p.periodId == 'p1')
+            .dataset
+            .scores
+            .where((s) => s.studentId == 'one' && s.gradeItemId == 'p1:quiz:1')
+            .single
+            .score,
+        80,
+      );
+
+      // Academic Undo in p2 reverts the last quiz score only; p2 participation stays 90 and p1 stays 80.
+      expect(p2Workspace.canUndo, isTrue);
+      final undoneQuizId = p2Workspace.categoryItems(quiz1.categoryId).last.gradeItemId;
+      await p2Workspace.undoLastEdit();
+      final afterUndo = (await repo.load('class'))!;
+      expect(
+        afterUndo.active.dataset.scores
+            .where((s) => s.studentId == 'one' && s.gradeItemId == undoneQuizId)
+            .firstOrNull
+            ?.score,
+        isNull,
+      );
+      expect(
+        afterUndo.active.dataset.scores
+            .where((s) =>
+                s.studentId == 'one' && s.gradeItemId == 'p2:participation:1')
+            .single
+            .score,
+        90,
+      );
+      // Re-enter 94 for active period Excel verification.
+      await p2Workspace.saveScore(
+          'one',
+          p2Workspace.categoryItems(quiz1.categoryId).last,
+          94,
+          'teacher@example.invalid');
+
+      // Re-open participation after academic edits, deduct -> 80, then tap participation Undo -> 90; academic 94 and p1 stay intact.
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PeriodParticipationDialog(
+            key: const ValueKey('participation-reopened'),
+            transaction: ParticipationPeriodTransaction(p2Store),
+            students: students,
+            initialStudentId: 'one',
+            scheduledLesson: scheduled,
+            periodLabel: 'Semester 1 — Final',
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final dedBtnAgain =
+          find.byKey(ValueKey('incident-${BehaviourReason.values.first.name}'));
+      await tester.ensureVisible(dedBtnAgain);
+      await tester.pumpAndSettle();
+      await tester.tap(dedBtnAgain);
+      await tester.pumpAndSettle();
+      expect(find.text('80 / 100'), findsOneWidget);
+
+      final undoParticipationBtn = find.text('Undo last change');
+      await tester.ensureVisible(undoParticipationBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(undoParticipationBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('90 / 100'), findsOneWidget);
+
+      final afterParticipationUndo = (await repo.load('class'))!;
+      expect(
+        afterParticipationUndo.active.dataset.scores
+            .where((s) => s.studentId == 'one' && s.gradeItemId == 'p2:quiz:1')
+            .single
+            .score,
+        94,
+      );
+      expect(
+        afterParticipationUndo.active.dataset.scores
+            .where((s) =>
+                s.studentId == 'one' && s.gradeItemId == 'p2:participation:1')
+            .single
+            .score,
+        90,
+      );
+      expect(
+        afterParticipationUndo.periods
+            .firstWhere((p) => p.periodId == 'p1')
+            .dataset
+            .scores
+            .where((s) => s.studentId == 'one' && s.gradeItemId == 'p1:quiz:1')
+            .single
+            .score,
+        80,
+      );
+
+      // 6. Export both active (p2) and historical (p1) Excel files and inspect actual cell values.
+      final exported = <String, Uint8List>{};
+      final exportSession = GradingPeriodUiController(repo, 'class');
+      await exportSession.initialize();
+      addTearDown(exportSession.dispose);
+
+      await tester.pumpWidget(MaterialApp(
+        home: PeriodGradebookWorkspace(
+          session: exportSession,
+          classRecord: fixture.classRecord(),
+          export: (bytes, name) async {
+            exported[name] = bytes;
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('period-export-active-btn')));
+      await tester.pumpAndSettle();
+      expect(exported.containsKey('gradebook_class_p2.xlsx'), isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('period-p2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Semester 1 — Midterm · Archived').last);
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.byKey(const ValueKey('period-export-historical-btn')));
+      await tester.pumpAndSettle();
+      expect(exported.containsKey('historical_class_p1.xlsx'), isTrue);
+
+      String cellDump(Uint8List bytes) {
+        final book = Excel.decodeBytes(bytes);
+        final values = <String>[];
+        for (final sheet in book.tables.values) {
+          for (final row in sheet.rows) {
+            for (final cell in row) {
+              if (cell?.value != null) values.add('${cell!.value}');
+            }
+          }
+        }
+        return values.join('|');
+      }
+
+      final activeCells = cellDump(exported['gradebook_class_p2.xlsx']!);
+      final historicalCells = cellDump(exported['historical_class_p1.xlsx']!);
+
+      expect(activeCells, contains('94'));
+      expect(activeCells, contains('90'));
+      expect(activeCells, isNot(contains('|80|')));
+
+      expect(historicalCells, contains('80'));
+      expect(historicalCells, isNot(contains('94')));
     });
   });
 }

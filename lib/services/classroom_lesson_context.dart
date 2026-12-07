@@ -51,11 +51,26 @@ class ScheduledLessonBinding {
   });
 }
 
+class PendingCycleRollover {
+  final String currentPeriodId;
+  final String currentPeriodLabel;
+  final AcademicCycleRange currentCycleRange;
+  final AcademicCycleRange nextCycle;
+
+  const PendingCycleRollover({
+    required this.currentPeriodId,
+    required this.currentPeriodLabel,
+    required this.currentCycleRange,
+    required this.nextCycle,
+  });
+}
+
 class ClassroomLessonContext {
   final AcademicCalendarConfig calendar;
   final AcademicCycleRange calendarCycle;
   final GradingPeriod? activePeriod;
   final bool hasNativePeriod;
+  final PendingCycleRollover? pendingRollover;
   final ScheduledLessonBinding? activeScheduledLesson;
   final HomeTeachingMoment? currentTimetableMoment;
   final Class? currentTimetableClass;
@@ -66,6 +81,7 @@ class ClassroomLessonContext {
     required this.calendarCycle,
     required this.activePeriod,
     required this.hasNativePeriod,
+    this.pendingRollover,
     required this.activeScheduledLesson,
     required this.currentTimetableMoment,
     required this.currentTimetableClass,
@@ -175,6 +191,11 @@ class ClassroomLessonContextResolver {
     final activePeriod = book?.active;
     final hasNativePeriod = activePeriod != null &&
         activePeriod.policyVersion == GradingPeriod.nativeCalculationVersion;
+    final pendingRollover = ClassroomLessonContextResolver.pendingCycleRollover(
+      calendar: calendar,
+      book: book,
+      now: now,
+    );
 
     final attention = buildAttentionItems(
       classItem: classItem,
@@ -195,10 +216,37 @@ class ClassroomLessonContextResolver {
       calendarCycle: cycle,
       activePeriod: activePeriod,
       hasNativePeriod: hasNativePeriod,
+      pendingRollover: pendingRollover,
       activeScheduledLesson: activeLesson,
       currentTimetableMoment: moment,
       currentTimetableClass: scheduledClass,
       attentionItems: attention,
+    );
+  }
+
+  static PendingCycleRollover? pendingCycleRollover({
+    required AcademicCalendarConfig calendar,
+    required GradingPeriodBook? book,
+    required DateTime now,
+  }) {
+    final activePeriod = book?.active;
+    if (book == null || activePeriod == null) return null;
+    final matchedCycleId = AcademicCycleId.matchLabel(activePeriod.label);
+    if (matchedCycleId == null) return null;
+    final periodRange = calendar.cycleForId(matchedCycleId);
+    final daysAfterClose = DateTime(now.year, now.month, now.day)
+        .difference(periodRange.normalizedEnd)
+        .inDays;
+    if (daysAfterClose <= 0) return null;
+    final nextCycle = calendar.suggestNextCycle(
+      book.periods.map((p) => p.label),
+    );
+    if (nextCycle.id == matchedCycleId) return null;
+    return PendingCycleRollover(
+      currentPeriodId: activePeriod.periodId,
+      currentPeriodLabel: activePeriod.label,
+      currentCycleRange: periodRange,
+      nextCycle: nextCycle,
     );
   }
 
@@ -219,33 +267,31 @@ class ClassroomLessonContextResolver {
     final activePeriod = book?.active;
 
     // 1. Check whether active grading period belongs to an older block whose calendar window closed.
-    if (activePeriod != null) {
+    final pendingRollover = pendingCycleRollover(
+      calendar: calendar,
+      book: book,
+      now: now,
+    );
+    if (pendingRollover != null) {
+      items.add(ClassroomAttentionItem(
+        kind: ClassroomAttentionKind.rolloverReady,
+        title: 'Finalize ${pendingRollover.currentPeriodLabel}',
+        detail:
+            'Cycle window ended. Archive scores & start ${pendingRollover.nextCycle.label}.',
+        actionLabel: 'Open Gradebook',
+      ));
+    } else if (activePeriod != null) {
       final matchedCycleId = AcademicCycleId.matchLabel(activePeriod.label);
       if (matchedCycleId != null) {
         final periodRange = calendar.cycleForId(matchedCycleId);
-        final daysAfterClose =
-            DateTime(now.year, now.month, now.day).difference(periodRange.normalizedEnd).inDays;
-        final nextCycle = calendar.suggestNextCycle(
-          book!.periods.map((p) => p.label),
-        );
-        if (daysAfterClose > 0 && nextCycle.id != matchedCycleId) {
+        final daysLeft = periodRange.daysRemainingFrom(now);
+        if (daysLeft >= 0 && daysLeft <= 7) {
           items.add(ClassroomAttentionItem(
-            kind: ClassroomAttentionKind.rolloverReady,
-            title: 'Finalize ${activePeriod.label}',
-            detail:
-                'Cycle window ended. Archive scores & start ${nextCycle.label}.',
-            actionLabel: 'Open Gradebook',
+            kind: ClassroomAttentionKind.cycleClosingSoon,
+            title: '${activePeriod.label} closing in ${daysLeft}d',
+            detail: 'Check remaining scores and Exam marks before rollover.',
+            actionLabel: 'Review Gradebook',
           ));
-        } else {
-          final daysLeft = periodRange.daysRemainingFrom(now);
-          if (daysLeft >= 0 && daysLeft <= 7) {
-            items.add(ClassroomAttentionItem(
-              kind: ClassroomAttentionKind.cycleClosingSoon,
-              title: '${activePeriod.label} closing in ${daysLeft}d',
-              detail: 'Check remaining scores and Exam marks before rollover.',
-              actionLabel: 'Review Gradebook',
-            ));
-          }
         }
       }
     } else {
