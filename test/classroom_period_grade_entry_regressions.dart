@@ -5,8 +5,11 @@ import 'package:gradeflow/components/classroom/classroom_seat_panel.dart';
 import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/repositories/grading_period_repository.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/screens/native_gradebook_screen.dart';
 import 'package:gradeflow/screens/period_gradebook_workspace.dart';
+import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/grading_period_service.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'grading_period_test.dart' as fixture;
 
@@ -205,6 +208,71 @@ void classroomPeriodGradeEntryTests() {
               .onPressed,
           isNull);
       expect(legacyOpened, isFalse);
+    });
+
+    testWidgets(
+        'main NativeGradebookScreen opens active period for native classes and blocks on failure without legacy fallback',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = await repository(native: true);
+      await tester.pumpWidget(MaterialApp(
+        home: NativeGradebookScreen(
+          classId: 'class',
+          loadPeriod: () =>
+              loadClassroomPeriodEntry(repo, fixture.classRecord()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(PeriodGradebookWorkspace), findsOneWidget);
+      final workspace = tester.widget<PeriodGradebookWorkspace>(
+          find.byType(PeriodGradebookWorkspace));
+      expect(workspace.session.selectedId, 'new');
+      expect(find.text('Student scores'), findsOneWidget);
+
+      await tester.pumpWidget(MaterialApp(
+        home: NativeGradebookScreen(
+          classId: 'class',
+          loadPeriod: () async => throw StateError('network failed'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(PeriodGradebookWorkspace), findsNothing);
+      expect(find.textContaining('Could not load the active grading period'),
+          findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Export Excel'), findsNothing);
+    });
+
+    testWidgets(
+        'main NativeGradebookScreen preserves legacy flow when no native period is adopted',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await RepositoryFactory.instance.saveClasses([fixture.classRecord()]);
+      await RepositoryFactory.instance
+          .saveStudents('class', fixture.legacy().students);
+      final classes = ClassService();
+      await classes.loadClasses('owner');
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ClassService>.value(
+          value: classes,
+          child: MaterialApp(
+            home: NativeGradebookScreen(
+              classId: 'class',
+              loadPeriod: () async => null,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PeriodGradebookWorkspace), findsNothing);
+      expect(find.text('Gradebook'), findsOneWidget);
+      expect(find.text('Export Excel'), findsOneWidget);
     });
   });
 }

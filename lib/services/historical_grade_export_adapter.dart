@@ -25,19 +25,48 @@ class HistoricalGradeExportAdapter {
   }) {
     if (!archive.isSealed)
       throw StateError('Historical export requires a sealed period');
-    if (archive.dataset.ownerId != ownerId ||
-        archive.dataset.classId != classId) {
+    return _generatePeriodXlsxInternal(
+      archive,
+      ownerId: ownerId,
+      classId: classId,
+      studentId: studentId,
+    );
+  }
+
+  /// Exports either an active or sealed grading period using its self-contained
+  /// snapshot and calculation policy.
+  Uint8List generatePeriodXlsx(
+    GradingPeriod period, {
+    required String ownerId,
+    required String classId,
+    String? studentId,
+  }) =>
+      _generatePeriodXlsxInternal(
+        period,
+        ownerId: ownerId,
+        classId: classId,
+        studentId: studentId,
+      );
+
+  Uint8List _generatePeriodXlsxInternal(
+    GradingPeriod period, {
+    required String ownerId,
+    required String classId,
+    String? studentId,
+  }) {
+    if (period.dataset.ownerId != ownerId ||
+        period.dataset.classId != classId) {
       throw StateError('Historical export scope mismatch');
     }
-    final data = archive.dataset;
+    final data = period.dataset;
     final students = data.students
         .where((s) => studentId == null || s.studentId == studentId)
         .toList();
     if (studentId != null && students.isEmpty)
       throw ArgumentError('Unknown archived student');
     final excel = Excel.decodeBytes(_export.generateXlsx(students,
-        data.categories.where((c) => c.isActive).toList(), calculate(archive)));
-    if (archive.policyVersion == GradingPeriod.nativeCalculationVersion) {
+        data.categories.where((c) => c.isActive).toList(), calculate(period)));
+    if (period.policyVersion == GradingPeriod.nativeCalculationVersion) {
       final sheet = excel.sheets[excel.getDefaultSheet()]!;
       final split = data.courseworkWeightPercent!;
       final count = data.categories.where((c) => c.isActive).length;
@@ -47,7 +76,7 @@ class HistoricalGradeExportAdapter {
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: 4 + count, rowIndex: 0)).value =
           TextCellValue('Exam Score (${fmt(100 - split)}%)');
     }
-    _metadata(excel, [archive]);
+    _metadata(excel, [period]);
     return Uint8List.fromList(excel.encode()!);
   }
 

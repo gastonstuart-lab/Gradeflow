@@ -866,6 +866,17 @@ class _GradebookScreenState extends State<GradebookScreen> {
               final ok = await scores.undoLastChange(userId, widget.classId);
               if (!mounted) return;
               if (ok) {
+                for (final entry in _controllers.entries) {
+                  final sep = entry.key.indexOf('::');
+                  if (sep <= 0) continue;
+                  final gid = entry.key.substring(0, sep);
+                  final sid = entry.key.substring(sep + 2);
+                  final text = _scoreFieldText(scores.getScore(sid, gid)?.score);
+                  if (entry.value.text != text) {
+                    entry.value.text = text;
+                  }
+                }
+                setState(() {});
                 _showSuccess('Undid last score change');
               } else {
                 _showError('Nothing to undo');

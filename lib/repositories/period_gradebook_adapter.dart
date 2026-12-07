@@ -13,6 +13,7 @@ import 'data_repository.dart';
 class PeriodGradebookAdapter implements DataRepository {
   final GradingPeriodUiController session;
   final Class classRecord;
+  final Map<String, List<ChangeHistory>> _historyByPeriod = {};
   PeriodGradebookAdapter(this.session, this.classRecord) {
     if (classRecord.classId != session.classId ||
         classRecord.teacherId != session.repository.ownerId)
@@ -21,6 +22,9 @@ class PeriodGradebookAdapter implements DataRepository {
   void _scope(String id) {
     if (id != session.classId) throw StateError('Wrong class');
   }
+
+  List<ChangeHistory> _periodHistory() =>
+      _historyByPeriod.putIfAbsent(session.selected.periodId, () => []);
 
   @override
   Future<List<Class>> loadClasses() async => [classRecord];
@@ -86,13 +90,24 @@ class PeriodGradebookAdapter implements DataRepository {
   Future<List<ChangeHistory>> loadScoreHistory(String id,
       {int limit = 100}) async {
     _scope(id);
-    return [];
+    return _periodHistory().take(limit).toList();
   }
 
   @override
   Future<void> addScoreHistory(String id, ChangeHistory entry,
       {int maxEntries = 100}) async {
     _scope(id);
+    final history = _periodHistory();
+    history.insert(0, entry);
+    if (history.length > maxEntries) {
+      history.removeRange(maxEntries, history.length);
+    }
+  }
+
+  @override
+  Future<void> deleteScoreHistoryEntry(String id, String changeId) async {
+    _scope(id);
+    _periodHistory().removeWhere((entry) => entry.changeId == changeId);
   }
 
   @override

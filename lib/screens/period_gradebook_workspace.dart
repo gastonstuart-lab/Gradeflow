@@ -147,6 +147,34 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
                       onPressed: session.locked ? null : widget.onParticipation,
                       icon: const Icon(Icons.fact_check_outlined),
                       label: const Text('Private participation')),
+                if (!session.selected.isSealed)
+                  OutlinedButton.icon(
+                      key: const ValueKey('period-export-active-btn'),
+                      onPressed: session.busy
+                          ? null
+                          : () async {
+                              try {
+                                final bytes = HistoricalGradeExportAdapter()
+                                    .generatePeriodXlsx(session.selected,
+                                        ownerId: session.repository.ownerId,
+                                        classId: session.classId);
+                                await widget.export(bytes,
+                                    'gradebook_${session.classId}_${session.selected.periodId}.xlsx');
+                                if (mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'Period Excel exported')));
+                              } catch (_) {
+                                if (mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'Export failed. Reload and try again.')));
+                              }
+                            },
+                      icon: const Icon(Icons.download, size: 18),
+                      label: const Text('Export Excel')),
                 if (session.selected.isSealed)
                   OutlinedButton.icon(
                       key: const ValueKey('period-export-historical-btn'),
