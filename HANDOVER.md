@@ -1,5 +1,29 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — Surface Pro continuation handover (8 December 2026)
+
+**Status: desktop session paused cleanly with zero code edits; use this checkpoint to resume directly on the Surface Pro.**
+
+- **Desktop checkout left clean:** `commercial-basic/teacher-journey-parity` @ `2049287eccad161495648cb34f52c172f5f70efb` (`[behind 2]` from `origin/commercial-basic/teacher-journey-parity` `e952e72`; clean working tree, no stashes).
+- **Superseded 1 Dec PR #190 baseline reconciled (do not repeat):**
+  - Confirmed `a5f927f` (`classroom-experience-v2/combined-release`, PR #190) and `e952e72` (Issue #195 invalid/overlapping timetable import correction) are both already ancestors of `origin/preview/teacher-pilot-combined` (`07d3513`), and `e952e72` is already an ancestor of `origin/main` (`93020e5`).
+  - Confirmed `lib/screens/login_screen.dart` on `origin/preview/teacher-pilot-combined` (`07d3513`) already includes email/password registration and password reset (`_handlePasswordReset`).
+- **Confirmed remote heads & CI/preview status (8 Dec 2026):**
+  - `origin/main`: `93020e5` (*Fit Teacher Home in windowed desktop mode*).
+  - **Draft [PR #216](https://github.com/gastonstuart-lab/Gradeflow/pull/216)** (`preview/teacher-pilot-combined` @ `07d3513c55c3497d1a766df1d293e738369117d6`): All GitHub Actions CI checks (`Publish verified InstructOS / GradeFlow candidate`, `Publish Stage 2 grading and participation candidate`, `Teacher appearance PR checks`) and Vercel preview (`https://gradeflow-pr173-full-rev-git-b7d3f1-gastonstuart-4233s-projects.vercel.app`) are **SUCCESS**. Remaining gates: Stuart's real Windows Chrome / installed PWA visual check, `2/6/6/6` default grading-category confirmation, and explicit merge/deploy approval.
+  - **Draft [PR #218](https://github.com/gastonstuart-lab/Gradeflow/pull/218)** (`feat/workspace-phase1-quick-navigator` @ `eae5d06d53b1c5e0b22b1fd0c60a46692664a196`, targeting `preview/teacher-pilot-combined`): CI (`flutter-appearance`) and Vercel preview (`https://gradeflow-pr173-full-rev-git-1b8657-gastonstuart-4233s-projects.vercel.app`) are **SUCCESS**; parked awaiting visual mockup assets (`InstructOS_Design_Handover.zip`) and route reconciliation (including Knowledge Hub and gating broken, legacy, or unauthorized destinations per `design/2026-12-07-workspace-upgrade.md`).
+  - **Next workspace phase (`design/2026-12-07-workspace-upgrade.md`):** **Phase 2: Presenter Mode** once Phase 1 is reviewed or greenlit.
+- **Next steps on Surface Pro:**
+  1. Open the local `Gradeflow` repo as the **active workspace** in Antigravity, run `git fetch origin --prune`, and inspect `git status --short --branch` and `git worktree list` (preserve any existing uncommitted work).
+  2. Read `AGENTS.md`, `docs/ai-agents/README.md`, this handover, and `design/2026-12-07-workspace-upgrade.md`.
+  3. Confirm with Stuart which active track to execute next:
+     - **(A)** Verify/finish remaining pilot-gate items on `preview/teacher-pilot-combined` (`#216`),
+     - **(B)** Continue route reconciliation / mockup polish on `feat/workspace-phase1-quick-navigator` (`#218`), or
+     - **(C)** Start **Phase 2: Presenter Mode** on a scoped branch once greenlit.
+  4. Guardrails: preserve approved Home, Planner V2, Classroom V2, and Teaching Studio designs/data paths; keep `pubspec.yaml`/`pubspec.lock` pinned (Flutter `3.38.0`); no force-push, no `main` merge, no production Firebase rules/Auth/Functions changes, and no Hosting deploy without explicit owner approval.
+
+---
+
 ## Checkpoint — #216 rollover guard for existing (`Current period`) and custom-named periods (7 December 2026 · `07d3513`)
 
 **Status: ready for owner review on draft [PR #216](https://github.com/gastonstuart-lab/Gradeflow/pull/216) (`preview/teacher-pilot-combined` @ `07d3513c55c3497d1a766df1d293e738369117d6`); zero merges, zero deployments, zero Firebase access/data changes; PR [#218](https://github.com/gastonstuart-lab/Gradeflow/pull/218) remains parked.**
