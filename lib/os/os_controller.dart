@@ -81,6 +81,8 @@ class GradeFlowOSController extends ChangeNotifier {
     _selectionUserId = userId;
     _lastSelectedClassId = null;
     _activeClassId = null;
+    _navigatorOpen = false;
+    _navigatorPinned = false;
     notifyListeners();
   }
 
@@ -151,6 +153,52 @@ class GradeFlowOSController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── Quick Navigator ───────────────────────────────────────────────────────
+
+  bool _navigatorOpen = false;
+  bool _navigatorPinned = false;
+
+  bool get navigatorOpen => _navigatorOpen;
+  bool get navigatorPinned => _navigatorPinned;
+
+  void openNavigator() {
+    _navigatorOpen = true;
+    _launcherOpen = false;
+    _shadeOpen = false;
+    _assistantOpen = false;
+    notifyListeners();
+  }
+
+  void closeNavigator() {
+    if (!_navigatorOpen) return;
+    _navigatorOpen = false;
+    notifyListeners();
+  }
+
+  void toggleNavigator() {
+    if (_navigatorOpen) {
+      closeNavigator();
+    } else {
+      openNavigator();
+    }
+  }
+
+  void setNavigatorPinned(bool pinned) {
+    if (_navigatorPinned == pinned &&
+        (!pinned ||
+            (!_navigatorOpen &&
+                !_launcherOpen &&
+                !_shadeOpen &&
+                !_assistantOpen))) {
+      return;
+    }
+    _navigatorPinned = pinned;
+    if (pinned) {
+      _closeAllOverlays();
+    }
+    notifyListeners();
+  }
+
   // ── Launcher ──────────────────────────────────────────────────────────────
 
   bool _launcherOpen = false;
@@ -158,6 +206,7 @@ class GradeFlowOSController extends ChangeNotifier {
 
   void openLauncher() {
     _launcherOpen = true;
+    _navigatorOpen = false;
     _shadeOpen = false;
     _assistantOpen = false;
     notifyListeners();
@@ -184,6 +233,7 @@ class GradeFlowOSController extends ChangeNotifier {
 
   void openShade() {
     _shadeOpen = true;
+    _navigatorOpen = false;
     _launcherOpen = false;
     _assistantOpen = false;
     notifyListeners();
@@ -210,6 +260,7 @@ class GradeFlowOSController extends ChangeNotifier {
 
   void openAssistant() {
     _assistantOpen = true;
+    _navigatorOpen = false;
     _launcherOpen = false;
     _shadeOpen = false;
     notifyListeners();
@@ -282,6 +333,7 @@ class GradeFlowOSController extends ChangeNotifier {
   // ── Private helpers ───────────────────────────────────────────────────────
 
   void _closeAllOverlays() {
+    _navigatorOpen = false;
     _launcherOpen = false;
     _shadeOpen = false;
     _assistantOpen = false;
