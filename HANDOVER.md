@@ -1,5 +1,15 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Antigravity next action — #216 rollover guard for existing and custom-named periods (7 December 2026)
+
+**Status: implementation follow-up; not merge/deploy approval.** Continue on draft [PR #216](https://github.com/gastonstuart-lab/Gradeflow/pull/216), branch `preview/teacher-pilot-combined`. Fetch first and check whether this is already addressed; observed head `5c5fd88866a00f03b9feee75e9b8fca504a4692a`. Keep #218 parked (slide-in interaction accepted, visuals still to be polished against mockups).
+
+**Open issue:** In `lib/services/classroom_lesson_context.dart`, `pendingCycleRollover` returns null when the active period’s display name does not match a standard cycle; Gradebook allows custom names and adopted periods can be called `Current period`. Do not use the display name alone to decide where scheduled Classroom writes go. If the period cannot be safely matched to the scheduled cycle, surface a clear review step instead of guessing or writing silently. Keep explicit Gradebook access for finishing the old period, and never roll over automatically.
+
+**Acceptance using only fictional data:** For both an existing `Current period` and a custom-named period left open after the calendar boundary, show that opening the next scheduled lesson does not start participation or write Quick Grade into the old period. Confirm explicit Gradebook finalisation and archival still work, then verify the new lesson writes only to the new period. Preserve old grades, participation and Excel outputs; keep the passing same-day cover and Undo regressions. Reuse unchanged evidence and run focused regressions before combined verification. If resolving the ambiguity safely needs a backend or data migration, document the blocker and stop for review before changing that scope.
+
+Push the exact commit and test evidence to #216 and update this handover with the remaining gaps. No merges, deployments, Firebase access changes or real-data actions.
+
 ## Owner-approved next workspace direction — 7 December 2026
 
 Read [Workspace upgrade requirements](design/2026-12-07-workspace-upgrade.md) after securing the #217/#216 integration baseline. This is the approved product direction, not merge/deploy approval. Visual assets remain pending transfer; Equipment Centre deferred. Do not duplicate #213–215 merges; confirm CI and owner review first.
