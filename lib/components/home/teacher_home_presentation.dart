@@ -5,6 +5,9 @@ import 'package:gradeflow/os/os_palette.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
+typedef HomeSlotBuilder = Widget Function(
+    BuildContext context, bool compact, bool tight);
+
 /// Presentation extracted from the approved 72ad2d7 teaching desktop.
 /// Slots receive functional content; this widget owns no preview or saved state.
 class TeacherHomePresentation extends StatefulWidget {
@@ -19,6 +22,10 @@ class TeacherHomePresentation extends StatefulWidget {
     required this.calendar,
     required this.reminders,
     required this.footer,
+    this.headerBuilder,
+    this.classCardBuilder,
+    this.teachingDayBuilder,
+    this.shortcutsBuilder,
   });
 
   final String teacherName;
@@ -30,9 +37,13 @@ class TeacherHomePresentation extends StatefulWidget {
   final Widget Function(bool compact) calendar;
   final Widget Function(bool bounded) reminders;
   final Widget footer;
+  final HomeSlotBuilder? headerBuilder;
+  final HomeSlotBuilder? classCardBuilder;
+  final HomeSlotBuilder? teachingDayBuilder;
+  final HomeSlotBuilder? shortcutsBuilder;
 
   static bool compactDesktop(Size size) =>
-      size.width >= 972 && size.height < 1070;
+      size.width >= 972 && size.height < 860;
 
   @override
   State<TeacherHomePresentation> createState() =>
@@ -42,9 +53,10 @@ class TeacherHomePresentation extends StatefulWidget {
 class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
   final _stackedMainKey = GlobalKey();
   final _footerKey = GlobalKey();
-  double? _twoColumnOverflowThreshold;
+  double? _fullMinViewportHeight;
+  double? _balancedMinViewportHeight;
+  double? _tightMinViewportHeight;
   double? _measuredInnerWidth;
-  bool? _measuredCompact;
   double? _lastStackedHeight;
   double _footerHeight = 18.0;
   bool _stackedCheckScheduled = false;
@@ -67,20 +79,37 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
   }
 
   void _handleTwoColumnOverflow({
-    required double neededHeight,
+    required double neededViewportHeight,
     required double innerWidth,
     required bool compact,
+    required bool tight,
   }) {
     if (!mounted) return;
-    if (_twoColumnOverflowThreshold == neededHeight &&
-        _measuredInnerWidth == innerWidth &&
-        _measuredCompact == compact) {
-      return;
-    }
+    final sameWidth = _measuredInnerWidth != null &&
+        (innerWidth - _measuredInnerWidth!).abs() <= 1.0;
     setState(() {
-      _twoColumnOverflowThreshold = neededHeight;
-      _measuredInnerWidth = innerWidth;
-      _measuredCompact = compact;
+      if (!sameWidth) {
+        _measuredInnerWidth = innerWidth;
+        _fullMinViewportHeight = null;
+        _balancedMinViewportHeight = null;
+        _tightMinViewportHeight = null;
+      }
+      if (!compact) {
+        _fullMinViewportHeight = math.max(
+          _fullMinViewportHeight ?? 0.0,
+          neededViewportHeight,
+        );
+      } else if (!tight) {
+        _balancedMinViewportHeight = math.max(
+          _balancedMinViewportHeight ?? 0.0,
+          neededViewportHeight,
+        );
+      } else {
+        _tightMinViewportHeight = math.max(
+          _tightMinViewportHeight ?? 0.0,
+          neededViewportHeight,
+        );
+      }
       _lastStackedHeight = null;
     });
   }
@@ -90,7 +119,12 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
     _stackedCheckScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _stackedCheckScheduled = false;
-      if (!mounted || _twoColumnOverflowThreshold == null) return;
+      if (!mounted ||
+          (_fullMinViewportHeight == null &&
+              _balancedMinViewportHeight == null &&
+              _tightMinViewportHeight == null)) {
+        return;
+      }
       final size = _stackedMainKey.currentContext?.size;
       if (size == null) return;
       final previous = _lastStackedHeight;
@@ -99,7 +133,9 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
       // class override), re-probe once whether two columns now fit.
       if (previous != null && size.height < previous - 0.5) {
         setState(() {
-          _twoColumnOverflowThreshold = null;
+          _fullMinViewportHeight = null;
+          _balancedMinViewportHeight = null;
+          _tightMinViewportHeight = null;
         });
       }
     });
@@ -140,199 +176,233 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
           end: Alignment.bottomRight,
         ),
       ),
-      child: Column(children: [
-        widget.header,
-        const Divider(height: 1),
-        Expanded(
-          child: LayoutBuilder(builder: (context, viewport) {
-            final inset = phone
-                ? 12.0
-                : viewport.maxWidth < 700
-                    ? 18.0
-                    : 36.0;
-            final horizontal = math.max(inset, (viewport.maxWidth - 1380) / 2);
-            final innerWidth = viewport.maxWidth - horizontal * 2;
-            final wide = innerWidth >= 900;
-            final compact =
-                wide && TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
-            final gap = compact ? 6.0 : 18.0;
-            final footerTopGap = compact ? 10.0 : 14.0;
-            final dockTopClearance =
-                OSSpacing.dockHeight + OSSpacing.dockBottomMargin;
-            final dockClearance = (compact ? 12 : 24) + dockTopClearance;
-            final twoColumnReserve = math.max(
-              dockClearance,
-              dockTopClearance + footerTopGap + _footerHeight,
-            );
-            _scheduleFooterMeasurement();
-            final main = Column(children: [
-              widget.classCard,
-              SizedBox(height: phone ? 10 : gap),
-              if (widget.teachingDay != null) ...[
-                widget.teachingDay!,
-                SizedBox(height: gap),
-              ],
-              widget.shortcuts,
-            ]);
-            return CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
+      child: LayoutBuilder(builder: (context, rootViewport) {
+        final inset = phone
+            ? 12.0
+            : rootViewport.maxWidth < 700
+                ? 18.0
+                : 36.0;
+        final horizontal = math.max(inset, (rootViewport.maxWidth - 1380) / 2);
+        final innerWidth = rootViewport.maxWidth - horizontal * 2;
+        final wide = innerWidth >= 900;
+        final sameWidthGeometry = _measuredInnerWidth != null &&
+            (innerWidth - _measuredInnerWidth!).abs() <= 1.0;
+        final rootHeight = rootViewport.maxHeight;
+        final tight = wide &&
+            (rootHeight < 700 ||
+                (sameWidthGeometry &&
+                    _balancedMinViewportHeight != null &&
+                    rootHeight < _balancedMinViewportHeight! - 0.5));
+        final compact = tight ||
+            (wide &&
+                sameWidthGeometry &&
+                _fullMinViewportHeight != null &&
+                rootHeight < _fullMinViewportHeight! - 0.5);
+        final stackedFromFit = wide &&
+            sameWidthGeometry &&
+            _tightMinViewportHeight != null &&
+            rootHeight < _tightMinViewportHeight! - 0.5;
+        final gap = tight
+            ? ((rootHeight - 780) * 0.06).clamp(6.0, 12.0)
+            : compact
+                ? ((rootHeight - 760) * 0.05).clamp(10.0, 16.0)
+                : ((rootHeight - 950) * 0.06).clamp(12.0, 18.0);
+        final topPadding = phone
+            ? 12.0
+            : tight
+                ? ((rootHeight - 760) * 0.08).clamp(8.0, 18.0)
+                : compact
+                    ? ((rootHeight - 760) * 0.12).clamp(14.0, 28.0)
+                    : ((rootHeight - 950) * 0.20).clamp(14.0, 38.0);
+        final footerTopGap = tight ? 10.0 : (compact ? 12.0 : 12.0);
+        final dockTopClearance =
+            OSSpacing.dockHeight + OSSpacing.dockBottomMargin;
+        final dockClearance = (tight ? 12 : (compact ? 18 : 24)) + dockTopClearance;
+        final twoColumnReserve = math.max(
+          dockClearance,
+          dockTopClearance + footerTopGap + _footerHeight,
+        );
+        _scheduleFooterMeasurement();
+        final headerWidget =
+            widget.headerBuilder?.call(context, compact, tight) ?? widget.header;
+        final classCardWidget =
+            widget.classCardBuilder?.call(context, compact, tight) ??
+                widget.classCard;
+        final teachingDayWidget = widget.teachingDayBuilder != null
+            ? widget.teachingDayBuilder!(context, compact, tight)
+            : widget.teachingDay;
+        final shortcutsWidget =
+            widget.shortcutsBuilder?.call(context, compact, tight) ??
+                widget.shortcuts;
+        final main = Column(children: [
+          classCardWidget,
+          SizedBox(height: phone ? 10 : gap),
+          if (teachingDayWidget != null) ...[
+            teachingDayWidget,
+            SizedBox(height: gap),
+          ],
+          shortcutsWidget,
+        ]);
+        return Column(children: [
+          headerWidget,
+          const Divider(height: 1),
+          Expanded(
+            child: LayoutBuilder(builder: (context, viewport) {
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
                       horizontal,
-                      phone
-                          ? 12
-                          : compact
-                              ? 8
-                              : 38,
+                      topPadding,
                       horizontal,
-                      0),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        LayoutBuilder(builder: (context, size) {
-                          final greeting = Text(
-                            'Welcome, ${widget.teacherName}.',
-                            style: TextStyle(
-                              fontSize: phone
-                                  ? 23
-                                  : size.maxWidth < 600
-                                      ? 28
-                                      : 34,
-                              height: 1,
-                              letterSpacing: -.8,
-                              fontWeight: FontWeight.w900,
-                              color: text,
-                            ),
-                          );
-                          final date = Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: dark
-                                  ? const Color(0xff102334)
-                                  : Colors.white.withValues(alpha: .72),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: line),
-                            ),
-                            child: Text(
-                              '${_weekdays[widget.now.weekday - 1]} · ${widget.now.day} ${_months[widget.now.month - 1]}',
-                              style: TextStyle(
-                                  color: subtle,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700),
-                            ),
-                          );
-                          if (phone) {
-                            return Wrap(
-                              spacing: 10,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [greeting, date],
-                            );
-                          }
-                          if (size.maxWidth < 620) {
-                            return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  greeting,
-                                  const SizedBox(height: 9),
-                                  date
-                                ]);
-                          }
-                          return Row(
-                              children: [Expanded(child: greeting), date]);
-                        }),
-                        SizedBox(
-                            height: compact
-                                ? 6
-                                : phone
-                                    ? 10
-                                    : 14),
-                      ],
+                      0,
                     ),
-                  ),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: horizontal),
-                  sliver: SliverLayoutBuilder(builder: (context, size) {
-                    final available = size.viewportMainAxisExtent -
-                        size.precedingScrollExtent -
-                        (wide ? twoColumnReserve : dockClearance);
-                    final minimum = 438.0 +
-                        12 *
-                            math.max(
-                                0.0,
-                                MediaQuery.textScalerOf(context).scale(14) -
-                                    14);
-                    final sameTwoColumnGeometry =
-                        _measuredCompact == compact &&
-                            _measuredInnerWidth != null &&
-                            (innerWidth - _measuredInnerWidth!).abs() <= 1.0;
-                    final twoColumnOverflows = sameTwoColumnGeometry &&
-                        _twoColumnOverflowThreshold != null &&
-                        available < _twoColumnOverflowThreshold! - 0.5;
-                    final useTwoColumns =
-                        wide && available >= minimum && !twoColumnOverflows;
-                    if (!useTwoColumns && twoColumnOverflows) {
-                      _scheduleStackedReprobe();
-                    }
-                    return SliverToBoxAdapter(
-                      child: useTwoColumns
-                          ? _DesktopHomeColumns(
-                              main: main,
-                              compact: compact,
-                              maxHeight: available,
-                              minHeight: minimum,
-                              onOverflow: (neededHeight) =>
-                                  _handleTwoColumnOverflow(
-                                neededHeight: neededHeight,
-                                innerWidth: innerWidth,
-                                compact: compact,
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LayoutBuilder(builder: (context, size) {
+                            final greeting = Text(
+                              'Welcome, ${widget.teacherName}.',
+                              style: TextStyle(
+                                fontSize: phone
+                                    ? 23
+                                    : size.maxWidth < 600
+                                        ? 28
+                                        : 34,
+                                height: 1,
+                                letterSpacing: -.8,
+                                fontWeight: FontWeight.w900,
+                                color: text,
                               ),
-                              calendar: widget.calendar(true),
-                              reminders: widget.reminders(true),
-                            )
-                          : Column(children: [
-                              NotificationListener<
-                                  SizeChangedLayoutNotification>(
-                                onNotification: (_) {
-                                  if (twoColumnOverflows) {
-                                    _scheduleStackedReprobe();
-                                  }
-                                  return false;
-                                },
-                                child: SizeChangedLayoutNotifier(
-                                  key: _stackedMainKey,
-                                  child: main,
-                                ),
+                            );
+                            final date = Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: dark
+                                    ? const Color(0xff102334)
+                                    : Colors.white.withValues(alpha: .72),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: line),
                               ),
-                              const SizedBox(height: 20),
-                              widget.calendar(false),
-                              const SizedBox(height: 20),
-                              widget.reminders(false),
-                            ]),
-                    );
-                  }),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                      horizontal, footerTopGap, horizontal, dockClearance),
-                  sliver: SliverToBoxAdapter(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: KeyedSubtree(
-                        key: _footerKey,
-                        child: widget.footer,
+                              child: Text(
+                                '${_weekdays[widget.now.weekday - 1]} · ${widget.now.day} ${_months[widget.now.month - 1]}',
+                                style: TextStyle(
+                                    color: subtle,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            );
+                            if (phone) {
+                              return Wrap(
+                                spacing: 10,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [greeting, date],
+                              );
+                            }
+                            if (size.maxWidth < 620) {
+                              return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    greeting,
+                                    const SizedBox(height: 9),
+                                    date
+                                  ]);
+                            }
+                            return Row(
+                                children: [Expanded(child: greeting), date]);
+                          }),
+                          SizedBox(
+                              height: phone
+                                  ? 10
+                                  : tight
+                                      ? 6
+                                      : compact
+                                          ? 10
+                                          : 14),
+                        ],
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          }),
-        ),
-      ]),
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: horizontal),
+                    sliver: SliverLayoutBuilder(builder: (context, size) {
+                      final available = size.viewportMainAxisExtent -
+                          size.precedingScrollExtent -
+                          (wide ? twoColumnReserve : dockClearance);
+                      final minimum = 360.0 +
+                          12 *
+                              math.max(
+                                  0.0,
+                                  MediaQuery.textScalerOf(context).scale(14) -
+                                      14);
+                      final useTwoColumns =
+                          wide && available >= minimum && !stackedFromFit;
+                      if (!useTwoColumns && stackedFromFit) {
+                        _scheduleStackedReprobe();
+                      }
+                      final nonContentHeight = rootHeight - available;
+                      return SliverToBoxAdapter(
+                        child: useTwoColumns
+                            ? _DesktopHomeColumns(
+                                main: main,
+                                compact: compact,
+                                maxHeight: available,
+                                minHeight: minimum,
+                                onOverflow: (neededHeight) =>
+                                    _handleTwoColumnOverflow(
+                                  neededViewportHeight:
+                                      nonContentHeight + neededHeight,
+                                  innerWidth: innerWidth,
+                                  compact: compact,
+                                  tight: tight,
+                                ),
+                                calendar: widget.calendar(true),
+                                reminders: widget.reminders(true),
+                              )
+                            : Column(children: [
+                                NotificationListener<
+                                    SizeChangedLayoutNotification>(
+                                  onNotification: (_) {
+                                    if (stackedFromFit) {
+                                      _scheduleStackedReprobe();
+                                    }
+                                    return false;
+                                  },
+                                  child: SizeChangedLayoutNotifier(
+                                    key: _stackedMainKey,
+                                    child: main,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                widget.calendar(false),
+                                const SizedBox(height: 20),
+                                widget.reminders(false),
+                              ]),
+                      );
+                    }),
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                        horizontal, footerTopGap, horizontal, dockClearance),
+                    sliver: SliverToBoxAdapter(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: KeyedSubtree(
+                          key: _footerKey,
+                          child: widget.footer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ]);
+      }),
     );
   }
 }
@@ -370,7 +440,8 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
   @override
   void didUpdateWidget(covariant _DesktopHomeColumns oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.compact != oldWidget.compact) {
+    if (widget.compact != oldWidget.compact ||
+        (widget.maxHeight - oldWidget.maxHeight).abs() > 0.5) {
       _expandedHeight = 0;
       _measuredWidth = null;
     }
@@ -407,8 +478,9 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
   @override
   Widget build(BuildContext context) {
     _scheduleMeasurement();
-    final height =
-        _expandedHeight.clamp(widget.minHeight, widget.maxHeight).toDouble();
+    final targetHeight =
+        _expandedHeight > 0 ? _expandedHeight : widget.minHeight;
+    final height = targetHeight.clamp(0.0, widget.maxHeight).toDouble();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -429,7 +501,10 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
             height: height,
             child: Column(children: [
               SizedBox(
-                  height: math.min(280.0, height * .54),
+                  height: math.min(
+                    280.0,
+                    math.min(height * .54, math.max(0.0, height - 160.0)),
+                  ),
                   child: widget.calendar),
               const SizedBox(height: 12),
               Expanded(child: widget.reminders),

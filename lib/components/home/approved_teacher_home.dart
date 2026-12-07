@@ -94,6 +94,14 @@ class ApprovedTeacherHome extends StatelessWidget {
       classCard: _classCard(context),
       teachingDay: _teachingDay(context),
       shortcuts: _destinations(context),
+      headerBuilder: (ctx, compact, tight) =>
+          _header(ctx, compact: compact, tight: tight),
+      classCardBuilder: (ctx, compact, tight) =>
+          _classCard(ctx, compact: compact, tight: tight),
+      teachingDayBuilder: (ctx, compact, tight) =>
+          _teachingDay(ctx, compact: compact, tight: tight),
+      shortcutsBuilder: (ctx, compact, tight) =>
+          _destinations(ctx, compact: compact, tight: tight),
       calendar: (compact) => _calendar(context, now, compact: compact),
       reminders: (bounded) => _reminders(context, now, bounded: bounded),
       footer: Text(
@@ -103,17 +111,19 @@ class ApprovedTeacherHome extends StatelessWidget {
     );
   }
 
-  Widget _header(BuildContext context) {
-    final compact =
+  Widget _header(BuildContext context, {bool? compact, bool tight = false}) {
+    final isCompact = compact ??
         TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
+    final isTight = tight || (compact == null && isCompact);
     return Container(
         padding: EdgeInsets.symmetric(
-            horizontal: 26, vertical: compact ? 6 : 12),
+            horizontal: 26,
+            vertical: isTight ? 6 : (isCompact ? 10 : 12)),
         color: _dark(context)
             ? const Color(0xff0d1d2c)
             : Colors.white.withValues(alpha: .9),
         child: Row(children: [
-          InstructOSBrandMark(size: compact ? 34 : 40),
+          InstructOSBrandMark(size: isTight ? 34 : (isCompact ? 38 : 40)),
           const SizedBox(width: 10),
           Expanded(
               child: Column(
@@ -175,10 +185,11 @@ class ApprovedTeacherHome extends StatelessWidget {
     onSelectClass(classes[nextIndex].classId);
   }
 
-  Widget _classCard(BuildContext context) {
+  Widget _classCard(BuildContext context, {bool? compact, bool tight = false}) {
     final phone = MediaQuery.sizeOf(context).width < 600;
-    final compact =
+    final isCompact = compact ??
         TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
+    final isTight = tight || (compact == null && isCompact);
     final item = primaryClass;
     final count = item == null ? null : studentCounts[item.classId];
     final details = Column(
@@ -189,13 +200,13 @@ class ApprovedTeacherHome extends StatelessWidget {
             item == null
                 ? 'Choose a class to open the existing classroom.'
                 : '${item.subject} · ${count == null ? 'Student count unavailable' : '$count students'}',
-            maxLines: compact ? 1 : null,
-            overflow: compact ? TextOverflow.ellipsis : null,
+            maxLines: isCompact ? 1 : null,
+            overflow: isCompact ? TextOverflow.ellipsis : null,
             style: const TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w600,
                 color: Color(0xffd6e6ef))),
-        if (!phone && (!compact || classes.isEmpty)) ...[
+        if (!phone && (!isCompact || classes.isEmpty)) ...[
           const SizedBox(height: 10),
           Text(
               '${classes.length} active class${classes.length == 1 ? '' : 'es'}',
@@ -209,8 +220,8 @@ class ApprovedTeacherHome extends StatelessWidget {
             backgroundColor: Colors.white,
             foregroundColor: const Color(0xff164f72),
             padding: EdgeInsets.symmetric(
-                horizontal: phone || compact ? 12 : 20,
-                vertical: phone || compact ? 8 : 16)),
+                horizontal: phone || isCompact ? (isTight ? 12 : 16) : 20,
+                vertical: phone || isCompact ? (isTight ? 8 : 12) : 16)),
         onPressed: loading ? null : onOpenClassroom,
         icon: const Icon(Icons.arrow_forward_rounded),
         label: Text(item == null ? 'Choose class' : 'Open Classroom'),
@@ -220,8 +231,8 @@ class ApprovedTeacherHome extends StatelessWidget {
             foregroundColor: Colors.white,
             side: BorderSide(color: Colors.white.withValues(alpha: .42)),
             padding: EdgeInsets.symmetric(
-                horizontal: phone || compact ? 12 : 18,
-                vertical: phone || compact ? 8 : 16)),
+                horizontal: phone || isCompact ? (isTight ? 12 : 16) : 18,
+                vertical: phone || isCompact ? (isTight ? 8 : 12) : 16)),
         onPressed: onOpenPlanner,
         icon: const Icon(Icons.schedule_rounded),
         label: Text(phone ? 'Planner' : 'Check Planner'),
@@ -300,7 +311,8 @@ class ApprovedTeacherHome extends StatelessWidget {
                                       size: 112, color: Colors.white)),
                             ]))))),
           Padding(
-              padding: EdgeInsets.all(phone ? 14 : (compact ? 10 : 20)),
+              padding: EdgeInsets.all(
+                  phone ? 14 : (isTight ? 10 : (isCompact ? 16 : 20))),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -337,7 +349,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                                 SizedBox(
                                     width: 220,
                                     child: _classSelector(context, item,
-                                        compact: compact)),
+                                        compact: isCompact)),
                               if (onCustomiseHome != null)
                                 TextButton.icon(
                                   onPressed: onCustomiseHome,
@@ -346,17 +358,18 @@ class ApprovedTeacherHome extends StatelessWidget {
                                   label: const Text('Personalise'),
                                   style: TextButton.styleFrom(
                                       foregroundColor: Colors.white,
-                                      minimumSize: compact
+                                      minimumSize: isCompact
                                           ? const Size(0, 34)
                                           : null,
-                                      tapTargetSize: compact
+                                      tapTargetSize: isCompact
                                           ? MaterialTapTargetSize.shrinkWrap
                                           : null),
                                 ),
                             ],
                           )),
-                    if (timetable != null) _scheduleStatus(compact: compact),
-                    SizedBox(height: phone || compact ? 4 : 18),
+                    if (timetable != null) _scheduleStatus(compact: isTight),
+                    SizedBox(
+                        height: phone || isTight ? 4 : (isCompact ? 10 : 18)),
                     Row(children: [
                       Expanded(
                         child: AnimatedSwitcher(
@@ -369,7 +382,7 @@ class ApprovedTeacherHome extends StatelessWidget {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: phone ? 27 : (compact ? 28 : 32),
+                              fontSize: phone ? 27 : (isCompact ? 28 : 32),
                               height: 1.05,
                               color: Colors.white,
                               fontWeight: FontWeight.w900,
@@ -401,8 +414,8 @@ class ApprovedTeacherHome extends StatelessWidget {
                         ),
                       ],
                     ]),
-                    SizedBox(height: phone ? 2 : (compact ? 4 : 9)),
-                    if (compact)
+                    SizedBox(height: phone ? 2 : (isCompact ? 4 : 9)),
+                    if (isCompact)
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -524,7 +537,8 @@ class ApprovedTeacherHome extends StatelessWidget {
 
   // Keep the existing teacher Home and real class selection, but present
   // timetable context in a compact rail instead of three large panels.
-  Widget _teachingDay(BuildContext context) => TeacherHomeClassRail(
+  Widget _teachingDay(BuildContext context, {bool? compact, bool tight = false}) =>
+      TeacherHomeClassRail(
         classes: classes,
         selectedClassId: primaryClass?.classId,
         studentCounts: studentCounts,
@@ -533,13 +547,16 @@ class ApprovedTeacherHome extends StatelessWidget {
         onUploadTimetable: onUploadTimetable,
         combineConsecutivePeriods: combineConsecutivePeriods,
         onCombineConsecutivePeriodsChanged: onCombineConsecutivePeriodsChanged,
-        compact: TeacherHomePresentation.compactDesktop(
-            MediaQuery.sizeOf(context)),
+        compact: compact == null
+            ? TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context))
+            : tight,
       );
 
-  Widget _destinations(BuildContext context) => PersonalLinkShelf(
-        compact: TeacherHomePresentation.compactDesktop(
-            MediaQuery.sizeOf(context)),
+  Widget _destinations(BuildContext context, {bool? compact, bool tight = false}) =>
+      PersonalLinkShelf(
+        compact: compact == null
+            ? TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context))
+            : tight,
         actions: {
           'grades': loading ? null : onOpenGrades,
           'students': loading ? null : onOpenStudents,
