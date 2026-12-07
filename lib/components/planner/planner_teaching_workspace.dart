@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/class.dart' as school;
+import 'package:gradeflow/models/cover_handover.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
+import 'package:intl/intl.dart';
 
 String plannerClock(int minutes) =>
     '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
@@ -52,6 +54,8 @@ class PlannerTeachingWorkspace extends StatefulWidget {
       this.lunch,
       this.periods = const [],
       this.now,
+      this.coverHandovers = const {},
+      this.onOpenCover,
       required this.onUpload,
       required this.onManage});
   final List<TimeSlotClass> lessons;
@@ -63,6 +67,9 @@ class PlannerTeachingWorkspace extends StatefulWidget {
   final PlannerLunch? lunch;
   final List<({int start, int end})> periods;
   final DateTime? now;
+  final Map<String, CoverHandover> coverHandovers;
+  final void Function(DateTime lessonDate, List<TimeSlotClass> block)?
+      onOpenCover;
   final VoidCallback onUpload;
   final VoidCallback onManage;
   @override
@@ -71,7 +78,7 @@ class PlannerTeachingWorkspace extends StatefulWidget {
 }
 
 class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
-  bool compact = false;
+  bool compact = true;
   bool combine = true;
   List<TimeSlotClass>? selected;
 
@@ -99,17 +106,33 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
     return Theme.of(context).colorScheme.primary;
   }
 
-  Widget _lesson(List<TimeSlotClass> block, {bool next = false, bool current = false}) {
+  CoverHandover? _coverFor(DateTime lessonDate, List<TimeSlotClass> block) {
+    final classId = block.first.classId;
+    if (classId == null || classId.isEmpty) return null;
+    return widget.coverHandovers[
+        coverHandoverKey(classId: classId, dateIso: coverDateIso(lessonDate))];
+  }
+
+  Widget _lesson(
+    List<TimeSlotClass> block, {
+    required DateTime lessonDate,
+    bool next = false,
+    bool current = false,
+  }) {
     final lesson = block.first;
     final color = _color(lesson);
     final active = selected?.first == lesson;
+    final cover = _coverFor(lessonDate, block);
     final tight = compact || (!widget.todayView && MediaQuery.sizeOf(context).height <= 1000 && block.length == 1);
+    final coverTone = cover?.status == CoverStatus.agreed
+        ? const Color(0xff1e7a52)
+        : const Color(0xffb45309);
     return Semantics(
         button: true,
         label:
             '${lesson.title}, ${plannerClock(lesson.startMinutes)} to ${plannerClock(block.last.endMinutes)}',
         child: Padding(
-            padding: const EdgeInsets.all(3),
+            padding: EdgeInsets.all(tight ? 2 : 3),
             child: Material(
                 key: ValueKey(
                     'planner-lesson-${lesson.dayOfWeek}-${lesson.startMinutes}'),
@@ -124,46 +147,99 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                         width: active ? 2 : 1)),
                 child: InkWell(
                     borderRadius: BorderRadius.circular(12),
-                    onTap: () => _openLessonDetails(block),
-                    child: Padding(
-                        padding: EdgeInsets.all(tight ? 6 : 10),
-                        child: Column(
+                    onTap: () => _openLessonDetails(lessonDate, block),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final singleLineCompact =
+                            constraints.maxHeight.isFinite &&
+                                constraints.maxHeight < 42;
+                        return Padding(
+                          padding: tight
+                              ? const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 3)
+                              : const EdgeInsets.all(10),
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (current)
+                              if (!singleLineCompact && current)
                                 Text('In class now',
                                     style: TextStyle(
                                         color: color,
                                         fontWeight: FontWeight.w700,
                                         fontSize: 13,
                                         height: 1.15))
-                              else if (next)
+                              else if (!singleLineCompact && next)
                                 Text('Next lesson',
                                     style: TextStyle(
                                         color: color,
                                         fontWeight: FontWeight.w700,
                                         fontSize: 13,
                                         height: 1.15)),
-                              Text(lesson.title,
-                                  maxLines: tight ? 1 : 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: tight ? 12 : 13,
-                                      height: 1.15)),
-                              Text(
-                                  '${plannerClock(lesson.startMinutes)}–${plannerClock(block.last.endMinutes)}',
-                                  style: const TextStyle(
-                                      fontSize: 12, height: 1.1)),
-                              if (block.length > 1)
-                                Text('${block.length} periods',
-                                    style:
-                                        Theme.of(context).textTheme.labelSmall),
-                            ]))))));
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      singleLineCompact
+                                          ? '${lesson.title} · ${plannerClock(lesson.startMinutes)}–${plannerClock(block.last.endMinutes)}'
+                                          : lesson.title,
+                                      maxLines: tight ? 1 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: tight ? 11.5 : 13,
+                                          height: 1.15),
+                                    ),
+                                  ),
+                                  if (cover != null) ...[
+                                    const SizedBox(width: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 5, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: coverTone.withValues(alpha: .16),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color:
+                                              coverTone.withValues(alpha: .45),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        cover.badgeLabel,
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: coverTone,
+                                          height: 1.1,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              if (!singleLineCompact) ...[
+                                Text(
+                                    '${plannerClock(lesson.startMinutes)}–${plannerClock(block.last.endMinutes)}',
+                                    style: const TextStyle(
+                                        fontSize: 11.5, height: 1.1)),
+                                if (block.length > 1)
+                                  Text('${block.length} periods',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall),
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    )))));
   }
 
-  Future<void> _openLessonDetails(List<TimeSlotClass> block) async {
+  Future<void> _openLessonDetails(
+    DateTime lessonDate,
+    List<TimeSlotClass> block,
+  ) async {
     if (!mounted) return;
     setState(() => selected = block);
     try {
@@ -195,7 +271,7 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                   clipBehavior: Clip.antiAlias,
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
-                    child: _details(sheetContext, block),
+                    child: _details(sheetContext, lessonDate, block),
                   ),
                 ),
               ),
@@ -219,11 +295,17 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
     }
   }
 
-  Widget _details(BuildContext sheetContext, List<TimeSlotClass> block) {
+  Widget _details(
+    BuildContext sheetContext,
+    DateTime lessonDate,
+    List<TimeSlotClass> block,
+  ) {
     final lesson = block.first;
     final linked = widget.classes
         .where((c) => c.classId == lesson.classId && !c.isArchived)
         .firstOrNull;
+    final cover = _coverFor(lessonDate, block);
+    final formattedDate = DateFormat('EEE, MMM d, y').format(lessonDate);
     return Card(
         margin: const EdgeInsets.only(top: 12),
         child: Padding(
@@ -239,10 +321,54 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                     onPressed: () => Navigator.of(sheetContext).pop(),
                     icon: const Icon(Icons.close))
               ]),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  formattedDate,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
               for (final period in block)
                 Text(
                     '${plannerClock(period.startMinutes)}–${plannerClock(period.endMinutes)}'),
               if (lesson.room != null) Text('Room ${lesson.room}'),
+              if (cover != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${cover.badgeLabel}${cover.coverTeacher.isNotEmpty ? ' • ${cover.coverTeacher}' : ''}',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(cover.formattedPeriodSummary,
+                          style: Theme.of(context).textTheme.bodySmall),
+                      if (cover.topic.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text('Topic: ${cover.topic}',
+                            style: Theme.of(context).textTheme.bodySmall),
+                      ],
+                      if (cover.feedback.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text('Feedback: ${cover.feedback}',
+                            style: Theme.of(context).textTheme.bodySmall),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
               if (linked == null)
                 const Text(
                     'Confirm this lesson’s class in timetable import to open class tools.')
@@ -267,6 +393,16 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                         context.go(AppRoutes.osClassWorkspace(linked.classId));
                       },
                       child: const Text('Class information')),
+                  if (widget.onOpenCover != null)
+                    OutlinedButton.icon(
+                      key: const ValueKey('planner-get-cover-btn'),
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        widget.onOpenCover!(lessonDate, block);
+                      },
+                      icon: const Icon(Icons.assignment_ind_outlined),
+                      label: Text(cover == null ? 'Get cover' : 'Manage cover'),
+                    ),
                 ]),
             ])));
   }
@@ -308,8 +444,8 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
     final availableGridHeight =
         (MediaQuery.sizeOf(context).height - 230).clamp(500.0, 800.0).toDouble();
     final scale = compact
-        ? 1.0
-        : (availableGridHeight / duration).clamp(1.0, 1.45).toDouble();
+        ? 1.12
+        : (availableGridHeight / duration).clamp(1.12, 1.50).toDouble();
     final monday = DateUtils.dateOnly(widget.date)
         .subtract(Duration(days: widget.date.weekday - 1));
     final content = <Widget>[
@@ -398,7 +534,9 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
         if (daily.isEmpty)
           const Text('No teaching periods scheduled for this day.'),
         for (final block in daily)
-          _lesson(block, next: sameDay && block == next,
+          _lesson(block,
+              lessonDate: DateUtils.dateOnly(widget.date),
+              next: sameDay && block == next,
               current: sameDay && block == current),
       ] else
         LayoutBuilder(builder: (context, constraints) {
@@ -492,7 +630,11 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                                                             block.first
                                                                 .startMinutes) *
                                                         scale,
-                                                    child: _lesson(block)),
+                                                    child: _lesson(
+                                                      block,
+                                                      lessonDate: monday.add(
+                                                          Duration(days: day)),
+                                                    )),
                                             ])))),
                             ])),
                   ])));

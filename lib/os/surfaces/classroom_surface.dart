@@ -1,8 +1,14 @@
 import 'package:gradeflow/components/classroom/classroom_seat_panel.dart';
 import 'dart:async';
 import 'dart:math';
+import 'package:gradeflow/components/cover_handover_dialog.dart';
+import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
 import 'package:gradeflow/components/seating/classroom_picker_animator.dart';
+import 'package:gradeflow/components/time_slot_timetable.dart';
+import 'package:gradeflow/models/cover_handover.dart';
 import 'package:gradeflow/os/surfaces/classroom_presentation_view.dart';
+import 'package:gradeflow/services/cover_handover_service.dart';
+import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -69,6 +75,8 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
       GradeFlowExistingProjectPreview.syntheticOnly;
 
   bool _openingParticipation = false;
+  final CoverHandoverService _coverService = const CoverHandoverService();
+  CoverHandover? _todayCover;
 
   Future<void> _openSavedParticipation(
       Student student, List<Student> students) async {
@@ -298,11 +306,87 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         widget.classId,
         studentCount: studentService.students.length,
       );
+      if (user != null) {
+        try {
+          _todayCover = await _coverService.loadForClassDate(
+            userId: user.userId,
+            classId: widget.classId,
+            date: DateTime.now(),
+          );
+        } catch (_) {
+          _todayCover = null;
+        }
+      }
     } finally {
       if (mounted) {
         setState(() => _loading = false);
       }
     }
+  }
+
+  Future<void> _openCoverDialog() async {
+    final classItem = context.read<ClassService>().getClassById(widget.classId);
+    if (classItem == null) {
+      _roomMessage('Class details are still loading.');
+      return;
+    }
+    final userId = context.read<AuthService>().currentUser?.userId;
+    final today = DateUtils.dateOnly(DateTime.now());
+    var block = const <TimeSlotClass>[];
+    if (userId != null) {
+      try {
+        final selected = await const HomeWeeklyTimetableService()
+            .loadSelected(userId);
+        if (selected != null) {
+          final todayLessons = selected.classes
+              .where((l) =>
+                  l.classId == widget.classId &&
+                  l.dayOfWeek == today.weekday - 1)
+              .toList();
+          final blocks = plannerLessonBlocks(todayLessons, true);
+          if (blocks.isNotEmpty) block = blocks.first;
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final students = context.read<StudentService>().students;
+    final layout = context.read<SeatingService>().activeLayout(widget.classId);
+    final result = await showCoverHandoverDialog(
+      context,
+      classItem: classItem,
+      lessonDate: today,
+      lessonBlock: block,
+      students: students,
+      layout: layout,
+      existing: _todayCover,
+    );
+    if (!mounted || result == null) return;
+    if (result.removed) {
+      if (userId != null) {
+        await _coverService.deleteHandover(
+          userId: userId,
+          classId: widget.classId,
+          dateIso: coverDateIso(today),
+        );
+      }
+      if (!mounted) return;
+      setState(() => _todayCover = null);
+      _roomMessage('Removed cover for ${classItem.className}.');
+      return;
+    }
+    final saved = result.handover;
+    if (saved == null) return;
+    if (userId != null) {
+      await _coverService.saveHandover(userId: userId, handover: saved);
+    }
+    if (!mounted) return;
+    setState(() {
+      _todayCover = saved;
+      _toolsOpen = false;
+    });
+    _roomMessage(
+      'Saved ${saved.status.label.toLowerCase()} cover for ${classItem.className}.',
+    );
   }
 
   void _backToHome() {
@@ -524,6 +608,12 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   () => _pick(table: true)),
               action(Icons.grid_on_outlined, 'Full gradebook',
                   () => context.go(AppRoutes.osClassGradebook(widget.classId))),
+              action(
+                  Icons.assignment_ind_outlined,
+                  _todayCover == null
+                      ? 'Cover & substitute handover'
+                      : 'Manage cover (${_todayCover!.status.label})',
+                  _openCoverDialog),
               action(
                   Icons.task_alt,
                   'Homework check',
@@ -995,6 +1085,15 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                         child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: Row(children: [
+                              TextButton.icon(
+                                  key: const ValueKey(
+                                      'classroom-cover-handover-btn'),
+                                  onPressed: _openCoverDialog,
+                                  icon: const Icon(
+                                      Icons.assignment_ind_outlined),
+                                  label: Text(_todayCover == null
+                                      ? 'Get cover'
+                                      : _todayCover!.badgeLabel)),
                               TextButton.icon(onPressed: _randomSeating,
                                   icon: const Icon(Icons.shuffle), label: const Text('Random seating')),
                               TextButton.icon(onPressed: () => setState(() { _fitRevision++; _zoomFactor = 1; }),

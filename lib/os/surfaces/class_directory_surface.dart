@@ -244,8 +244,46 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
             if (widget.loading)
               const SliverToBoxAdapter(child: LinearProgressIndicator(minHeight: 2)),
             if (!phone && !widget.loading && classes.isEmpty)
-              const SliverFillRemaining(
-                child: Center(child: Text('No classes yet. Import your classes or rosters to begin.'))),
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.school_outlined,
+                          size: 42,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No classes yet',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Create your first class or import rosters from CSV, Excel, or Google Drive to begin.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          key: const ValueKey('classes-empty-create-btn'),
+                          onPressed: widget.onImport,
+                          icon: const Icon(Icons.add_circle_outline_rounded),
+                          label: const Text('Create or import classes'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (phone && !widget.loading && classes.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(

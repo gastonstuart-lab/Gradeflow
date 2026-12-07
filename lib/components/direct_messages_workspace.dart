@@ -183,7 +183,7 @@ class _DirectMessagesWorkspaceState extends State<DirectMessagesWorkspace> {
         icon: Icons.lock_outline_rounded,
         title: 'Access unavailable',
         subtitle:
-            'Your account is not provisioned for school staff messaging.',
+            'School staff messaging requires staff provisioning (/communicationAccess) for this account. Your private Classes, Planner, Classroom, and Gradebook tools work normally.',
       );
     }
 

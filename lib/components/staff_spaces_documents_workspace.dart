@@ -76,7 +76,8 @@ class _StaffSpacesWorkspaceState extends State<StaffSpacesWorkspace> {
         key: ValueKey('spaces-access-unavailable'),
         icon: Icons.lock_outline_rounded,
         title: 'Access unavailable',
-        subtitle: 'Access unavailable — not provisioned for staff spaces.',
+        subtitle:
+            'Department staff spaces require staff provisioning (/communicationAccess) for this account. Your private Classes, Planner, Classroom, and Gradebook tools work normally.',
       );
     }
 
@@ -404,7 +405,8 @@ class _StaffDocumentsWorkspaceState extends State<StaffDocumentsWorkspace> {
         key: ValueKey('docs-access-unavailable'),
         icon: Icons.lock_outline_rounded,
         title: 'Access unavailable',
-        subtitle: 'Access unavailable — not provisioned for staff documents.',
+        subtitle:
+            'Shared staff documents require staff provisioning (/communicationAccess) for this account. Your private Classes, Planner, Classroom, and Gradebook tools work normally.',
       );
     }
 
