@@ -19,6 +19,7 @@ import 'package:gradeflow/os/os_assistant.dart';
 import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/os/os_quick_navigator.dart';
 import 'package:gradeflow/os/os_quick_navigator_state.dart';
+import 'package:gradeflow/os/os_presenter_mode.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
@@ -128,6 +129,34 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
     });
   }
 
+  void _togglePresenterMode() {
+    _hoverCollapseTimer?.cancel();
+    _openedByHover = false;
+    final controller = context.read<GradeFlowOSController>();
+    final router = GoRouter.maybeOf(context);
+    if (controller.presenterMode) {
+      final restoreRoute = controller.exitPresenterMode();
+      if (router != null && mounted) {
+        router.go(restoreRoute);
+      }
+      return;
+    }
+
+    final currentUri =
+        router?.routeInformationProvider.value.uri ?? Uri(path: AppRoutes.osHome);
+    final classId = PresenterModePolicy.classIdForPath(currentUri.path) ??
+        controller.activeClassId ??
+        controller.lastSelectedClassId;
+    controller.enterPresenterMode(
+      returnRoute: currentUri.toString(),
+      classId: classId,
+    );
+    final target = PresenterModePolicy.entryDestinationFor(currentUri: currentUri);
+    if (router != null && mounted && target != currentUri.toString()) {
+      router.go(target);
+    }
+  }
+
   bool _onKey(KeyEvent event) {
     if (!mounted) return false;
     final controller = context.read<GradeFlowOSController>();
@@ -159,12 +188,17 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
       }
     }
 
-    if (!widget.teachMode &&
-        HardwareKeyboard.instance.isAltPressed &&
+    if (HardwareKeyboard.instance.isAltPressed &&
         event.logicalKey == LogicalKeyboardKey.keyN) {
       _hoverCollapseTimer?.cancel();
       _openedByHover = false;
       controller.toggleNavigator();
+      return true;
+    }
+
+    if (HardwareKeyboard.instance.isAltPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyP) {
+      _togglePresenterMode();
       return true;
     }
     return false;
@@ -275,19 +309,21 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
     final controller = context.watch<GradeFlowOSController>();
     final mq = MediaQuery.of(context);
     final isPhone = mq.size.shortestSide < 600;
+    final presenterMode = controller.presenterMode;
+    final effectiveTeachMode = widget.teachMode || presenterMode;
 
     // Keep the approved floating Home dock on roomy screens. On phones
     // and short windows (including classroom projector/zoomed layouts),
     // reserve the dock's footprint outside the scroll viewport so it cannot
     // obscure text or intercept Home actions.
-    final homeBehindFloatingDock = !widget.teachMode &&
+    final homeBehindFloatingDock = !effectiveTeachMode &&
         controller.activeSurface == OSSurface.home &&
         !isPhone &&
         mq.size.height >= 760;
     final dockBottomMargin = isPhone
         ? OSSpacing.phoneDockBottomMargin
         : OSSpacing.dockBottomMargin;
-    final dockReserve = widget.teachMode
+    final dockReserve = effectiveTeachMode
         ? 0.0
         : (isPhone ? OSSpacing.phoneDockHeight : OSSpacing.dockHeight) + dockBottomMargin;
 
@@ -295,7 +331,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
     // Other screens preserve their own controls and full working area; users
     // return Home via the dock to change personalisation or sign out.
 
-    final canPin = !widget.teachMode &&
+    final canPin = !effectiveTeachMode &&
         !isPhone &&
         mq.size.width >= kQuickNavigatorPinBreakpoint;
     final effectivePinned = canPin && controller.navigatorPinned;
@@ -317,8 +353,9 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
         Positioned.fill(
           child: TeacherAppearanceOverlay(
             pointer: _ambientPointer,
-            teachMode: widget.teachMode,
-            attenuation: widget.teachMode
+            teachMode: effectiveTeachMode,
+            presenterMode: presenterMode,
+            attenuation: effectiveTeachMode
                 ? 0.18
                 : switch (controller.activeSurface) {
                     OSSurface.home => 1.0,
@@ -349,7 +386,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
             ),
           ),
         ),
-        if (!widget.teachMode)
+        if (!effectiveTeachMode)
           Positioned(
             left: effectivePinned ? kQuickNavigatorWidth : 0,
             right: 0,
@@ -365,7 +402,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
                   behavior: HitTestBehavior.opaque,
                   excludeFromSemantics: true,
                   onTap: () {},
-                  child: OSDock(teachMode: widget.teachMode),
+                  child: OSDock(teachMode: effectiveTeachMode),
                 ),
               ),
             ),
@@ -377,7 +414,8 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
             bottom: 0,
             width: kQuickNavigatorWidth,
             child: OSQuickNavigatorRail(
-              teachMode: widget.teachMode,
+              teachMode: effectiveTeachMode,
+              presenterMode: presenterMode,
               canPin: canPin,
               pinned: true,
               preferences: _navigatorPrefs,
@@ -386,9 +424,10 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
               onClose: controller.closeNavigator,
               onPreferencesChanged: _updateNavigatorPrefs,
+              onTogglePresenterMode: _togglePresenterMode,
             ),
           ),
-        if (!widget.teachMode && !effectivePinned && !controller.navigatorOpen)
+        if (!effectivePinned && !controller.navigatorOpen)
           Positioned(
             left: 0,
             top: 0,
@@ -404,7 +443,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
             ),
           ),
-        if (!widget.teachMode && !effectivePinned && controller.navigatorOpen)
+        if (!effectivePinned && controller.navigatorOpen)
           Positioned.fill(
             child: GestureDetector(
               key: const ValueKey('quick-nav-scrim'),
@@ -427,7 +466,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
             ),
           ),
-        if (!widget.teachMode && !effectivePinned)
+        if (!effectivePinned)
           IgnorePointer(
             ignoring: !controller.navigatorOpen,
             child: AnimatedSlide(
@@ -442,7 +481,8 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: OSQuickNavigatorRail(
-                    teachMode: widget.teachMode,
+                    teachMode: effectiveTeachMode,
+                    presenterMode: presenterMode,
                     canPin: canPin,
                     pinned: false,
                     preferences: _navigatorPrefs,
@@ -459,6 +499,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
                       controller.closeNavigator();
                     },
                     onPreferencesChanged: _updateNavigatorPrefs,
+                    onTogglePresenterMode: _togglePresenterMode,
                     onPointerEnter: _handlePointerEnterRail,
                     onPointerExit: _handlePointerExitRail,
                   ),
@@ -466,7 +507,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
             ),
           ),
-        if (controller.shadeOpen)
+        if (!effectiveTeachMode && controller.shadeOpen)
           Positioned.fill(
             child: GestureDetector(
               onTap: controller.closeShade,
@@ -481,34 +522,35 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
             ),
           ),
-        IgnorePointer(
-          ignoring: !controller.shadeOpen,
-          child: AnimatedSlide(
-            duration: OSMotion.overlayIn,
-            curve: OSMotion.ease,
-            offset:
-                controller.shadeOpen ? Offset.zero : const Offset(0.0, -1.0),
-            child: AnimatedOpacity(
-              duration: OSMotion.fast,
-              opacity: controller.shadeOpen ? 1.0 : 0.0,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: isPhone ? double.infinity : 480,
-                  ),
-                  child: SafeArea(
-                    bottom: false,
-                    child: OSNotificationShade(
-                      onDismiss: controller.closeShade,
+        if (!effectiveTeachMode)
+          IgnorePointer(
+            ignoring: !controller.shadeOpen,
+            child: AnimatedSlide(
+              duration: OSMotion.overlayIn,
+              curve: OSMotion.ease,
+              offset:
+                  controller.shadeOpen ? Offset.zero : const Offset(0.0, -1.0),
+              child: AnimatedOpacity(
+                duration: OSMotion.fast,
+                opacity: controller.shadeOpen ? 1.0 : 0.0,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: isPhone ? double.infinity : 480,
+                    ),
+                    child: SafeArea(
+                      bottom: false,
+                      child: OSNotificationShade(
+                        onDismiss: controller.closeShade,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-        if (controller.launcherOpen)
+        if (!effectiveTeachMode && controller.launcherOpen)
           Positioned.fill(
             child: GestureDetector(
               onTap: controller.closeLauncher,
@@ -523,11 +565,11 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
             ),
           ),
-        if (controller.launcherOpen)
+        if (!effectiveTeachMode && controller.launcherOpen)
           Positioned.fill(
             child: OSLauncher(onClose: controller.closeLauncher),
           ),
-        if (controller.assistantOpen)
+        if (!effectiveTeachMode && controller.assistantOpen)
           Positioned.fill(
             child: GestureDetector(
               onTap: controller.closeAssistant,
@@ -542,28 +584,30 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
             ),
           ),
-        IgnorePointer(
-          ignoring: !controller.assistantOpen,
-          child: AnimatedSlide(
-            duration: OSMotion.overlayIn,
-            curve: OSMotion.ease,
-            offset:
-                controller.assistantOpen ? Offset.zero : const Offset(0.0, 1.0),
-            child: AnimatedOpacity(
-              duration: OSMotion.fast,
-              opacity: controller.assistantOpen ? 1.0 : 0.0,
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: isPhone ? double.infinity : 560,
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: OSAssistantPanel(
-                        onClose: controller.closeAssistant,
+        if (!effectiveTeachMode)
+          IgnorePointer(
+            ignoring: !controller.assistantOpen,
+            child: AnimatedSlide(
+              duration: OSMotion.overlayIn,
+              curve: OSMotion.ease,
+              offset:
+                  controller.assistantOpen ? Offset.zero : const Offset(0.0, 1.0),
+              child: AnimatedOpacity(
+                duration: OSMotion.fast,
+                opacity: controller.assistantOpen ? 1.0 : 0.0,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: isPhone ? double.infinity : 560,
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: OSAssistantPanel(
+                          onClose: controller.closeAssistant,
+                        ),
                       ),
                     ),
                   ),
@@ -571,8 +615,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
               ),
             ),
           ),
-        ),
-        if (controller.idleActive && !widget.teachMode &&
+        if (controller.idleActive && !effectiveTeachMode &&
             controller.activeSurface == OSSurface.home)
           Positioned.fill(child: OSIdleScreen(onDismiss: controller.dismissIdle)),
       ],
@@ -581,7 +624,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
     // Other routed surfaces stop above the dock; Home paints through to the
     // bottom. This fallback still protects the unused part of other routes.
     return ColoredBox(
-      color: widget.teachMode
+      color: effectiveTeachMode
           ? OSColors.teachBg
           : OSColors.appBackground(Theme.of(context).brightness == Brightness.dark),
       child: Listener(

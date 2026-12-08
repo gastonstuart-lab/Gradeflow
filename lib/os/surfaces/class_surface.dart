@@ -284,6 +284,64 @@ class _ClassSurfaceState extends State<ClassSurface> {
                                               style: const TextStyle(
                                                   color: Colors.white70))
                                         ])),
+                                    if (!inTeachMode) ...[
+                                      const SizedBox(width: 8),
+                                      if (MediaQuery.sizeOf(context).width >= 720)
+                                        OutlinedButton.icon(
+                                          key: ValueKey(
+                                              'class-header-presenter:${widget.classId}'),
+                                          onPressed: () {
+                                            final os = Provider.of<
+                                                GradeFlowOSController?>(
+                                              context,
+                                              listen: false,
+                                            );
+                                            os?.enterPresenterMode(
+                                              returnRoute:
+                                                  AppRoutes.osClassWorkspace(
+                                                widget.classId,
+                                              ),
+                                              classId: widget.classId,
+                                            );
+                                            context.go(AppRoutes.osTeach);
+                                          },
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: Colors.white,
+                                            side: const BorderSide(
+                                                color: Colors.white54),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 10),
+                                          ),
+                                          icon: const Icon(
+                                              Icons.co_present_rounded,
+                                              size: 18),
+                                          label: const Text('Presenter mode'),
+                                        )
+                                      else
+                                        IconButton(
+                                          key: ValueKey(
+                                              'class-header-presenter:${widget.classId}'),
+                                          tooltip: 'Presenter mode',
+                                          onPressed: () {
+                                            final os = Provider.of<
+                                                GradeFlowOSController?>(
+                                              context,
+                                              listen: false,
+                                            );
+                                            os?.enterPresenterMode(
+                                              returnRoute:
+                                                  AppRoutes.osClassWorkspace(
+                                                widget.classId,
+                                              ),
+                                              classId: widget.classId,
+                                            );
+                                            context.go(AppRoutes.osTeach);
+                                          },
+                                          icon: const Icon(
+                                              Icons.co_present_rounded,
+                                              color: Colors.white),
+                                        ),
+                                    ],
                                     if (showHeaderAttendance) ...[
                                       const SizedBox(width: 12),
                                       OutlinedButton.icon(

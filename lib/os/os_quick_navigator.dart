@@ -93,23 +93,27 @@ class OSQuickNavigatorRail extends StatefulWidget {
   const OSQuickNavigatorRail({
     super.key,
     required this.teachMode,
+    this.presenterMode = false,
     required this.canPin,
     required this.pinned,
     required this.preferences,
     required this.onTogglePin,
     required this.onClose,
     required this.onPreferencesChanged,
+    this.onTogglePresenterMode,
     this.onPointerEnter,
     this.onPointerExit,
   });
 
   final bool teachMode;
+  final bool presenterMode;
   final bool canPin;
   final bool pinned;
   final QuickNavigatorPreferences preferences;
   final VoidCallback onTogglePin;
   final VoidCallback onClose;
   final ValueChanged<QuickNavigatorPreferences> onPreferencesChanged;
+  final VoidCallback? onTogglePresenterMode;
   final VoidCallback? onPointerEnter;
   final VoidCallback? onPointerExit;
 
@@ -152,7 +156,9 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
           return path.startsWith(AppRoutes.osClass) &&
               path.endsWith('/gradebook');
         case QuickNavigatorId.whiteboard:
-          return path == AppRoutes.whiteboard || path == AppRoutes.osTeach;
+          return path == AppRoutes.whiteboard;
+        case QuickNavigatorId.teach:
+          return path == AppRoutes.osTeach;
         case QuickNavigatorId.knowledgeHub:
           return path == AppRoutes.osInbox;
         case QuickNavigatorId.communication:
@@ -172,6 +178,8 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
         return controller.activeSurface == OSSurface.classWorkspace &&
             (controller.activeClassId ?? '').isNotEmpty;
       case QuickNavigatorId.whiteboard:
+        return false;
+      case QuickNavigatorId.teach:
         return controller.activeSurface == OSSurface.teach;
       case QuickNavigatorId.communication:
         return controller.activeSurface == OSSurface.communication;
@@ -185,6 +193,9 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
     QuickNavigatorDestination dest,
     GradeFlowOSController controller,
   ) async {
+    if (widget.presenterMode && !dest.presenterSafe) {
+      return;
+    }
     final router = GoRouter.maybeOf(context);
     if (dest.requiresClassContext) {
       final classService = Provider.of<ClassService?>(context, listen: false);
@@ -207,14 +218,18 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
       }
       if (router == null) return;
       if (targetClass == null) {
-        router.go(AppRoutes.osClasses);
-      } else {
         router.go(
-          AppRoutes.osClassTool(
-            targetClass.classId,
-            dest.classTool ?? 'classroom',
-          ),
+          widget.presenterMode ? AppRoutes.osTeach : AppRoutes.osClasses,
         );
+      } else {
+        final tool = dest.classTool ?? 'classroom';
+        final targetRoute = widget.presenterMode && tool == 'classroom'
+            ? Uri(
+                path: AppRoutes.osClassroom(targetClass.classId),
+                queryParameters: const {'presenter': '1'},
+              ).toString()
+            : AppRoutes.osClassTool(targetClass.classId, tool);
+        router.go(targetRoute);
       }
       return;
     }
@@ -251,13 +266,20 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<GradeFlowOSController>();
-    final dark = context.isDark;
+    final presenterMode = widget.presenterMode;
+    final dark = presenterMode || context.isDark;
+    final editing = _editing && !presenterMode;
     final cleanPrefs = widget.preferences.sanitized();
-    final visible = cleanPrefs.orderedDestinations(teachMode: widget.teachMode);
-    final favList =
-        visible.where((d) => cleanPrefs.favourites.contains(d.id)).toList();
-    final workspaceList =
-        visible.where((d) => !cleanPrefs.favourites.contains(d.id)).toList();
+    final visible = cleanPrefs.orderedDestinations(
+      teachMode: widget.teachMode,
+      presenterMode: presenterMode,
+    );
+    final favList = presenterMode
+        ? const <QuickNavigatorDestination>[]
+        : visible.where((d) => cleanPrefs.favourites.contains(d.id)).toList();
+    final workspaceList = presenterMode
+        ? visible
+        : visible.where((d) => !cleanPrefs.favourites.contains(d.id)).toList();
     final path = _currentPath(context);
 
     final panel = Material(
@@ -275,9 +297,11 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
           child: Container(
             width: kQuickNavigatorWidth,
             decoration: BoxDecoration(
-              color: dark
-                  ? OSColors.surface(true).withValues(alpha: 0.94)
-                  : Colors.white.withValues(alpha: 0.96),
+              color: presenterMode
+                  ? OSColors.teachSurface.withValues(alpha: 0.98)
+                  : dark
+                      ? OSColors.surface(true).withValues(alpha: 0.94)
+                      : Colors.white.withValues(alpha: 0.96),
               border: Border(
                 right: BorderSide(color: OSColors.border(dark)),
               ),
@@ -295,9 +319,10 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
                 children: [
                   _RailHeader(
                     dark: dark,
-                    canPin: widget.canPin,
+                    presenterMode: presenterMode,
+                    canPin: widget.canPin && !presenterMode,
                     pinned: widget.pinned,
-                    editing: _editing,
+                    editing: editing,
                     onTogglePin: () {
                       setState(() => _editing = false);
                       widget.onTogglePin();
@@ -306,8 +331,16 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
                     onClose: widget.onClose,
                   ),
                   Divider(height: 1, color: OSColors.border(dark)),
+                  if (widget.onTogglePresenterMode != null) ...[
+                    _PresenterModeToggleTile(
+                      dark: dark,
+                      presenterMode: presenterMode,
+                      onTap: widget.onTogglePresenterMode!,
+                    ),
+                    Divider(height: 1, color: OSColors.border(dark)),
+                  ],
                   Expanded(
-                    child: _editing
+                    child: editing
                         ? ListView(
                             padding: const EdgeInsets.fromLTRB(10, 10, 10, 18),
                             children: [
@@ -395,7 +428,7 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
       ),
     );
 
-    if (widget.pinned || _editing) {
+    if (widget.pinned || editing) {
       return panel;
     }
 
@@ -410,6 +443,7 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
 class _RailHeader extends StatelessWidget {
   const _RailHeader({
     required this.dark,
+    required this.presenterMode,
     required this.canPin,
     required this.pinned,
     required this.editing,
@@ -419,6 +453,7 @@ class _RailHeader extends StatelessWidget {
   });
 
   final bool dark;
+  final bool presenterMode;
   final bool canPin;
   final bool pinned;
   final bool editing;
@@ -437,7 +472,7 @@ class _RailHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Quick navigator',
+                  presenterMode ? 'Presenter tools' : 'Quick navigator',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -445,7 +480,9 @@ class _RailHeader extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  pinned ? 'Pinned workspace rail' : 'Alt+N to toggle',
+                  presenterMode
+                      ? 'Classroom-safe view'
+                      : (pinned ? 'Pinned workspace rail' : 'Alt+N to toggle'),
                   style: TextStyle(
                     fontSize: 11,
                     color: OSColors.textMuted(dark),
@@ -454,17 +491,18 @@ class _RailHeader extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            key: const ValueKey('quick-nav-edit-btn'),
-            tooltip: editing ? 'Done editing' : 'Customise favourites & order',
-            onPressed: onToggleEdit,
-            icon: Icon(
-              editing ? Icons.check_rounded : Icons.tune_rounded,
-              size: 18,
-              color: editing ? OSColors.blue : OSColors.textSecondary(dark),
+          if (!presenterMode)
+            IconButton(
+              key: const ValueKey('quick-nav-edit-btn'),
+              tooltip: editing ? 'Done editing' : 'Customise favourites & order',
+              onPressed: onToggleEdit,
+              icon: Icon(
+                editing ? Icons.check_rounded : Icons.tune_rounded,
+                size: 18,
+                color: editing ? OSColors.blue : OSColors.textSecondary(dark),
+              ),
+              visualDensity: VisualDensity.compact,
             ),
-            visualDensity: VisualDensity.compact,
-          ),
           if (canPin)
             IconButton(
               key: const ValueKey('quick-nav-pin-btn'),
@@ -490,6 +528,93 @@ class _RailHeader extends StatelessWidget {
               visualDensity: VisualDensity.compact,
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _PresenterModeToggleTile extends StatelessWidget {
+  const _PresenterModeToggleTile({
+    required this.dark,
+    required this.presenterMode,
+    required this.onTap,
+  });
+
+  final bool dark;
+  final bool presenterMode;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = presenterMode ? OSColors.teachAccent : OSColors.blue;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('quick-nav-presenter-toggle'),
+          onTap: onTap,
+          borderRadius: OSRadius.smBr,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: presenterMode ? 0.16 : 0.08),
+              borderRadius: OSRadius.smBr,
+              border: Border.all(
+                color: accent.withValues(alpha: presenterMode ? 0.45 : 0.22),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  presenterMode
+                      ? Icons.co_present_rounded
+                      : Icons.cast_for_education_rounded,
+                  size: 18,
+                  color: accent,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        presenterMode
+                            ? 'Exit presenter mode'
+                            : 'Presenter mode',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: OSColors.text(dark),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        presenterMode
+                            ? 'Restore teacher workspace'
+                            : 'Hide grades, messages & tasks',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: OSColors.textMuted(dark),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  presenterMode
+                      ? Icons.close_fullscreen_rounded
+                      : Icons.visibility_off_outlined,
+                  size: 16,
+                  color: accent,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

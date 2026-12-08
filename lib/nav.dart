@@ -29,6 +29,7 @@ import 'package:gradeflow/screens/deleted_students_screen.dart';
 import 'package:gradeflow/screens/deleted_classes_screen.dart';
 import 'package:gradeflow/os/gradeflow_os_shell.dart';
 import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/os/os_presenter_mode.dart';
 import 'package:gradeflow/os/surfaces/home_surface.dart';
 import 'package:gradeflow/os/surfaces/planner_surface.dart';
 import 'package:gradeflow/os/surfaces/class_directory_surface.dart';
@@ -86,10 +87,25 @@ class AppRouter {
         }
         if (!auth.isAuthenticated && !loggingIn && !previewing)
           return AppRouter.loginRedirectLocationFor(state);
+        final os = Provider.of<GradeFlowOSController?>(context, listen: false);
         if (auth.isAuthenticated && loggingIn) {
-          return AppRouter.postAuthDestination(
+          final dest = AppRouter.postAuthDestination(
             state.uri.queryParameters['from'],
           );
+          if (os?.presenterMode == true) {
+            return PresenterModePolicy.presenterRedirectFor(Uri.parse(dest)) ??
+                dest;
+          }
+          return dest;
+        }
+        if (auth.isAuthenticated && os != null && os.presenterMode) {
+          final presenterTarget = PresenterModePolicy.presenterRedirectFor(
+            state.uri,
+          );
+          if (presenterTarget != null &&
+              presenterTarget != state.uri.toString()) {
+            return presenterTarget;
+          }
         }
       } catch (e) {
         debugPrint('GoRouter.redirect error: $e');
@@ -241,6 +257,8 @@ class AppRouter {
             child: ClassroomSurface(
               classId: classId,
               startInSetup: state.uri.queryParameters['setup'] == '1',
+              forcePresenterMode:
+                  state.uri.queryParameters['presenter'] == '1',
               // The approved V2 Classroom is available only in guarded,
               // authenticated review modes (dedicated staging or the
               // existing project's Hosting preview channel). Normal live
@@ -254,8 +272,18 @@ class AppRouter {
       GoRoute(
         path: '${AppRoutes.osClass}/:classId/seating',
         name: 'osClassSeating',
-        redirect: (context, state) =>
-            '${AppRoutes.osClassroom(state.pathParameters['classId']!)}?setup=1',
+        redirect: (context, state) {
+          final classId = state.pathParameters['classId']!;
+          final os =
+              Provider.of<GradeFlowOSController?>(context, listen: false);
+          if (os?.presenterMode == true) {
+            return Uri(
+              path: AppRoutes.osClassroom(classId),
+              queryParameters: const {'presenter': '1'},
+            ).toString();
+          }
+          return '${AppRoutes.osClassroom(classId)}?setup=1';
+        },
       ),
       GoRoute(
         path: '${AppRoutes.osClass}/:classId/categories',
@@ -655,8 +683,30 @@ class _OSRouteFrameState extends State<_OSRouteFrame> {
 
   @override
   Widget build(BuildContext context) {
+    final os = Provider.of<GradeFlowOSController?>(context);
+    final presenterActive = os?.presenterMode ?? false;
+    final parsedLocation = Uri.tryParse(widget.location);
+    final presenterRedirect = presenterActive && parsedLocation != null
+        ? PresenterModePolicy.presenterRedirectFor(parsedLocation)
+        : null;
+    if (presenterActive &&
+        parsedLocation != null &&
+        !PresenterModePolicy.isPresenterSafeLocation(parsedLocation)) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        GoRouter.maybeOf(context)?.go(presenterRedirect ?? AppRoutes.osTeach);
+      });
+      return const GradeFlowOSShell(
+        teachMode: true,
+        child: Scaffold(
+          backgroundColor: Color(0xFF0A0F18),
+          body: SizedBox.expand(),
+        ),
+      );
+    }
+
     return GradeFlowOSShell(
-      teachMode: widget.surface == OSSurface.teach,
+      teachMode: widget.surface == OSSurface.teach || presenterActive,
       child: widget.child,
     );
   }

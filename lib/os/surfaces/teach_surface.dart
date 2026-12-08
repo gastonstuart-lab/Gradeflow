@@ -96,9 +96,15 @@ class _TeachSurfaceState extends State<TeachSurface> {
   }
 
   void _exitTeachMode() {
+    final os = context.read<GradeFlowOSController>();
+    if (os.presenterMode) {
+      final restoreRoute = os.exitPresenterMode();
+      context.go(restoreRoute);
+      return;
+    }
     final classId = _observedClassId;
     if (classId != null && classId.trim().isNotEmpty) {
-      context.read<GradeFlowOSController>().setSurface(
+      os.setSurface(
             OSSurface.classWorkspace,
             classId: classId,
           );
@@ -106,13 +112,15 @@ class _TeachSurfaceState extends State<TeachSurface> {
       return;
     }
 
-    context.read<GradeFlowOSController>().setSurface(OSSurface.home);
+    os.setSurface(OSSurface.home);
     context.go(AppRoutes.osHome);
   }
 
   @override
   Widget build(BuildContext context) {
     const teachBg = OSColors.teachBg;
+    final presenterMode =
+        Provider.of<GradeFlowOSController?>(context)?.presenterMode ?? false;
 
     return Scaffold(
       backgroundColor: teachBg,
@@ -150,6 +158,7 @@ class _TeachSurfaceState extends State<TeachSurface> {
               bottom: false,
               child: _TeachToolbar(
                 activeTool: _activeTool,
+                presenterMode: presenterMode,
                 onToolSelected: (t) => setState(() => _activeTool = t),
                 onExit: _exitTeachMode,
               ),
@@ -269,9 +278,21 @@ class _TeachSurfaceState extends State<TeachSurface> {
         return _TeachSeatingTool(
           classItem: _activeClass!,
           studentCount: _roster.length,
-          onOpenSeating: () => context.go(
-            AppRoutes.osClassSeating(_activeClass!.classId),
-          ),
+          onOpenSeating: () {
+            final os = context.read<GradeFlowOSController>();
+            if (os.presenterMode) {
+              context.go(
+                Uri(
+                  path: AppRoutes.osClassroom(_activeClass!.classId),
+                  queryParameters: const {'presenter': '1'},
+                ).toString(),
+              );
+              return;
+            }
+            context.go(
+              AppRoutes.osClassSeating(_activeClass!.classId),
+            );
+          },
         );
       case _TeachTool.poll:
         return _PollTool(
@@ -347,11 +368,13 @@ enum _PollMode { abcd, yesNo }
 class _TeachToolbar extends StatelessWidget {
   const _TeachToolbar({
     required this.activeTool,
+    this.presenterMode = false,
     required this.onToolSelected,
     required this.onExit,
   });
 
   final _TeachTool activeTool;
+  final bool presenterMode;
   final ValueChanged<_TeachTool> onToolSelected;
   final VoidCallback onExit;
 
@@ -386,9 +409,9 @@ class _TeachToolbar extends StatelessWidget {
                   color: activeText,
                 ),
                 const SizedBox(width: 5),
-                const Text(
-                  'TEACH',
-                  style: TextStyle(
+                Text(
+                  presenterMode ? 'PRESENTER' : 'TEACH',
+                  style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     color: activeText,
@@ -454,6 +477,7 @@ class _TeachToolbar extends StatelessWidget {
 
           // Exit button
           GestureDetector(
+            key: const ValueKey('teach-toolbar-exit-btn'),
             onTap: onExit,
             child: Container(
               margin: const EdgeInsets.only(right: 8),
@@ -462,14 +486,14 @@ class _TeachToolbar extends StatelessWidget {
                 color: Colors.white.withValues(alpha: 0.07),
                 borderRadius: OSRadius.pillBr,
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.close_rounded, size: 13, color: inactiveText),
-                  SizedBox(width: 4),
+                  const Icon(Icons.close_rounded, size: 13, color: inactiveText),
+                  const SizedBox(width: 4),
                   Text(
-                    'Exit',
-                    style: TextStyle(
+                    presenterMode ? 'Exit presenter' : 'Exit',
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                       color: inactiveText,

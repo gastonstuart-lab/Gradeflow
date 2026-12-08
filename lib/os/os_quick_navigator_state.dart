@@ -17,6 +17,7 @@ class QuickNavigatorDestination {
     this.requiresClassContext = false,
     this.classTool,
     this.hideInTeachMode = false,
+    this.presenterSafe = false,
   });
 
   final String id;
@@ -27,6 +28,7 @@ class QuickNavigatorDestination {
   final bool requiresClassContext;
   final String? classTool;
   final bool hideInTeachMode;
+  final bool presenterSafe;
 }
 
 class QuickNavigatorId {
@@ -40,6 +42,7 @@ class QuickNavigatorId {
   static const String whiteboard = 'whiteboard';
   static const String knowledgeHub = 'knowledgeHub';
   static const String communication = 'communication';
+  static const String teach = 'teach';
 }
 
 /// Curated canonical destinations exposed in the expandable rail.
@@ -77,6 +80,7 @@ class QuickNavigatorRegistry {
       icon: Icons.event_seat_rounded,
       requiresClassContext: true,
       classTool: 'classroom',
+      presenterSafe: true,
     ),
     QuickNavigatorDestination(
       id: QuickNavigatorId.gradebook,
@@ -92,6 +96,7 @@ class QuickNavigatorRegistry {
       subtitle: 'Teaching Studio & ink',
       icon: Icons.draw_rounded,
       route: AppRoutes.whiteboard,
+      presenterSafe: true,
     ),
     QuickNavigatorDestination(
       id: QuickNavigatorId.knowledgeHub,
@@ -107,6 +112,14 @@ class QuickNavigatorRegistry {
       icon: Icons.forum_rounded,
       route: AppRoutes.communication,
       hideInTeachMode: true,
+    ),
+    QuickNavigatorDestination(
+      id: QuickNavigatorId.teach,
+      label: 'Teach stage',
+      subtitle: 'Whiteboard, timer, groups & poll',
+      icon: Icons.cast_for_education_rounded,
+      route: AppRoutes.osTeach,
+      presenterSafe: true,
     ),
   ];
 
@@ -164,12 +177,14 @@ class QuickNavigatorPreferences {
 
   List<QuickNavigatorDestination> orderedDestinations({
     required bool teachMode,
+    bool presenterMode = false,
   }) {
     final clean = sanitized();
     final result = <QuickNavigatorDestination>[];
     for (final id in clean.order) {
       final dest = QuickNavigatorRegistry.byId(id);
       if (dest == null) continue;
+      if (presenterMode && !dest.presenterSafe) continue;
       if (teachMode && dest.hideInTeachMode) continue;
       result.add(dest);
     }

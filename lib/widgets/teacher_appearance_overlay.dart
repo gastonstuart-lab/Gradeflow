@@ -14,14 +14,17 @@ class TeacherAppearanceOverlay extends StatelessWidget {
     required this.pointer,
     this.attenuation = 1.0,
     this.teachMode = false,
+    this.presenterMode = false,
   });
 
   final ValueListenable<Offset?> pointer;
   final double attenuation;
   final bool teachMode;
+  final bool presenterMode;
 
   @override
   Widget build(BuildContext context) {
+    if (presenterMode) return const SizedBox.expand();
     // OS shell is also rendered in isolated widget tests and design previews.
     // Missing preferences should behave exactly like the original no-effect UI.
     final settings = context.watch<TeacherAppearanceController?>();

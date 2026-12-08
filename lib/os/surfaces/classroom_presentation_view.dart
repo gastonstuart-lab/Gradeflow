@@ -25,6 +25,7 @@ class ClassroomPresentationView extends StatefulWidget {
     this.picker,
     this.cleanCanvas = false,
     this.plannerV2 = false,
+    this.onExitPresenter,
   });
 
   final String classId;
@@ -33,6 +34,7 @@ class ClassroomPresentationView extends StatefulWidget {
   final ClassroomPickerAnimator? picker;
   final bool cleanCanvas;
   final bool plannerV2;
+  final VoidCallback? onExitPresenter;
 
   @override
   State<ClassroomPresentationView> createState() =>
@@ -180,7 +182,9 @@ class _ClassroomPresentationViewState extends State<ClassroomPresentationView> {
                     ],
                   );
                   final exit = OutlinedButton.icon(
-                    onPressed: () => Navigator.of(context).pop(),
+                    key: const ValueKey('classroom-presentation-exit-btn'),
+                    onPressed: widget.onExitPresenter ??
+                        () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_fullscreen_rounded,
                         size: 17),
                     label: const Text('Exit presentation'),

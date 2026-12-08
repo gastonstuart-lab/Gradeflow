@@ -31,6 +31,7 @@ import 'package:gradeflow/components/seating/planner_v2_dimensions_editor.dart';
 
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
@@ -51,12 +52,14 @@ class ClassroomSurface extends StatefulWidget {
     super.key,
     required this.classId,
     this.startInSetup = false,
+    this.forcePresenterMode = false,
     this.cleanCanvas = false,
     this.plannerV2 = false,
   });
 
   final String classId;
   final bool startInSetup;
+  final bool forcePresenterMode;
   final bool cleanCanvas;
   final bool plannerV2;
 
@@ -1139,6 +1142,20 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
     required String subject,
   }) {
     _picker.cancel();
+    final os = Provider.of<GradeFlowOSController?>(context, listen: false);
+    final router = GoRouter.maybeOf(context);
+    if (os != null && router != null) {
+      final current = router.routeInformationProvider.value.uri.toString();
+      os.enterPresenterMode(returnRoute: current, classId: widget.classId);
+      final target = Uri(
+        path: AppRoutes.osClassroom(widget.classId),
+        queryParameters: const {'presenter': '1'},
+      ).toString();
+      if (current != target) {
+        router.go(target);
+      }
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
@@ -1157,6 +1174,8 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
+    final os = Provider.of<GradeFlowOSController?>(context);
+    final inPresenterView = widget.forcePresenterMode || (os?.presenterMode ?? false);
     final classItem =
         context.watch<ClassService>().getClassById(widget.classId);
     final students = context.watch<StudentService>().students;
@@ -1177,6 +1196,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         title: 'Loading classroom',
         subtitle: 'Restoring the class roster and room map.',
         loading: true,
+        presenterSafe: inPresenterView,
         onBack: _backToHome,
       );
     }
@@ -1185,7 +1205,32 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
       return _ClassroomState(
         title: 'Class not found',
         subtitle: 'Return to the class workspace and choose another class.',
+        presenterSafe: inPresenterView,
         onBack: _backToHome,
+      );
+    }
+
+    if (inPresenterView) {
+      return ClassroomPresentationView(
+        picker: _picker,
+        classId: widget.classId,
+        className: classItem.className,
+        subject: classItem.subject,
+        cleanCanvas: widget.cleanCanvas,
+        plannerV2: widget.plannerV2,
+        onExitPresenter: () {
+          final router = GoRouter.maybeOf(context);
+          if (os != null && os.presenterMode) {
+            final restore = os.exitPresenterMode();
+            if (router != null) {
+              router.go(restore);
+              return;
+            }
+          }
+          if (router != null) {
+            router.go(AppRoutes.osClassroom(widget.classId));
+          }
+        },
       );
     }
 
@@ -1732,18 +1777,21 @@ class _ClassroomState extends StatelessWidget {
     required this.subtitle,
     required this.onBack,
     this.loading = false,
+    this.presenterSafe = false,
   });
 
   final String title;
   final String subtitle;
   final VoidCallback onBack;
   final bool loading;
+  final bool presenterSafe;
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDark;
+    final dark = presenterSafe || context.isDark;
     return Scaffold(
-      backgroundColor: OSColors.appBackground(dark),
+      backgroundColor:
+          presenterSafe ? OSColors.teachBg : OSColors.appBackground(dark),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
