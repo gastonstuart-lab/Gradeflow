@@ -32,7 +32,6 @@ import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/services/auth_service.dart';
-import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
@@ -41,6 +40,7 @@ import 'package:gradeflow/services/school_calendar_grid_parser.dart';
 import 'package:gradeflow/components/planner/planner_date_math.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/theme.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 /// Fictional, in-memory data for the standalone public Planner preview.
 /// This never authenticates, loads browser-local teacher data, or saves to a
@@ -1318,9 +1318,7 @@ class _PlannerDashboardView extends StatelessWidget {
       reminders,
     ]);
 
-    final appearance = context.watch<TeacherAppearanceController?>();
-    final ambient = appearance != null && appearance.enabled &&
-        appearance.background != 'minimal' && appearance.intensity > 0;
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
     return Theme(
         data: Theme.of(context),
         child: Scaffold(

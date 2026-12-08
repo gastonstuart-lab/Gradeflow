@@ -20,6 +20,7 @@ import 'package:gradeflow/services/cover_handover_service.dart';
 import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -1536,14 +1537,18 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
     final scheme = ColorScheme.fromSeed(
         seedColor: const Color(0xff187f79),
         brightness: Theme.of(context).brightness);
+    final showWallpaper =
+        TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
     return Theme(
         data: Theme.of(context).copyWith(colorScheme: scheme),
         child: Scaffold(
-          backgroundColor: OSColors.appBackground(dark),
+          backgroundColor: showWallpaper
+              ? Colors.transparent
+              : OSColors.appBackground(dark),
           body: SafeArea(
               bottom: true,
               child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
                   child: Column(children: [
                     _ClassroomHeader(
                         className: classItem.className,
@@ -1761,8 +1766,22 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                           ],
                         ),
                       ),
-                    SizedBox(
-                        height: 42,
+                    Container(
+                        height: 44,
+                        decoration: showWallpaper
+                            ? BoxDecoration(
+                                color: OSColors.panelSurface(dark)
+                                    .withValues(alpha: 0.90),
+                                borderRadius: OSRadius.mdBr,
+                                border: Border.all(
+                                  color: OSColors.panelBorder(dark)
+                                      .withValues(alpha: 0.86),
+                                ),
+                              )
+                            : null,
+                        padding: showWallpaper
+                            ? const EdgeInsets.symmetric(horizontal: 6)
+                            : null,
                         child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: Row(children: [
@@ -2030,16 +2049,10 @@ class _ClassroomMapPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDark;
     return Container(
-      padding: cleanCanvas ? EdgeInsets.zero : const EdgeInsets.all(8),
-      decoration: cleanCanvas
-          ? BoxDecoration(color: OSColors.panelSurface(dark).withValues(alpha: 0.72))
-          : BoxDecoration(
-              color: OSColors.panelSurface(dark).withValues(alpha: 0.72),
-              borderRadius: OSRadius.lgBr,
-              border: Border.all(color: OSColors.panelBorder(dark).withValues(alpha: 0.86)),
-            ),
+      padding: cleanCanvas || plannerV2
+          ? EdgeInsets.zero
+          : const EdgeInsets.all(4),
       child: SeatingDesignerView(
         classId: classId,
         fitRevision: fitRevision,

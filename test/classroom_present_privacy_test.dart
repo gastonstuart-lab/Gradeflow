@@ -7,12 +7,14 @@ import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/seating_layout.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/models/user.dart';
+import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/os/surfaces/classroom_presentation_view.dart';
 import 'package:gradeflow/os/surfaces/classroom_surface.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/student_service.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -373,5 +375,86 @@ void main() {
           .value,
       initialMatrix,
     );
+
+    // No outer full-width painted panel outside roomBounds in SeatingDesignerView.
+    final designerContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.byType(InteractiveViewer).first,
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(designerContainer.decoration, isNull);
+
+    // With ambient wallpaper active, Classroom Scaffold is transparent outside the room.
+    final appearance = TeacherAppearanceController()
+      ..setBackground('aurora')
+      ..setEnabled(true);
+    addTearDown(appearance.dispose);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(value: auth),
+          ChangeNotifierProvider<ClassService>.value(value: classService),
+          ChangeNotifierProvider<StudentService>.value(value: studentService),
+          ChangeNotifierProvider<SeatingService>.value(value: seatingService),
+          ChangeNotifierProvider<TeacherAppearanceController>.value(
+              value: appearance),
+        ],
+        child: MaterialApp(
+          theme: darkTheme,
+          home: const ClassroomSurface(
+            classId: 'cls-dark',
+            plannerV2: true,
+            cleanCanvas: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+      Colors.transparent,
+    );
+
+    // Wide Present view keeps neutral plain OSColors.teachBg outside the room without boxed teachSurface.
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(value: auth),
+          ChangeNotifierProvider<ClassService>.value(value: classService),
+          ChangeNotifierProvider<StudentService>.value(value: studentService),
+          ChangeNotifierProvider<SeatingService>.value(value: seatingService),
+          ChangeNotifierProvider<TeacherAppearanceController>.value(
+              value: appearance),
+        ],
+        child: MaterialApp(
+          theme: darkTheme,
+          home: const ClassroomPresentationView(
+            classId: 'cls-dark',
+            className: 'J2 Science',
+            subject: 'Science',
+            cleanCanvas: true,
+            plannerV2: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+      OSColors.teachBg,
+    );
+    final presentDesignerContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.byType(InteractiveViewer).first,
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(presentDesignerContainer.decoration, isNull);
   });
 }

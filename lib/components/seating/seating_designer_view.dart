@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:gradeflow/components/classroom/classroom_materials.dart';
 import 'package:gradeflow/screens/native_gradebook_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -293,13 +292,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     final isDark = theme.brightness == Brightness.dark;
     return Container(
       decoration: widget.premiumAppearance
-          ? widget.simplifiedArrange
-              ? BoxDecoration(
-                  color: isDark
-                      ? const Color(0xff0f2329)
-                      : const Color(0xffe1ebe4),
-                )
-              : ClassroomMaterials.floor(isDark)
+          ? null
           : BoxDecoration(
               color: theme.colorScheme.surface.withValues(
                 alpha: isDark ? 0.26 : 0.56,
@@ -311,8 +304,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                 ),
               ),
             ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+      child: ClipRect(
         child: LayoutBuilder(
           builder: (context, constraints) {
             if (widget.premiumAppearance &&

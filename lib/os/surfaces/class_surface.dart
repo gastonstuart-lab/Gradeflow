@@ -21,9 +21,9 @@ import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/emulator_classroom_participation.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
-import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/student_service.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class ClassSurface extends StatefulWidget {
   const ClassSurface({super.key, required this.classId});
@@ -236,12 +236,13 @@ class _ClassSurfaceState extends State<ClassSurface> {
             : AppRoutes.osClassCategories(widget.classId)
       ),
     ];
-    final appearance = context.watch<TeacherAppearanceController?>();
-    final ambient = appearance != null && appearance.enabled &&
-        appearance.background != 'minimal' && appearance.intensity > 0;
     final inTeachMode =
         Provider.of<GradeFlowOSController?>(context)?.activeSurface ==
             OSSurface.teach;
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(
+      context,
+      protectedSurface: inTeachMode,
+    );
     final attSvc = Provider.of<AttendanceFollowUpService?>(context);
     final showHeaderAttendance = !inTeachMode && attSvc?.hasAccess == true;
     return Scaffold(

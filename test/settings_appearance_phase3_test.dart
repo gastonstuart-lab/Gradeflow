@@ -4,19 +4,28 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/components/home/teacher_home_presentation.dart';
+import 'package:gradeflow/os/gradeflow_os_shell.dart';
+import 'package:gradeflow/os/surfaces/class_directory_surface.dart';
 import 'package:gradeflow/os/surfaces/classroom_presentation_view.dart';
+import 'package:gradeflow/os/surfaces/classroom_surface.dart';
+import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/user.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/os/surfaces/home_surface.dart';
+import 'package:gradeflow/os/surfaces/planner_surface.dart';
 import 'package:gradeflow/os/surfaces/teach_surface.dart';
 import 'package:gradeflow/providers/app_providers.dart';
+import 'package:gradeflow/screens/native_gradebook_screen.dart';
+import 'package:gradeflow/screens/school_data_inbox_screen.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/equipment_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/grade_item_service.dart';
+import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/theme.dart';
@@ -604,6 +613,143 @@ void main() {
       final decoration = box.decoration as BoxDecoration;
       final gradient = decoration.gradient! as LinearGradient;
       expect(gradient.colors, everyElement(Colors.transparent));
+    });
+
+    testWidgets(
+        'Unified workspace wallpaper exposes backdrop across Home, Planner, Classroom, Classes, Gradebook, Knowledge Hub & demo Equipment while Present/Minimal stay neutral',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final auth = _FakeTeacherAuth()..signInAs('teacher-wp', 'Wallpaper');
+      final classService = ClassService();
+      await classService.addClass(
+        Class(
+          classId: 'cls-wp',
+          className: 'J2 Science',
+          subject: 'Science',
+          schoolYear: '2026',
+          term: 'Cycle 1',
+          teacherId: 'teacher-wp',
+          createdAt: DateTime(2026, 9, 1),
+          updatedAt: DateTime(2026, 9, 1),
+        ),
+      );
+      final studentService = StudentService();
+      final seatingService = SeatingService();
+      await seatingService.loadLayouts('cls-wp', studentCount: 4);
+      final appearance = TeacherAppearanceController()
+        ..setCustomBackgroundBytes(_samplePngBytes());
+      final os = GradeFlowOSController()
+        ..setSurface(OSSurface.classWorkspace, classId: 'cls-wp');
+      final commService = CommunicationService();
+      final gradeItemService = GradeItemService();
+      final equipmentService = EquipmentService();
+      final shellController = GlobalSystemShellController();
+      final themeNotifier = ThemeModeNotifier();
+
+      addTearDown(() {
+        auth.dispose();
+        classService.dispose();
+        studentService.dispose();
+        seatingService.dispose();
+        appearance.dispose();
+        os.dispose();
+        commService.dispose();
+        gradeItemService.dispose();
+        equipmentService.dispose();
+        shellController.dispose();
+        themeNotifier.dispose();
+      });
+
+      Widget wrapInShell(Widget child) => MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthService>.value(value: auth),
+              ChangeNotifierProvider<ClassService>.value(value: classService),
+              ChangeNotifierProvider<StudentService>.value(
+                  value: studentService),
+              ChangeNotifierProvider<SeatingService>.value(
+                  value: seatingService),
+              ChangeNotifierProvider<TeacherAppearanceController>.value(
+                  value: appearance),
+              ChangeNotifierProvider<GradeFlowOSController>.value(value: os),
+              ChangeNotifierProvider<CommunicationService>.value(
+                  value: commService),
+              ChangeNotifierProvider<GradeItemService>.value(
+                  value: gradeItemService),
+              ChangeNotifierProvider<EquipmentService>.value(
+                  value: equipmentService),
+              ChangeNotifierProvider<GlobalSystemShellController>.value(
+                  value: shellController),
+              ChangeNotifierProvider<ThemeModeNotifier>.value(
+                  value: themeNotifier),
+            ],
+            child: MaterialApp(
+              theme: darkTheme,
+              home: GradeFlowOSShell(child: child),
+            ),
+          );
+
+      for (final surface in <Widget>[
+        const HomeSurface(),
+        const PlannerSurface(),
+        ClassDirectoryDashboard(
+          classes: classService.classes,
+          loading: false,
+          onRefresh: () {},
+          onHome: () {},
+          onImport: () {},
+          onClassroom: (_) {},
+          onGradebook: (_) {},
+          onStudents: (_) {},
+        ),
+        const ClassroomSurface(
+            classId: 'cls-wp', plannerV2: true, cleanCanvas: true),
+        const NativeGradebookScreen(classId: 'cls-wp'),
+        const SchoolDataInboxScreen(),
+        const EquipmentSurface(allowPreviewForTest: true),
+      ]) {
+        await tester.pumpWidget(wrapInShell(surface));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(
+          find.descendant(
+            of: find.byType(TeacherAppearanceOverlay),
+            matching: find.byType(Image),
+          ),
+          findsOneWidget,
+          reason: '${surface.runtimeType} should render shell wallpaper',
+        );
+        final pageScaffold = tester
+            .widgetList<Scaffold>(find.byType(Scaffold))
+            .last;
+        expect(
+          pageScaffold.backgroundColor,
+          Colors.transparent,
+          reason:
+              '${surface.runtimeType} should use transparent Scaffold so wallpaper shows outside content',
+        );
+      }
+
+      // Disabled / minimal appearance restores opaque fallback surface background cleanly.
+      appearance.setBackground('minimal');
+      await tester.pumpWidget(wrapInShell(const SchoolDataInboxScreen()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      os.setIdleTimeout(0);
+      expect(
+        tester.widgetList<Scaffold>(find.byType(Scaffold)).last.backgroundColor,
+        isNot(Colors.transparent),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(TeacherAppearanceOverlay),
+          matching: find.byType(Image),
+        ),
+        findsNothing,
+      );
     });
   });
 }

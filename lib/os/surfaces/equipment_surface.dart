@@ -10,6 +10,7 @@ import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/equipment_service.dart';
 import 'package:gradeflow/services/student_service.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 import 'package:provider/provider.dart';
 
 enum _TeacherFlowStep { reserve, collect, returnDevices }
@@ -311,7 +312,10 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
             );
 
     return Scaffold(
-      backgroundColor: OSColors.bg(dark),
+      backgroundColor: TeacherAppearanceOverlay.scaffoldColor(
+        context,
+        OSColors.bg(dark),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(

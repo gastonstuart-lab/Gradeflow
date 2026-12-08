@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:gradeflow/os/os_controller.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
@@ -18,6 +19,31 @@ class TeacherAppearanceOverlay extends StatelessWidget {
     this.presenterMode = false,
   });
 
+  /// Shared workspace convention: normal workspace Scaffolds expose the active
+  /// shell wallpaper through a transparent background, while disabled/minimal
+  /// appearance and protected teaching/presenter surfaces keep [fallback].
+  static bool showsWorkspaceWallpaper(
+    BuildContext context, {
+    bool protectedSurface = false,
+  }) {
+    if (protectedSurface) return false;
+    final settings = context.watch<TeacherAppearanceController?>();
+    final os = Provider.of<GradeFlowOSController?>(context);
+    return TeacherAppearanceController.hasVisibleAmbient(
+      settings,
+      presenterMode: os?.presenterMode ?? false,
+    );
+  }
+
+  static Color scaffoldColor(
+    BuildContext context,
+    Color fallback, {
+    bool protectedSurface = false,
+  }) =>
+      showsWorkspaceWallpaper(context, protectedSurface: protectedSurface)
+          ? Colors.transparent
+          : fallback;
+
   final ValueListenable<Offset?> pointer;
   final double attenuation;
   final bool teachMode;
@@ -25,20 +51,20 @@ class TeacherAppearanceOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (presenterMode) return const SizedBox.expand();
     // OS shell is also rendered in isolated widget tests and design previews.
     // Missing preferences should behave exactly like the original no-effect UI.
     final settings = context.watch<TeacherAppearanceController?>();
-    if (settings == null) return const SizedBox.expand();
+    if (!TeacherAppearanceController.hasVisibleAmbient(
+          settings,
+          teachMode: teachMode,
+          presenterMode: presenterMode,
+        ) ||
+        settings == null) {
+      return const SizedBox.expand();
+    }
     final amount = settings.intensity * attenuation.clamp(0.0, 1.0);
     final isCustomPhoto =
         settings.background == 'custom' && settings.customImageBytes != null;
-    if (!settings.enabled ||
-        settings.background == 'minimal' ||
-        (!isCustomPhoto && amount <= 0) ||
-        (teachMode && !settings.showInTeachMode)) {
-      return const SizedBox.expand();
-    }
     final reducedMotion =
         settings.reducedMotion || MediaQuery.disableAnimationsOf(context);
     final brightness = Theme.of(context).brightness;

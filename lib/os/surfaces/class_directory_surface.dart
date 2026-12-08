@@ -6,10 +6,10 @@ import 'package:gradeflow/models/class.dart' as school;
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
 import 'package:gradeflow/services/auth_service.dart';
-import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_directory_insights_loader.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 const _navy = Color(0xff173B63);
 const _teal = Color(0xff13817C);
@@ -165,9 +165,7 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
       filtered.sort((a,b) => (entries[b.classId]?.unseated ?? -1)
           .compareTo(entries[a.classId]?.unseated ?? -1));
     }
-    final appearance = context.watch<TeacherAppearanceController?>();
-    final ambient = appearance != null && appearance.enabled &&
-        appearance.background != 'minimal' && appearance.intensity > 0;
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
     return Scaffold(
       backgroundColor: ambient ? Colors.transparent :
           (dark ? const Color(0xff091725) : const Color(0xffF1F6FA)),

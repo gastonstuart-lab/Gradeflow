@@ -12,7 +12,6 @@ import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
 import 'package:gradeflow/services/academic_calendar_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
-import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
@@ -29,6 +28,7 @@ import 'package:gradeflow/services/gradebook_export_projection.dart';
 import 'package:gradeflow/services/gradebook_import_plan.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:gradeflow/platform/browser_file_actions.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class NativeGradebookScreen extends StatefulWidget {
   static final Map<String, Future<bool> Function()> _leaveGuards = {};
@@ -1548,9 +1548,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                 GradebookSaveState.historyIncomplete =>
                   'Score saved — history incomplete',
               };
-    final appearance = context.watch<TeacherAppearanceController?>();
-    final ambient = appearance != null && appearance.enabled &&
-        appearance.background != 'minimal' && appearance.intensity > 0;
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
     return Theme(
         data: theme,
         child: PopScope(
@@ -1565,26 +1563,25 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             }
           },
           child: Scaffold(
-            backgroundColor: Colors.transparent,
+            backgroundColor: ambient
+                ? Colors.transparent
+                : (dark ? const Color(0xff07131f) : const Color(0xffe5eff9)),
             body: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  // The original Gradebook colours remain fixed; only
-                  // background pixels become slightly translucent to show
-                  // the selected ambient pattern underneath.
-                  colors: (dark
-                      ? const [Color(0xff07131f), Color(0xff0c1d29)]
-                      : const [
-                          Color(0xffe5eff9),
-                          Color(0xfff6f9fc),
-                          Color(0xffeaf5f3),
-                        ]).map((c) => ambient
-                            ? c.withValues(alpha: 0.81)
-                            : c).toList(),
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
+              decoration: ambient
+                  ? const BoxDecoration()
+                  : BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: dark
+                            ? const [Color(0xff07131f), Color(0xff0c1d29)]
+                            : const [
+                                Color(0xffe5eff9),
+                                Color(0xfff6f9fc),
+                                Color(0xffeaf5f3),
+                              ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
               child: SafeArea(
                 child: Center(
                   child: ConstrainedBox(
@@ -1594,7 +1591,22 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Wrap(
+                          Container(
+                            decoration: ambient
+                                ? BoxDecoration(
+                                    color: theme.colorScheme.surface
+                                        .withValues(alpha: 0.92),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: theme.colorScheme.outlineVariant,
+                                    ),
+                                  )
+                                : null,
+                            padding: ambient
+                                ? const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10)
+                                : EdgeInsets.zero,
+                            child: Wrap(
                             alignment: WrapAlignment.spaceBetween,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             spacing: 16,
@@ -1698,6 +1710,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                                 ],
                               ),
                             ],
+                          ),
                           ),
                           const SizedBox(height: 16),
                           Container(

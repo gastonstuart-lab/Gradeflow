@@ -24,6 +24,7 @@ import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
 import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/theme.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 enum _InboxSource {
   computer,
@@ -667,8 +668,13 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
     final userId = _storageUserId(auth);
     final dark = context.isDark;
 
+    final showWallpaper =
+        TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+
     return Scaffold(
-      backgroundColor: OSColors.appBackground(dark),
+      backgroundColor: showWallpaper
+          ? Colors.transparent
+          : OSColors.appBackground(dark),
       body: SafeArea(
         bottom: false,
         child: userId == null
@@ -682,10 +688,19 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
                     padding: const EdgeInsets.fromLTRB(24, 28, 24, 172),
                     sliver: SliverList(
                       delegate: SliverChildListDelegate.fixed([
-                        _KnowledgeHubHeader(
-                          busy: _busy,
-                          onBack: () => context.go(AppRoutes.osHome),
-                        ),
+                        if (showWallpaper)
+                          _HubGlassCard(
+                            padding: const EdgeInsets.all(20),
+                            child: _KnowledgeHubHeader(
+                              busy: _busy,
+                              onBack: () => context.go(AppRoutes.osHome),
+                            ),
+                          )
+                        else
+                          _KnowledgeHubHeader(
+                            busy: _busy,
+                            onBack: () => context.go(AppRoutes.osHome),
+                          ),
                         const SizedBox(height: 28),
                         _KnowledgeHubContent(
                           busy: _busy,

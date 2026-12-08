@@ -524,6 +524,21 @@ class TeacherAppearanceController extends ChangeNotifier {
     _commitMutation();
   }
 
+  /// Whether a surface outside protected presenter/teach views actually
+  /// renders a visible ambient effect or custom background photo.
+  static bool hasVisibleAmbient(
+    TeacherAppearanceController? settings, {
+    bool teachMode = false,
+    bool presenterMode = false,
+  }) {
+    if (presenterMode || settings == null || !settings.enabled) return false;
+    if (teachMode && !settings.showInTeachMode) return false;
+    if (settings.background == 'minimal') return false;
+    final isCustomPhoto =
+        settings.background == 'custom' && settings.customImageBytes != null;
+    return isCustomPhoto || settings.intensity > 0;
+  }
+
   void setCustomBackgroundBytes(Uint8List bytes) {
     if (bytes.isEmpty) {
       throw const FormatException('The selected image file was empty.');
