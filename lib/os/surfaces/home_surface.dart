@@ -39,7 +39,9 @@ import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
 
 class HomeSurface extends StatefulWidget {
-  const HomeSurface({super.key});
+  const HomeSurface({super.key, this.showClassicTools = false});
+
+  final bool showClassicTools;
 
   @override
   State<HomeSurface> createState() => _HomeSurfaceState();
@@ -62,7 +64,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
   Map<String, int> _classStudentCounts = const {};
   String _studentCountSignature = '';
   bool _loadingStudentCounts = false;
-  bool _showExistingHomeTools = false;
+
   String? _selectedHomeClassId;
   String? _manualScheduleKey;
   Timer? _teachingClock;
@@ -559,7 +561,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
     final resolvedTotalStudents =
         _resolvedTotalStudents(classes: classes, fallback: totalStudents);
 
-    if (!_showExistingHomeTools) {
+    if (!widget.showClassicTools) {
       final ambient = context.watch<TeacherAppearanceController?>();
       final hasAmbient = ambient != null &&
           ambient.enabled &&
@@ -599,8 +601,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
                 _manualScheduleKey = scheduleKey;
               });
             },
-            onMoreHomeTools: () =>
-                setState(() => _showExistingHomeTools = true),
+            onMoreHomeTools: controller.openLauncher,
             onToggleTheme: toggleTheme,
             onAttention: controller.openShade,
             onAssistant: controller.openAssistant,
@@ -630,8 +631,8 @@ class _HomeSurfaceState extends State<HomeSurface> {
       child: Scaffold(
         appBar: AppBar(
           leading: BackButton(
-              onPressed: () => setState(() => _showExistingHomeTools = false)),
-          title: const Text('Home tools'),
+              onPressed: () => context.go(AppRoutes.osHome)),
+          title: const Text('Classic Home tools'),
         ),
         backgroundColor: OSColors.bg(context.isDark),
         body: SafeArea(
@@ -1506,7 +1507,7 @@ class _HomeQuickClassCard extends StatelessWidget {
                   onTap: () => context.go(AppRoutes.osClassSchedule(classId)),
                 ),
                 _HomeQuickClassMiniAction(
-                  tooltip: 'Teach',
+                  tooltip: 'Classic Teach Stage',
                   icon: Icons.cast_for_education_rounded,
                   accent: OSColors.indigo,
                   onTap: () {
@@ -3832,7 +3833,7 @@ class _ClassPreviewMiniAppContent extends StatelessWidget {
               onTap: () => context.go(AppRoutes.osClassSchedule(classId)),
             ),
             _ClassPreviewAction(
-              label: 'Teach',
+              label: 'Classic Teach Stage',
               icon: Icons.cast_for_education_rounded,
               accent: OSColors.indigo,
               onTap: () {
@@ -6192,8 +6193,12 @@ class _HomeShortcutShelf extends StatelessWidget {
         OSAppId.whiteboard,
         onTap: () => context.push(AppRoutes.whiteboard),
       ),
-      _shortcutFromApp(OSAppId.teach,
-          onTap: () => context.go(AppRoutes.osTeach)),
+      _HomeShortcutData(
+        label: 'Classic Teach Stage',
+        icon: Icons.cast_for_education_rounded,
+        accent: OSColors.indigo,
+        onTap: () => context.go(AppRoutes.osTeach),
+      ),
       _shortcutFromApp(
         OSAppId.classes,
         onTap: () => context.go(AppRoutes.osClasses),

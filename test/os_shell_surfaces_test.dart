@@ -45,7 +45,7 @@ void main() {
     expect(find.text('Students'), findsOneWidget);
     expect(find.text('IED Studio'), findsOneWidget);
     expect(find.text('Science'), findsOneWidget);
-    expect(find.text('More Home tools'), findsOneWidget);
+    expect(find.text('All Apps'), findsOneWidget);
 
     // Legacy Home utilities are deliberately demoted from the default view.
     expect(find.text('COMMAND CENTER'), findsNothing);
@@ -66,12 +66,9 @@ void main() {
 
     await tester.pumpWidget(
       _harness(
-        const HomeSurface(),
+        const HomeSurface(showClassicTools: true),
       ),
     );
-    await tester.pump();
-
-    await tester.tap(find.text('More Home tools'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ask InstructOS').first);
     await tester.pumpAndSettle();
