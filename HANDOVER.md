@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner decision — defer Equipment; focus on current live regressions (8 December 2026)
+
+Equipment stays hidden in live until the real shared reservation, device checkout/return and permissions are built and tested. This is an explicit deferral, not completion. Keep Equipment out of the active hotfix. Continue the existing Antigravity job; do not start another. First ship the smallest verified saved-participation recovery and verify prior grades/vault without changing real records. Next consolidate the Class/Student tools split and readable Planner/Communication backgrounds into one visual pass. Keep the Whiteboard navigation work tracked with board/PDF preservation; it must not hold up the participation recovery. No broad re-audit, duplicate builds or premature production changes. Preserve separate owner approval for the exact protected release.
+
 ## Live navigation gap — Whiteboard & PDF leaves the workspace (8 December 2026)
 
 Owner confirmed the Whiteboard shortcut opens standalone `/teaching-studio/` without the Quick Navigator or workspace dock. The bottom links open another tab to keep the board alive. Integrate the existing Studio into the normal teacher workspace, retaining the left sidebar/dock and return to the originating class without accumulating tabs. Keep an explicit standalone/full-screen mode for projection and preserve existing direct links. Do not replace the Studio or route to the legacy Teach Stage. Protect current local autosave and existing boards/PDF annotations: verify drawing or annotating, navigating to Classroom/Planner and back, and reopening older saved work on the same origin. Preserve class context without placing private panels in projection mode. Queue behind the saved-participation recovery; verify on synthetic data and no production change without approval.
