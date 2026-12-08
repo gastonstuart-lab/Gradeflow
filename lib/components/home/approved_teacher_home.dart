@@ -151,13 +151,13 @@ class ApprovedTeacherHome extends StatelessWidget {
           if (MediaQuery.sizeOf(context).width >= 900)
             TextButton.icon(
                 onPressed: onMoreHomeTools,
-                icon: const Icon(Icons.tune_rounded),
-                label: const Text('More Home tools'))
+                icon: const Icon(Icons.apps_rounded),
+                label: const Text('All Apps'))
           else
             IconButton(
-                tooltip: 'More Home tools',
+                tooltip: 'All Apps',
                 onPressed: onMoreHomeTools,
-                icon: const Icon(Icons.tune_rounded)),
+                icon: const Icon(Icons.apps_rounded)),
           // A small live weather control occupies only the roomy desktop
           // header. Compact layouts keep the approved existing controls.
           if (MediaQuery.sizeOf(context).width >= 1024) ...[

@@ -567,7 +567,11 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
           ),
         if (!effectiveTeachMode && controller.launcherOpen)
           Positioned.fill(
-            child: OSLauncher(onClose: controller.closeLauncher),
+            child: OSLauncher(
+              onClose: controller.closeLauncher,
+              preferences: _navigatorPrefs,
+              onPreferencesChanged: _updateNavigatorPrefs,
+            ),
           ),
         if (!effectiveTeachMode && controller.assistantOpen)
           Positioned.fill(

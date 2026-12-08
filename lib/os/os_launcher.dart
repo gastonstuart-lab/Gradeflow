@@ -1,351 +1,314 @@
-/// GradeFlow OS — App Launcher
-///
-/// [OSLauncher] is the full-screen app grid overlay triggered by the
-/// "All Apps" dock button or by pressing the apps button.
-///
-/// It shows all registered [OSApp] items in a grid grouped by category.
-/// Tapping an app navigates to it (or prompts for class context if needed).
+/// Compact, searchable workspace launcher opened from the floating dock.
+library;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/models/class.dart';
-import 'package:gradeflow/os/os_app_model.dart';
+import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
-import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/os/os_quick_navigator_state.dart';
 import 'package:gradeflow/services/class_service.dart';
 
-class OSLauncher extends StatelessWidget {
-  const OSLauncher({super.key, required this.onClose});
+class OSLauncher extends StatefulWidget {
+  const OSLauncher({
+    super.key,
+    required this.onClose,
+    required this.preferences,
+    required this.onPreferencesChanged,
+  });
 
   final VoidCallback onClose;
+  final QuickNavigatorPreferences preferences;
+  final ValueChanged<QuickNavigatorPreferences> onPreferencesChanged;
 
   @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    final mq = MediaQuery.of(context);
-    final isPhone = mq.size.shortestSide < 600;
-    final controller = context.watch<GradeFlowOSController>();
+  State<OSLauncher> createState() => _OSLauncherState();
+}
 
-    final apps = controller.isInTeachMode
-        ? OSAppRegistry.teachModeApps
-        : OSAppRegistry.launcherApps;
+class _OSLauncherState extends State<OSLauncher> {
+  String _query = '';
 
-    final categories = _groupByCategory(apps);
-
-    return Material(
-      color: Colors.transparent,
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Container(
-            margin: EdgeInsets.fromLTRB(
-              isPhone ? 0 : 24,
-              isPhone ? 0 : 20,
-              isPhone ? 0 : 24,
-              isPhone ? 0 : 20,
-            ),
-            constraints: const BoxConstraints(maxWidth: 640),
-            decoration: BoxDecoration(
-              color: OSColors.surface(dark),
-              borderRadius: isPhone ? BorderRadius.zero : OSRadius.xlBr,
-              border: Border.all(
-                color: OSColors.border(dark),
-                width: 1,
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _LauncherHeader(onClose: onClose),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final entry in categories.entries) ...[
-                          _CategoryHeader(name: _categoryLabel(entry.key)),
-                          const SizedBox(height: 8),
-                          _AppGrid(
-                            apps: entry.value,
-                            onTap: (app) {
-                              _launchApp(
-                                context,
-                                app: app,
-                                controller: controller,
-                                onClose: onClose,
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Map<OSAppCategory, List<OSApp>> _groupByCategory(List<OSApp> apps) {
-    final map = <OSAppCategory, List<OSApp>>{};
-    for (final app in apps) {
-      map.putIfAbsent(app.category, () => []).add(app);
-    }
-    return map;
-  }
-
-  String _categoryLabel(OSAppCategory cat) {
-    switch (cat) {
-      case OSAppCategory.core:
-        return 'Core';
-      case OSAppCategory.classroom:
-        return 'Classroom';
-      case OSAppCategory.gradebook:
-        return 'Gradebook';
-      case OSAppCategory.communication:
-        return 'Communication';
-      case OSAppCategory.productivity:
-        return 'Productivity';
-      case OSAppCategory.system:
-        return 'System';
-    }
-  }
-
-  Future<void> _launchApp(
-    BuildContext context, {
-    required OSApp app,
-    required GradeFlowOSController controller,
-    required VoidCallback onClose,
-  }) async {
-    final router = GoRouter.of(context);
-    if (app.id == OSAppId.assistant) {
-      onClose();
-      controller.openAssistant();
-      return;
-    }
-    if (app.requiresClassContext) {
-      final classService = context.read<ClassService>();
-      if (classService.activeClasses.isEmpty) {
-        onClose();
-        router.go(AppRoutes.osClasses);
-        return;
+  Future<void> _open(QuickNavigatorDestination destination) async {
+    final router = GoRouter.maybeOf(context);
+    final controller = context.read<GradeFlowOSController>();
+    if (controller.presenterMode || router == null) return;
+    var route = destination.route;
+    if (destination.requiresClassContext) {
+      final classes =
+          context.read<ClassService?>()?.activeClasses ?? const <Class>[];
+      final preferredId =
+          controller.activeClassId ?? controller.lastSelectedClassId;
+      Class? target;
+      for (final item in classes) {
+        if (item.classId == preferredId) {
+          target = item;
+          break;
+        }
       }
-      final selectedClass = await _selectClassForApp(context, app);
-      if (selectedClass == null || !context.mounted) return;
-      onClose();
-      final tool = _classToolForApp(app.id);
-      router.go(
-        tool == null
-            ? AppRoutes.osClassWorkspace(selectedClass.classId)
-            : AppRoutes.osClassTool(selectedClass.classId, tool),
-      );
-      return;
+      if (target == null && classes.length == 1) target = classes.first;
+      if (target == null && classes.isNotEmpty) {
+        target = await showDialog<Class>(
+          context: context,
+          builder: (dialogContext) => SimpleDialog(
+            title: Text('Choose a class for ${destination.label}'),
+            children: [
+              for (final item in classes)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(dialogContext, item),
+                  child: Text(item.className),
+                ),
+            ],
+          ),
+        );
+        if (!mounted || target == null || controller.presenterMode) return;
+      }
+      route = target == null
+          ? AppRoutes.osClasses
+          : AppRoutes.osClassTool(target.classId, destination.classTool!);
     }
-    final route = app.route;
-    onClose();
-    if (route == null) {
-      router.go(AppRoutes.osClasses);
-      return;
-    }
+    if (route == null) return;
+    widget.onClose();
     router.go(route);
   }
 
-  String? _classToolForApp(String appId) {
-    switch (appId) {
-      case OSAppId.seating:
-        return 'classroom';
-      case OSAppId.gradebook:
-        return 'gradebook';
-      case OSAppId.exports:
-      case OSAppId.reports:
-        return 'export';
-      case OSAppId.attendance:
-        return 'students';
-      case OSAppId.files:
-        return 'schedule';
-      default:
-        return null;
-    }
-  }
-
-  Future<Class?> _selectClassForApp(BuildContext context, OSApp app) async {
-    final classService = context.read<ClassService>();
-    final classes = classService.activeClasses;
-    if (classes.length == 1) return classes.first;
-
-    return showDialog<Class>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: Text('Choose a class for ${app.name}'),
-        children: [
-          for (final classItem in classes)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, classItem),
-              child: Text(classItem.className),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PRIVATE WIDGETS
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _LauncherHeader extends StatelessWidget {
-  const _LauncherHeader({required this.onClose});
-  final VoidCallback onClose;
-
   @override
   Widget build(BuildContext context) {
+    final controller = context.watch<GradeFlowOSController>();
+    if (controller.presenterMode) return const SizedBox.shrink();
     final dark = context.isDark;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
-      child: Row(
-        children: [
-          Icon(
-            Icons.apps_rounded,
-            size: 20,
-            color: OSColors.textSecondary(dark),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            'All Apps',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: OSColors.text(dark),
-              letterSpacing: -0.2,
-            ),
-          ),
-          const Spacer(),
-          IconButton(
-            onPressed: onClose,
-            icon: const Icon(Icons.close_rounded),
-            iconSize: 20,
-            color: OSColors.textSecondary(dark),
-            style: IconButton.styleFrom(
-              minimumSize: const Size(36, 36),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryHeader extends StatelessWidget {
-  const _CategoryHeader({required this.name});
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 2),
-      child: Text(
-        name.toUpperCase(),
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          color: OSColors.textMuted(dark),
-          letterSpacing: 0.8,
+    final preferences = widget.preferences;
+    final all = preferences.orderedDestinations(teachMode: false);
+    final entries = <_LauncherEntry>[
+      for (final dest in all)
+        _LauncherEntry(dest, _groupFor(dest.id), () => _open(dest),
+            canPin: true),
+      _LauncherEntry(
+        const QuickNavigatorDestination(
+          id: 'assistant',
+          label: 'Assistant',
+          subtitle: 'Ask InstructOS',
+          icon: Icons.auto_awesome_rounded,
         ),
+        'School & setup',
+        () {
+          widget.onClose();
+          controller.openAssistant();
+        },
       ),
-    );
-  }
-}
+      _LauncherEntry(_connected, 'School & setup', () => _open(_connected)),
+      _LauncherEntry(
+        _classicHome,
+        'School & setup',
+        () => _open(_classicHome),
+      ),
+    ];
+    final matching = entries.where((entry) => entry.matches(_query)).toList();
+    final favourites = matching
+        .where((entry) => preferences.favourites.contains(entry.destination.id))
+        .toList();
+    final remaining = matching.where((entry) => !favourites.contains(entry));
+    final groups = <String, List<_LauncherEntry>>{
+      if (favourites.isNotEmpty) 'Favourites': favourites,
+      for (final group in ['Teach', 'Plan', 'School & setup'])
+        group: remaining.where((entry) => entry.group == group).toList(),
+    };
 
-class _AppGrid extends StatelessWidget {
-  const _AppGrid({required this.apps, required this.onTap});
-  final List<OSApp> apps;
-  final ValueChanged<OSApp> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children:
-          apps.map((a) => _AppTile(app: a, onTap: () => onTap(a))).toList(),
-    );
-  }
-}
-
-class _AppTile extends StatefulWidget {
-  const _AppTile({required this.app, required this.onTap});
-  final OSApp app;
-  final VoidCallback onTap;
-
-  @override
-  State<_AppTile> createState() => _AppTileState();
-}
-
-class _AppTileState extends State<_AppTile> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    final app = widget.app;
-    final color = app.color ?? OSColors.blue;
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: OSMotion.fast,
-          width: 80,
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-          decoration: BoxDecoration(
-            color: _hover
-                ? OSColors.blue.withValues(alpha: 0.06)
-                : Colors.transparent,
-            borderRadius: OSRadius.lgBr,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: OSSpacing.appIconSize,
-                height: OSSpacing.appIconSize,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(OSSpacing.appIconRadius),
-                  border: Border.all(
-                    color: color.withValues(alpha: 0.25),
-                    width: 1,
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, available) {
+          final wide = available.maxWidth >= 680;
+          return Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  12, 12, 12, available.maxHeight >= 460 ? 76 : 12),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 680,
+                  maxHeight: wide ? 510 : 540,
+                ),
+                child: Material(
+                  color: OSColors.surface(dark),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: OSRadius.xlBr,
+                    side: BorderSide(color: OSColors.border(dark)),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 8, 8, 0),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.apps_rounded, size: 22),
+                            const SizedBox(width: 10),
+                            Text('All Apps',
+                                style: Theme.of(context).textTheme.titleMedium),
+                            const Spacer(),
+                            IconButton(
+                              tooltip: 'Close All Apps',
+                              onPressed: widget.onClose,
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: TextField(
+                          key: const ValueKey('all-apps-search'),
+                          textInputAction: TextInputAction.search,
+                          onChanged: (value) => setState(
+                              () => _query = value.trim().toLowerCase()),
+                          onSubmitted: (value) {
+                            final results = entries.where(
+                              (entry) =>
+                                  entry.matches(value.trim().toLowerCase()),
+                            );
+                            if (results.length == 1) results.single.onTap();
+                          },
+                          decoration: const InputDecoration(
+                            hintText: 'Search apps',
+                            prefixIcon: Icon(Icons.search_rounded),
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          children: [
+                            if (matching.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text('No matching apps'),
+                              ),
+                            for (final group in groups.entries)
+                              if (group.value.isNotEmpty) ...[
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.only(top: 8, bottom: 3),
+                                  child: Text(group.key,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium),
+                                ),
+                                LayoutBuilder(
+                                  builder: (context, bounds) {
+                                    final twoColumns = bounds.maxWidth >= 530;
+                                    final tileWidth = twoColumns
+                                        ? (bounds.maxWidth - 8) / 2
+                                        : bounds.maxWidth;
+                                    return Wrap(
+                                      spacing: 8,
+                                      runSpacing: 2,
+                                      children: [
+                                        for (final entry in group.value)
+                                          SizedBox(
+                                            width: tileWidth,
+                                            child: _tile(context, entry),
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: Icon(app.icon, color: color, size: 26),
               ),
-              const SizedBox(height: 6),
-              Text(
-                app.name,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: OSColors.textSecondary(dark),
-                  height: 1.2,
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
+  }
+
+  Widget _tile(BuildContext context, _LauncherEntry entry) {
+    final dest = entry.destination;
+    final prefs = widget.preferences;
+    final pinned = prefs.favourites.contains(dest.id);
+    return ListTile(
+      key: ValueKey('all-apps-${dest.id}'),
+      dense: true,
+      shape: RoundedRectangleBorder(borderRadius: OSRadius.lgBr),
+      tileColor: OSColors.blue.withValues(alpha: 0.05),
+      visualDensity: VisualDensity.compact,
+      contentPadding: const EdgeInsets.only(left: 10, right: 4),
+      leading: Icon(dest.icon, color: OSColors.blue),
+      title: Text(dest.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle:
+          Text(dest.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      onTap: entry.onTap,
+      trailing: entry.canPin
+          ? IconButton(
+              tooltip: pinned
+                  ? 'Remove ${dest.label} from favourites'
+                  : 'Add ${dest.label} to favourites',
+              onPressed: () =>
+                  widget.onPreferencesChanged(prefs.toggleFavourite(dest.id)),
+              icon: Icon(
+                  pinned ? Icons.star_rounded : Icons.star_border_rounded,
+                  color: pinned ? OSColors.amber : null,
+                  size: 20),
+            )
+          : null,
+    );
+  }
+}
+
+const _connected = QuickNavigatorDestination(
+  id: 'connected',
+  label: 'Connected',
+  subtitle: 'School connections & admin',
+  icon: Icons.admin_panel_settings_rounded,
+  route: AppRoutes.admin,
+);
+
+const _classicHome = QuickNavigatorDestination(
+  id: 'classicHome',
+  label: 'Classic Home tools',
+  subtitle: 'Older dashboard and shortcuts',
+  icon: Icons.history_rounded,
+  route: '${AppRoutes.osHome}?tools=classic',
+);
+
+String _groupFor(String id) {
+  switch (id) {
+    case QuickNavigatorId.classroom:
+    case QuickNavigatorId.gradebook:
+    case QuickNavigatorId.whiteboard:
+    case QuickNavigatorId.classes:
+      return 'Teach';
+    case QuickNavigatorId.home:
+    case QuickNavigatorId.planner:
+      return 'Plan';
+    default:
+      return 'School & setup';
+  }
+}
+
+class _LauncherEntry {
+  const _LauncherEntry(this.destination, this.group, this.onTap,
+      {this.canPin = false});
+
+  final QuickNavigatorDestination destination;
+  final String group;
+  final VoidCallback onTap;
+  final bool canPin;
+
+  bool matches(String query) {
+    final index =
+        '${destination.label} ${destination.subtitle} $group'.toLowerCase();
+    return query.split(RegExp(r'\s+')).every(index.contains);
   }
 }

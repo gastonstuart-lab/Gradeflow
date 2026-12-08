@@ -150,7 +150,9 @@ class AppRouter {
         pageBuilder: (context, state) => _osPage(
           state,
           surface: OSSurface.home,
-          child: const HomeSurface(),
+          child: HomeSurface(
+            showClassicTools: state.uri.queryParameters['tools'] == 'classic',
+          ),
         ),
       ),
       GoRoute(
