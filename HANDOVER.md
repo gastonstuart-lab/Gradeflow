@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner backdrop feedback — Equipment demo hides wallpaper above the dock
+
+On the Equipment preview, wallpaper is only visible below the main content, behind the dock. `EquipmentSurface` paints its own opaque `OSColors.bg(dark)` Scaffold on top of the shared app backdrop. Apply the same appearance convention as Classroom: chosen wallpaper behind the content and in the margins, readable cards and controls above it, and existing plain background fallback when appearance is disabled. Fold into the demo appearance work, with no change to the production Equipment gate and no separate release review.
+
 ## Owner seating correction — remove the painted space outside the room
 
 The latest Light regular Classroom and Dark Present screenshots show a fixed-proportion room fitting the available height but a second, full-width painted canvas filling the unused margins. Stuart does not accept this as the finished seating layout. Keep the centred readable room and current controls, but make everything *outside the room boundary* use the normal page background in Classroom and the neutral presenter-safe background when projecting. Do not stretch the room edge-to-edge, crop it, move furniture or seats, overwrite saved layouts, remove pan/zoom/fit, or reintroduce the private seat sheet. Let the room use the available height above the dock; eliminate redundant borders and padding where they consume usable room height. Check the same room at wide/windowed desktop sizes in regular and Present, light/dark, with a paired screenshot before the release recommendation. One focused fix on #219; no seating redesign or changes to live records.
