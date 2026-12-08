@@ -129,6 +129,17 @@ class PersonalLinkLibrary {
         'links': links.map((x) => x.toJson()).toList(),
         'categories': categories
       };
+  // Apply the default only to text entered in the link editor. Saved links
+  // still have to pass website() with a complete http or https URL.
+  static Uri websiteInput(String raw) {
+    final input = raw.trim();
+    final bareHost = RegExp(
+      r'^(?:[a-z0-9-]+\.)+[a-z0-9-]+(?=[:/?#]|$)',
+      caseSensitive: false,
+    );
+    return website(bareHost.hasMatch(input) ? 'https://$input' : input);
+  }
+
   static Uri website(String raw) {
     final uri = Uri.tryParse(raw.trim());
     if (uri == null ||
