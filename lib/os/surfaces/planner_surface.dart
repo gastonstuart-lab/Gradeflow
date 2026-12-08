@@ -1372,6 +1372,15 @@ class _PlannerDashboardView extends StatelessWidget {
                                       ? 'Academic calendar'
                                       : '${academicCalendar!.yearLabel} · ${academicCalendar!.resolveForDate(chosenDay).label}'),
                                 ),
+                              if (syntheticPreview == null)
+                                TextButton.icon(
+                                  key: const ValueKey('planner-equipment-btn'),
+                                  onPressed: () =>
+                                      context.go(AppRoutes.osEquipment),
+                                  icon:
+                                      const Icon(Icons.devices_other_outlined),
+                                  label: const Text('Equipment'),
+                                ),
                             ],
                           ),
                         if (!phone) const SizedBox(height: 16),

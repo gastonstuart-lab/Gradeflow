@@ -1,9 +1,65 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/firebase_service.dart';
 
-/// Local, user-scoped appearance preferences. Never stores classroom data.
+/// Account-scoped persistence transport for teacher appearance, custom
+/// wallpaper framing, reduced motion, and screensaver settings.
+abstract class UserAppearanceCloudStore {
+  Future<Map<String, dynamic>?> load(String userId);
+  Future<void> save(String userId, Map<String, dynamic> payload);
+}
+
+class FirestoreUserAppearanceCloudStore implements UserAppearanceCloudStore {
+  const FirestoreUserAppearanceCloudStore();
+
+  @override
+  Future<Map<String, dynamic>?> load(String userId) async {
+    if (!FirebaseService.isAvailable) return null;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != userId) return null;
+    final snap = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('preferences')
+        .doc('appearance')
+        .get();
+    final data = snap.data();
+    return snap.exists ? data : null;
+  }
+
+  @override
+  Future<void> save(String userId, Map<String, dynamic> payload) async {
+    if (!FirebaseService.isAvailable) return;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != userId) return;
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('preferences')
+        .doc('appearance')
+        .set(payload);
+  }
+}
+
+/// Account-scoped appearance, custom background, reduced-motion, and
+/// screensaver preferences. Never stores classroom or student records.
 class TeacherAppearanceController extends ChangeNotifier {
+  TeacherAppearanceController({UserAppearanceCloudStore? cloudStore})
+      : _cloudStore = cloudStore ?? const FirestoreUserAppearanceCloudStore();
+
+  static const int schemaVersion = 2;
+  static const int maxCustomImageBytes = 600 * 1024;
+  static const int defaultScreensaverDelayMinutes = 3;
+
+  final UserAppearanceCloudStore _cloudStore;
+
   String? _userId;
   String _background = 'minimal';
   String _accent = 'indigo';
@@ -11,6 +67,28 @@ class TeacherAppearanceController extends ChangeNotifier {
   double _intensity = 0.40;
   bool _enabled = true;
   bool _showInTeachMode = false;
+
+  // Custom photo background + crop/position + readability controls.
+  String? _customImageBase64;
+  Uint8List? _customImageBytes;
+  double _imageAlignmentX = 0.0;
+  double _imageAlignmentY = 0.0;
+  double _imageZoom = 1.0;
+  double _imageBlur = 0.0;
+  double _overlayOpacity = 0.34;
+  bool _contrastProtection = true;
+  bool _reducedMotion = false;
+
+  // Connected screensaver preferences (per-account & synced).
+  bool _screensaverEnabled = true;
+  int _screensaverDelayMinutes = defaultScreensaverDelayMinutes;
+  String _screensaverStyle = 'Aurora';
+  bool _screensaverShowClock = true;
+  bool _screensaverShowDate = true;
+  String _screensaverMessage = '';
+  double _screensaverSpeed = 1.0;
+
+  DateTime? _updatedAt;
   int _loadGeneration = 0;
 
   static const backgrounds = <String, String>{
@@ -19,6 +97,23 @@ class TeacherAppearanceController extends ChangeNotifier {
     'aurora': 'Aurora',
     'dots': 'Soft dots',
   };
+  static const allBackgrounds = <String, String>{
+    'minimal': 'Minimal',
+    'boxes': 'Interactive boxes',
+    'aurora': 'Aurora',
+    'dots': 'Soft dots',
+    'sky': 'Soft sky',
+    'meadow': 'Sage meadow',
+    'custom': 'Custom photo',
+  };
+  static const screensaverStyles = <String>[
+    'Aurora',
+    'Space',
+    'Ocean',
+    'Sunset',
+    'Minimal',
+    'Grid',
+  ];
   static const accents = <String, Color>{
     'indigo': Color(0xFF818CF8),
     'cyan': Color(0xFF22D3EE),
@@ -38,6 +133,7 @@ class TeacherAppearanceController extends ChangeNotifier {
       ? _customAccent
       : (accents[_accent] ?? accents['indigo']!);
   Color get customAccent => _customAccent;
+  String? get currentUserId => _userId;
 
   static String toHex(Color color) {
     final hex = color.toARGB32() & 0xFFFFFF;
@@ -62,59 +158,327 @@ class TeacherAppearanceController extends ChangeNotifier {
   bool get enabled => _enabled;
   bool get showInTeachMode => _showInTeachMode;
 
-  String _key(String item) => 'teacher_appearance_v1_${_userId ?? 'local'}_$item';
+  Uint8List? get customImageBytes => _customImageBytes;
+  bool get hasCustomImage => _customImageBytes != null;
+  double get imageAlignmentX => _imageAlignmentX;
+  double get imageAlignmentY => _imageAlignmentY;
+  double get imageZoom => _imageZoom;
+  double get imageBlur => _imageBlur;
+  double get overlayOpacity => _overlayOpacity;
+  bool get contrastProtection => _contrastProtection;
+  bool get reducedMotion => _reducedMotion;
 
-  void syncAuth(AuthService auth) {
-    final next = auth.isAuthenticated ? (auth.currentUser?.userId ?? 'local') : null;
-    if (next == _userId) return;
-    _userId = next;
-    final generation = ++_loadGeneration;
+  bool get screensaverEnabled => _screensaverEnabled;
+  int get screensaverDelayMinutes => _screensaverDelayMinutes;
+  int get effectiveScreensaverDelayMinutes =>
+      _screensaverEnabled ? _screensaverDelayMinutes : 0;
+  String get screensaverStyle => _screensaverStyle;
+  bool get screensaverShowClock => _screensaverShowClock;
+  bool get screensaverShowDate => _screensaverShowDate;
+  String get screensaverMessage => _screensaverMessage;
+  double get screensaverSpeed => _screensaverSpeed;
+  DateTime? get updatedAt => _updatedAt;
+
+  String _payloadKey(String uid) => 'teacher_appearance_payload_v2_$uid';
+
+  static bool looksLikeSupportedImage(Uint8List bytes) {
+    if (bytes.length < 4) return false;
+    // PNG
+    if (bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return true;
+    }
+    // JPEG
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return true;
+    }
+    // GIF
+    if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) {
+      return true;
+    }
+    // WEBP (RIFF....WEBP)
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return true;
+    }
+    return false;
+  }
+
+  static Uint8List? _decodeImage(String? b64) {
+    if (b64 == null || b64.trim().isEmpty) return null;
+    try {
+      final decoded = base64Decode(b64);
+      return decoded.isEmpty ? null : decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _resetFieldsToDefault() {
     _background = 'minimal';
     _accent = 'indigo';
     _customAccent = const Color(0xFFAD7EF7);
     _intensity = 0.40;
     _enabled = true;
     _showInTeachMode = false;
-    notifyListeners();
-    if (next != null) _load(generation);
+    _customImageBase64 = null;
+    _customImageBytes = null;
+    _imageAlignmentX = 0.0;
+    _imageAlignmentY = 0.0;
+    _imageZoom = 1.0;
+    _imageBlur = 0.0;
+    _overlayOpacity = 0.34;
+    _contrastProtection = true;
+    _reducedMotion = false;
+    _screensaverEnabled = true;
+    _screensaverDelayMinutes = defaultScreensaverDelayMinutes;
+    _screensaverStyle = 'Aurora';
+    _screensaverShowClock = true;
+    _screensaverShowDate = true;
+    _screensaverMessage = '';
+    _screensaverSpeed = 1.0;
+    _updatedAt = null;
   }
 
-  Future<void> _load(int generation) async {
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'schemaVersion': schemaVersion,
+        'background': _background,
+        'accent': _accent,
+        'customAccent': toHex(_customAccent),
+        'intensity': _intensity,
+        'enabled': _enabled,
+        'showInTeachMode': _showInTeachMode,
+        'customImageBase64': _customImageBase64,
+        'imageAlignmentX': _imageAlignmentX,
+        'imageAlignmentY': _imageAlignmentY,
+        'imageZoom': _imageZoom,
+        'imageBlur': _imageBlur,
+        'overlayOpacity': _overlayOpacity,
+        'contrastProtection': _contrastProtection,
+        'reducedMotion': _reducedMotion,
+        'screensaverEnabled': _screensaverEnabled,
+        'screensaverDelayMinutes': _screensaverDelayMinutes,
+        'screensaverStyle': _screensaverStyle,
+        'screensaverShowClock': _screensaverShowClock,
+        'screensaverShowDate': _screensaverShowDate,
+        'screensaverMessage': _screensaverMessage,
+        'screensaverSpeed': _screensaverSpeed,
+        'updatedAt': (_updatedAt ?? DateTime.now().toUtc()).toIso8601String(),
+      };
+
+  void _applyJson(Map<String, dynamic> map) {
+    final bg = map['background'] as String?;
+    final color = map['accent'] as String?;
+    final customColor = fromHex(map['customAccent'] as String?);
+    final rawImg = map['customImageBase64'] as String?;
+    final decodedImg = _decodeImage(rawImg);
+
+    _customImageBase64 = decodedImg != null ? rawImg : null;
+    _customImageBytes = decodedImg;
+    _background = allBackgrounds.containsKey(bg)
+        ? (bg == 'custom' && decodedImg == null ? 'minimal' : bg!)
+        : 'minimal';
+    _customAccent = customColor ?? const Color(0xFFAD7EF7);
+    _accent = color == 'custom' && customColor != null
+        ? 'custom'
+        : accents.containsKey(color)
+            ? color!
+            : 'indigo';
+    _intensity = ((map['intensity'] as num?)?.toDouble() ?? 0.40).clamp(0.0, 1.0);
+    _enabled = map['enabled'] as bool? ?? true;
+    _showInTeachMode = map['showInTeachMode'] as bool? ?? false;
+
+    _imageAlignmentX =
+        ((map['imageAlignmentX'] as num?)?.toDouble() ?? 0.0).clamp(-1.0, 1.0);
+    _imageAlignmentY =
+        ((map['imageAlignmentY'] as num?)?.toDouble() ?? 0.0).clamp(-1.0, 1.0);
+    _imageZoom =
+        ((map['imageZoom'] as num?)?.toDouble() ?? 1.0).clamp(1.0, 1.8);
+    _imageBlur =
+        ((map['imageBlur'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 18.0);
+    _overlayOpacity =
+        ((map['overlayOpacity'] as num?)?.toDouble() ?? 0.34).clamp(0.0, 0.85);
+    _contrastProtection = map['contrastProtection'] as bool? ?? true;
+    _reducedMotion = map['reducedMotion'] as bool? ?? false;
+
+    _screensaverEnabled = map['screensaverEnabled'] as bool? ?? true;
+    _screensaverDelayMinutes =
+        ((map['screensaverDelayMinutes'] as num?)?.toInt() ??
+                defaultScreensaverDelayMinutes)
+            .clamp(0, 30);
+    final style = map['screensaverStyle'] as String?;
+    _screensaverStyle =
+        screensaverStyles.contains(style) ? style! : 'Aurora';
+    _screensaverShowClock = map['screensaverShowClock'] as bool? ?? true;
+    _screensaverShowDate = map['screensaverShowDate'] as bool? ?? true;
+    _screensaverMessage =
+        ((map['screensaverMessage'] as String?) ?? '').trim();
+    _screensaverSpeed =
+        ((map['screensaverSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 2.0);
+    _updatedAt = DateTime.tryParse('${map['updatedAt'] ?? ''}')?.toUtc();
+  }
+
+  void syncAuth(AuthService auth) {
+    final next =
+        auth.isAuthenticated ? (auth.currentUser?.userId ?? 'local') : null;
+    if (next == _userId) return;
+    _userId = next;
+    final generation = ++_loadGeneration;
+    _resetFieldsToDefault();
+    notifyListeners();
+    if (next != null) unawaited(_load(next, generation));
+  }
+
+  /// Explicit async helper used by tests & startup hydration.
+  Future<void> reloadForCurrentUser() async {
+    final user = _userId;
+    if (user == null) return;
+    await _load(user, ++_loadGeneration);
+  }
+
+  Future<void> _load(String user, int generation) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final bg = prefs.getString(_key('background'));
-      final color = prefs.getString(_key('accent'));
-      final customColour = fromHex(prefs.getString(_key('custom_accent')));
-      final intensity = prefs.getDouble(_key('intensity'));
-      final enabled = prefs.getBool(_key('enabled'));
-      final teaching = prefs.getBool(_key('teach_mode'));
-      if (generation != _loadGeneration) return;
-      _background = backgrounds.containsKey(bg) ? bg! : 'minimal';
-      _customAccent = customColour ?? const Color(0xFFAD7EF7);
-      _accent = color == 'custom' && customColour != null
-          ? 'custom'
-          : accents.containsKey(color) ? color! : 'indigo';
-      _intensity = (intensity ?? 0.40).clamp(0.0, 1.0);
-      _enabled = enabled ?? true;
-      _showInTeachMode = teaching ?? false;
+      final payloadRaw = prefs.getString(_payloadKey(user));
+      DateTime? localUpdatedAt;
+
+      if (payloadRaw != null && payloadRaw.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(payloadRaw);
+          if (decoded is Map<String, dynamic>) {
+            if (generation != _loadGeneration || _userId != user) return;
+            _applyJson(decoded);
+            localUpdatedAt = _updatedAt;
+          }
+        } catch (_) {
+          // Fall back cleanly to legacy keys if v2 cache is corrupt.
+        }
+      } else {
+        // Safely migrate legacy per-key TeacherAppearanceController +
+        // Home wallpaper + flat screensaver settings without overwriting them.
+        final bg = prefs.getString('teacher_appearance_v1_${user}_background');
+        final color = prefs.getString('teacher_appearance_v1_${user}_accent');
+        final customColour =
+            fromHex(prefs.getString('teacher_appearance_v1_${user}_custom_accent'));
+        final intensity =
+            prefs.getDouble('teacher_appearance_v1_${user}_intensity');
+        final enabled = prefs.getBool('teacher_appearance_v1_${user}_enabled');
+        final teaching =
+            prefs.getBool('teacher_appearance_v1_${user}_teach_mode');
+
+        final legacyHomeStyle =
+            prefs.getString('os_home_wallpaper_style_v1:$user');
+        final legacyHomeImg =
+            prefs.getString('os_home_wallpaper_image_v1:$user');
+        final legacyImgBytes = _decodeImage(legacyHomeImg);
+        final saverAlreadyScoped =
+            prefs.getBool('teacher_appearance_screensaver_migrated_v2') == true;
+        final legacySaverDelay =
+            saverAlreadyScoped ? null : prefs.getInt('screensaver.delay');
+        final legacySaverStyle =
+            saverAlreadyScoped ? null : prefs.getString('screensaver.style');
+        final legacySaverClock =
+            saverAlreadyScoped ? null : prefs.getBool('screensaver.clock');
+        final legacySaverDate =
+            saverAlreadyScoped ? null : prefs.getBool('screensaver.date');
+        final legacySaverMsg =
+            saverAlreadyScoped ? null : prefs.getString('screensaver.message');
+        final legacySaverSpeed =
+            saverAlreadyScoped ? null : prefs.getDouble('screensaver.speed');
+
+        if (generation != _loadGeneration || _userId != user) return;
+        if (legacyImgBytes != null) {
+          _customImageBase64 = legacyHomeImg;
+          _customImageBytes = legacyImgBytes;
+        }
+        if (allBackgrounds.containsKey(bg) && bg != 'minimal') {
+          _background = bg!;
+        } else if (legacyHomeStyle == 'customImage' && legacyImgBytes != null) {
+          _background = 'custom';
+        } else if (legacyHomeStyle == 'sky' ||
+            legacyHomeStyle == 'meadow' ||
+            legacyHomeStyle == 'aurora') {
+          _background = legacyHomeStyle!;
+        } else {
+          _background = allBackgrounds.containsKey(bg) ? bg! : 'minimal';
+        }
+        _customAccent = customColour ?? const Color(0xFFAD7EF7);
+        _accent = color == 'custom' && customColour != null
+            ? 'custom'
+            : accents.containsKey(color)
+                ? color!
+                : 'indigo';
+        _intensity = (intensity ?? 0.40).clamp(0.0, 1.0);
+        _enabled = enabled ?? true;
+        _showInTeachMode = teaching ?? false;
+        if (legacySaverDelay != null) {
+          _screensaverEnabled = legacySaverDelay > 0;
+          _screensaverDelayMinutes =
+              legacySaverDelay == 0 ? defaultScreensaverDelayMinutes : legacySaverDelay.clamp(0, 30);
+        }
+        if (legacySaverStyle != null &&
+            screensaverStyles.contains(legacySaverStyle)) {
+          _screensaverStyle = legacySaverStyle;
+        }
+        if (legacySaverClock != null) _screensaverShowClock = legacySaverClock;
+        if (legacySaverDate != null) _screensaverShowDate = legacySaverDate;
+        if (legacySaverMsg != null) _screensaverMessage = legacySaverMsg;
+        if (legacySaverSpeed != null) {
+          _screensaverSpeed = legacySaverSpeed.clamp(0.5, 2.0).toDouble();
+        }
+      }
+
+      if (generation != _loadGeneration || _userId != user) return;
       notifyListeners();
+
+      // Reconcile against cloud per-user account preferences when newer.
+      try {
+        final remote = await _cloudStore.load(user);
+        if (remote != null &&
+            generation == _loadGeneration &&
+            _userId == user) {
+          final remoteUpdated =
+              DateTime.tryParse('${remote['updatedAt'] ?? ''}')?.toUtc();
+          final shouldAdoptRemote = remoteUpdated == null
+              ? localUpdatedAt == null
+              : (localUpdatedAt == null ||
+                  remoteUpdated.isAfter(localUpdatedAt));
+          if (shouldAdoptRemote) {
+            _applyJson(remote);
+            await prefs.setString(_payloadKey(user), jsonEncode(toJson()));
+            await _writeLegacyKeys(prefs, user);
+            notifyListeners();
+          }
+        }
+      } catch (_) {
+        // Offline / unauthenticated tests retain local state gracefully.
+      }
     } catch (_) {
       // Default appearance remains available even when storage is blocked.
     }
   }
 
   void setBackground(String value) {
-    if (!backgrounds.containsKey(value) || value == _background) return;
+    if (!allBackgrounds.containsKey(value)) return;
+    if (value == 'custom' && _customImageBytes == null) return;
+    if (value == _background) return;
     _background = value;
-    notifyListeners();
-    _save('background', value);
+    _commitMutation();
   }
 
   void setAccent(String value) {
     if (!accents.containsKey(value) || value == _accent) return;
     _accent = value;
-    notifyListeners();
-    _save('accent', value);
+    _commitMutation();
   }
 
   void setCustomAccent(Color colour) {
@@ -123,65 +487,197 @@ class TeacherAppearanceController extends ChangeNotifier {
     if (_accent == 'custom' && _customAccent == normalised) return;
     _customAccent = normalised;
     _accent = 'custom';
-    notifyListeners();
-    _save('custom_accent', toHex(normalised));
-    _save('accent', 'custom');
+    _commitMutation();
   }
 
   void setIntensity(double value) {
     final next = value.clamp(0.0, 1.0);
     if (next == _intensity) return;
     _intensity = next;
-    notifyListeners();
-    _save('intensity', next);
+    _commitMutation();
   }
 
   void setEnabled(bool value) {
     if (value == _enabled) return;
     _enabled = value;
-    notifyListeners();
-    _save('enabled', value);
+    _commitMutation();
   }
 
   /// Opt-in only: protect a projected classroom screen by default.
   void setShowInTeachMode(bool value) {
     if (_showInTeachMode == value) return;
     _showInTeachMode = value;
-    notifyListeners();
-    _save('teach_mode', value);
+    _commitMutation();
+  }
+
+  void setCustomBackgroundBytes(Uint8List bytes) {
+    if (bytes.isEmpty) {
+      throw const FormatException('The selected image file was empty.');
+    }
+    if (bytes.length > maxCustomImageBytes) {
+      throw const FormatException(
+        'Choose an image under 600 KB so your background syncs cleanly across devices.',
+      );
+    }
+    if (!looksLikeSupportedImage(bytes)) {
+      throw const FormatException(
+        'Choose a PNG, JPEG, GIF, or WebP image file.',
+      );
+    }
+    _customImageBytes = Uint8List.fromList(bytes);
+    _customImageBase64 = base64Encode(_customImageBytes!);
+    _background = 'custom';
+    _enabled = true;
+    _commitMutation();
+  }
+
+  void clearCustomBackground() {
+    if (_customImageBytes == null && _background != 'custom') return;
+    _customImageBase64 = null;
+    _customImageBytes = null;
+    if (_background == 'custom') {
+      _background = 'minimal';
+    }
+    _imageAlignmentX = 0.0;
+    _imageAlignmentY = 0.0;
+    _imageZoom = 1.0;
+    _imageBlur = 0.0;
+    _commitMutation();
+  }
+
+  void setImageFraming({
+    double? alignmentX,
+    double? alignmentY,
+    double? zoom,
+  }) {
+    final nextX = (alignmentX ?? _imageAlignmentX).clamp(-1.0, 1.0);
+    final nextY = (alignmentY ?? _imageAlignmentY).clamp(-1.0, 1.0);
+    final nextZoom = (zoom ?? _imageZoom).clamp(1.0, 1.8);
+    if (nextX == _imageAlignmentX &&
+        nextY == _imageAlignmentY &&
+        nextZoom == _imageZoom) {
+      return;
+    }
+    _imageAlignmentX = nextX;
+    _imageAlignmentY = nextY;
+    _imageZoom = nextZoom;
+    _commitMutation();
+  }
+
+  void setImageBlur(double value) {
+    final next = value.clamp(0.0, 18.0);
+    if (next == _imageBlur) return;
+    _imageBlur = next;
+    _commitMutation();
+  }
+
+  void setOverlayOpacity(double value) {
+    final next = value.clamp(0.0, 0.85);
+    if (next == _overlayOpacity) return;
+    _overlayOpacity = next;
+    _commitMutation();
+  }
+
+  void setContrastProtection(bool value) {
+    if (value == _contrastProtection) return;
+    _contrastProtection = value;
+    _commitMutation();
+  }
+
+  void setReducedMotion(bool value) {
+    if (value == _reducedMotion) return;
+    _reducedMotion = value;
+    _commitMutation();
+  }
+
+  void setScreensaver({
+    bool? enabled,
+    int? delayMinutes,
+    String? style,
+    bool? showClock,
+    bool? showDate,
+    String? message,
+    double? speed,
+  }) {
+    final nextEnabled = enabled ?? _screensaverEnabled;
+    final nextDelay =
+        (delayMinutes ?? _screensaverDelayMinutes).clamp(0, 30);
+    final nextStyle = (style != null && screensaverStyles.contains(style))
+        ? style
+        : _screensaverStyle;
+    final nextClock = showClock ?? _screensaverShowClock;
+    final nextDate = showDate ?? _screensaverShowDate;
+    final nextMessage = (message ?? _screensaverMessage).trim();
+    final nextSpeed = (speed ?? _screensaverSpeed).clamp(0.5, 2.0).toDouble();
+
+    if (nextEnabled == _screensaverEnabled &&
+        nextDelay == _screensaverDelayMinutes &&
+        nextStyle == _screensaverStyle &&
+        nextClock == _screensaverShowClock &&
+        nextDate == _screensaverShowDate &&
+        nextMessage == _screensaverMessage &&
+        nextSpeed == _screensaverSpeed) {
+      return;
+    }
+    _screensaverEnabled = nextEnabled;
+    _screensaverDelayMinutes = nextDelay == 0 && !nextEnabled
+        ? _screensaverDelayMinutes
+        : (nextDelay == 0 ? defaultScreensaverDelayMinutes : nextDelay);
+    if (delayMinutes == 0) {
+      _screensaverEnabled = false;
+    }
+    _screensaverStyle = nextStyle;
+    _screensaverShowClock = nextClock;
+    _screensaverShowDate = nextDate;
+    _screensaverMessage = nextMessage;
+    _screensaverSpeed = nextSpeed;
+    _commitMutation();
   }
 
   void reset() {
-    _showInTeachMode = false;
-    _background = 'minimal';
-    _accent = 'indigo';
-    _customAccent = const Color(0xFFAD7EF7);
-    _intensity = 0.40;
-    _enabled = true;
-    notifyListeners();
-    _saveAll();
+    _resetFieldsToDefault();
+    _commitMutation();
   }
 
-  Future<void> _save(String suffix, Object value) async {
-    if (_userId == null) return;
+  void _commitMutation() {
+    _updatedAt = DateTime.now().toUtc();
+    notifyListeners();
+    unawaited(_persistAll());
+  }
+
+  Future<void> _writeLegacyKeys(SharedPreferences prefs, String user) async {
+    await prefs.setString('teacher_appearance_v1_${user}_background', _background);
+    await prefs.setString('teacher_appearance_v1_${user}_accent', _accent);
+    await prefs.setString(
+        'teacher_appearance_v1_${user}_custom_accent', toHex(_customAccent));
+    await prefs.setDouble('teacher_appearance_v1_${user}_intensity', _intensity);
+    await prefs.setBool('teacher_appearance_v1_${user}_enabled', _enabled);
+    await prefs.setBool(
+        'teacher_appearance_v1_${user}_teach_mode', _showInTeachMode);
+    await prefs.setBool('teacher_appearance_screensaver_migrated_v2', true);
+    await prefs.setInt('screensaver.delay', effectiveScreensaverDelayMinutes);
+    await prefs.setString('screensaver.style', _screensaverStyle);
+    await prefs.setBool('screensaver.clock', _screensaverShowClock);
+    await prefs.setBool('screensaver.date', _screensaverShowDate);
+    await prefs.setString('screensaver.message', _screensaverMessage);
+    await prefs.setDouble('screensaver.speed', _screensaverSpeed);
+  }
+
+  Future<void> _persistAll() async {
     final user = _userId;
+    if (user == null) return;
+    final payload = toJson();
     try {
       final prefs = await SharedPreferences.getInstance();
-      final key = 'teacher_appearance_v1_${user}_$suffix';
-      if (value is String) await prefs.setString(key, value);
-      if (value is double) await prefs.setDouble(key, value);
-      if (value is bool) await prefs.setBool(key, value);
+      await prefs.setString(_payloadKey(user), jsonEncode(payload));
+      await _writeLegacyKeys(prefs, user);
     } catch (_) {
       // Keep the user's immediate in-memory selection if storage is unavailable.
     }
-  }
-
-  void _saveAll() {
-    _save('background', _background);
-    _save('accent', _accent);
-    _save('custom_accent', toHex(_customAccent));
-    _save('intensity', _intensity);
-    _save('enabled', _enabled);
-    _save('teach_mode', _showInTeachMode);
+    try {
+      await _cloudStore.save(user, payload);
+    } catch (_) {
+      // Offline / permission errors retain local cache until connectivity resumes.
+    }
   }
 }

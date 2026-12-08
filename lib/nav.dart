@@ -35,8 +35,10 @@ import 'package:gradeflow/os/surfaces/planner_surface.dart';
 import 'package:gradeflow/os/surfaces/class_directory_surface.dart';
 import 'package:gradeflow/os/surfaces/class_surface.dart';
 import 'package:gradeflow/os/surfaces/classroom_surface.dart';
+import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:gradeflow/os/surfaces/teach_surface.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
+import 'package:gradeflow/widgets/teacher_appearance_studio.dart';
 
 class AppRouter {
   static String loginRedirectLocationFor(GoRouterState state) {
@@ -352,6 +354,32 @@ class AppRouter {
         ),
       ),
       GoRoute(
+        path: AppRoutes.osSettings,
+        name: 'osSettings',
+        pageBuilder: (context, state) => _osPage(
+          state,
+          surface: OSSurface.other,
+          child: Scaffold(
+            appBar: AppBar(title: const Text('Settings · Appearance')),
+            body: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: TeacherSettingsAppearancePanel(embedded: true),
+              ),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.osEquipment,
+        name: 'osEquipment',
+        pageBuilder: (context, state) => _osPage(
+          state,
+          surface: OSSurface.other,
+          child: const EquipmentSurface(),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.whiteboard,
         name: 'whiteboard',
         pageBuilder: (context, state) => _fadePage(
@@ -518,6 +546,8 @@ class AppRoutes {
   static const String osInbox = '/os/inbox';
   static const String osClass = '/os/class';
   static const String osTeach = '/os/teach';
+  static const String osSettings = '/os/settings';
+  static const String osEquipment = '/os/equipment';
 
   static String osClassWorkspace(String classId) => '$osClass/$classId';
   static String osClassTool(String classId, String tool) =>
@@ -684,8 +714,18 @@ class _OSRouteFrameState extends State<_OSRouteFrame> {
   @override
   Widget build(BuildContext context) {
     final os = Provider.of<GradeFlowOSController?>(context);
+    final presenterHydrating = os?.isPresenterHydrating ?? false;
     final presenterActive = os?.presenterMode ?? false;
     final parsedLocation = Uri.tryParse(widget.location);
+    if (presenterHydrating) {
+      return const GradeFlowOSShell(
+        teachMode: true,
+        child: Scaffold(
+          backgroundColor: Color(0xFF0A0F18),
+          body: SizedBox.expand(),
+        ),
+      );
+    }
     final presenterRedirect = presenterActive && parsedLocation != null
         ? PresenterModePolicy.presenterRedirectFor(parsedLocation)
         : null;
@@ -694,7 +734,7 @@ class _OSRouteFrameState extends State<_OSRouteFrame> {
         !PresenterModePolicy.isPresenterSafeLocation(parsedLocation)) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        GoRouter.maybeOf(context)?.go(presenterRedirect ?? AppRoutes.osTeach);
+        GoRouter.maybeOf(context)?.go(presenterRedirect ?? AppRoutes.osHome);
       });
       return const GradeFlowOSShell(
         teachMode: true,

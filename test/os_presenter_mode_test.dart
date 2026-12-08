@@ -144,6 +144,10 @@ void main() {
   group('PresenterModePolicy & PresenterModeStore', () {
     test('allows only classroom-safe routes and redirects private routes', () {
       expect(
+        PresenterModePolicy.presenterRedirectFor(Uri.parse('/os/home')),
+        isNull,
+      );
+      expect(
         PresenterModePolicy.presenterRedirectFor(Uri.parse('/os/teach')),
         isNull,
       );
@@ -169,15 +173,7 @@ void main() {
         ),
         '/os/class/c1/classroom?presenter=1',
       );
-
-      for (final blocked in const [
-        '/os/home',
-        '/os/planner',
-        '/os/classes',
-        '/classes',
-        '/os/inbox',
-        '/communication',
-        '/admin',
+      for (final classRoute in const [
         '/os/class/c1',
         '/os/class/c1/gradebook',
         '/os/class/c1/students',
@@ -186,14 +182,45 @@ void main() {
         '/os/class/c1/results',
         '/os/class/c1/export',
         '/os/class/c1/categories',
+      ]) {
+        expect(
+          PresenterModePolicy.presenterRedirectFor(Uri.parse(classRoute)),
+          '/os/class/c1/classroom?presenter=1',
+          reason: '$classRoute must redirect to safe classroom presentation',
+        );
+      }
+
+      for (final blocked in const [
+        '/os/planner',
+        '/os/classes',
+        '/classes',
+        '/os/inbox',
+        '/communication',
+        '/admin',
         '/class/c1/gradebook',
       ]) {
         expect(
           PresenterModePolicy.presenterRedirectFor(Uri.parse(blocked)),
-          AppRoutes.osTeach,
+          AppRoutes.osHome,
           reason: '$blocked must be blocked in Presenter Mode',
         );
       }
+
+      // Entering from Home stays on Presenter Home (never legacy whiteboard).
+      expect(
+        PresenterModePolicy.entryDestinationFor(currentUri: Uri.parse('/os/home')),
+        AppRoutes.osHome,
+      );
+      expect(
+        PresenterModePolicy.entryDestinationFor(currentUri: Uri.parse('/')),
+        AppRoutes.osHome,
+      );
+      expect(
+        PresenterModePolicy.entryDestinationFor(
+          currentUri: Uri.parse('/os/class/c1/gradebook'),
+        ),
+        '/os/class/c1/classroom?presenter=1',
+      );
     });
 
     test('sanitizes return locations safely', () {
@@ -232,12 +259,12 @@ void main() {
       expect(
         ids,
         {
+          QuickNavigatorId.home,
           QuickNavigatorId.classroom,
           QuickNavigatorId.whiteboard,
           QuickNavigatorId.teach,
         },
       );
-      expect(ids, isNot(contains(QuickNavigatorId.home)));
       expect(ids, isNot(contains(QuickNavigatorId.planner)));
       expect(ids, isNot(contains(QuickNavigatorId.classes)));
       expect(ids, isNot(contains(QuickNavigatorId.gradebook)));
@@ -406,12 +433,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.presenterMode, isTrue);
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.osTeach);
+      expect(
+        router.routeInformationProvider.value.uri.toString(),
+        '/os/class/c1/classroom?presenter=1',
+      );
       expect(find.text('Gradebook c1'), findsNothing);
       expect(find.byType(OSDock), findsNothing);
       expect(find.byType(OSNotificationShade), findsNothing);
       expect(find.byType(OSAssistantPanel), findsNothing);
-      expect(find.text('PRESENTER'), findsOneWidget);
+      expect(find.byType(ClassroomPresentationView), findsOneWidget);
 
       // Even inside Presenter Mode, Quick Navigator stays available with safe
       // tools only and edit mode hidden.
@@ -427,6 +457,10 @@ void main() {
         findsNothing,
       );
       expect(
+        find.byKey(ValueKey('quick-nav-item-${QuickNavigatorId.home}')),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(ValueKey('quick-nav-item-${QuickNavigatorId.classroom}')),
         findsOneWidget,
       );
@@ -440,11 +474,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.navigatorOpen, isFalse);
 
-      // Blocked private deep links redirect back to Presenter View.
+      // Blocked private deep links redirect back to Presenter Home cleanly.
       router.go(AppRoutes.communication);
       await tester.pumpAndSettle();
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.osTeach);
+      expect(router.routeInformationProvider.value.uri.path, AppRoutes.osHome);
       expect(find.text('Private Staff Messages'), findsNothing);
+
+      // Navigator to Teach tools opens Timer/Seating without legacy whiteboard.
+      await tester.tap(find.byKey(const ValueKey('quick-nav-edge-trigger')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('quick-nav-item-${QuickNavigatorId.teach}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('PRESENTER'), findsOneWidget);
 
       // Seating inside TeachSurface opens ClassroomPresentationView safely.
       await tester.tap(find.text('Seating'));
@@ -496,6 +539,17 @@ void main() {
             ),
           ),
           GoRoute(
+            path: '${AppRoutes.osClass}/:classId/classroom',
+            builder: (_, state) => GradeFlowOSShell(
+              teachMode: controller.presenterMode,
+              child: ClassroomSurface(
+                classId: state.pathParameters['classId']!,
+                forcePresenterMode:
+                    state.uri.queryParameters['presenter'] == '1',
+              ),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.osTeach,
             builder: (_, __) => const GradeFlowOSShell(
               teachMode: true,
@@ -542,7 +596,10 @@ void main() {
 
       expect(controller.presenterMode, isTrue);
       expect(find.byType(OSNotificationShade), findsNothing);
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.osTeach);
+      expect(
+        router.routeInformationProvider.value.uri.toString(),
+        '/os/class/c2/classroom?presenter=1',
+      );
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyP);
@@ -565,13 +622,13 @@ void main() {
       await const PresenterModeStore().saveForUser(
         user.userId,
         active: true,
-        returnRoute: AppRoutes.osHome,
+        returnRoute: AppRoutes.osPlanner,
       );
 
       final reloadedController = GradeFlowOSController();
       late GoRouter router;
       router = GoRouter(
-        initialLocation: AppRoutes.osHome,
+        initialLocation: AppRoutes.osPlanner,
         refreshListenable: reloadedController,
         redirect: (context, state) {
           if (reloadedController.presenterMode) {
@@ -581,9 +638,18 @@ void main() {
         },
         routes: [
           GoRoute(
+            path: AppRoutes.osPlanner,
+            builder: (_, __) => GradeFlowOSShell(
+              child: reloadedController.isPresenterHydrating
+                  ? const Scaffold(body: SizedBox.expand())
+                  : const Scaffold(body: Center(child: Text('Private Planner'))),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.osHome,
             builder: (_, __) => const GradeFlowOSShell(
-              child: Scaffold(body: Center(child: Text('Private Home'))),
+              teachMode: true,
+              child: Scaffold(body: Center(child: Text('PRESENTER HOME'))),
             ),
           ),
           GoRoute(
@@ -603,17 +669,22 @@ void main() {
       });
 
       reloadedController.bindSelectionToUser(user.userId);
+      expect(reloadedController.isPresenterHydrating, isTrue);
       await tester.pumpWidget(_appHarness(
         router: router,
         controller: reloadedController,
         auth: auth,
       ));
+      // Even before hydration resolves on frame 1, private Planner must NOT flash.
+      expect(find.text('Private Planner'), findsNothing);
+
       await tester.pumpAndSettle();
 
+      expect(reloadedController.isPresenterHydrating, isFalse);
       expect(reloadedController.presenterMode, isTrue);
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.osTeach);
-      expect(find.text('Private Home'), findsNothing);
-      expect(find.text('PRESENTER'), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, AppRoutes.osHome);
+      expect(find.text('Private Planner'), findsNothing);
+      expect(find.text('PRESENTER HOME'), findsOneWidget);
     });
   });
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/services/browser_fullscreen_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/services/browser_fullscreen_web.dart';
@@ -41,19 +42,39 @@ class ScreensaverPreferences {
   }
 }
 
-/// Settings are device-local. No student or timetable data is shown.
+/// Connects screensaver settings to the teacher's appearance/account settings
+/// when available while preserving local device persistence.
 Future<void> showScreensaverSettings(BuildContext context) async {
   final controller = context.read<GradeFlowOSController>();
+  final appearance = Provider.of<TeacherAppearanceController?>(
+    context,
+    listen: false,
+  );
   ScreensaverPreferences initial;
-  try { initial = await ScreensaverPreferences.load(); }
-  catch (_) { initial = const ScreensaverPreferences(); }
+  if (appearance != null) {
+    initial = ScreensaverPreferences(
+      style: appearance.screensaverStyle,
+      clock: appearance.screensaverShowClock,
+      date: appearance.screensaverShowDate,
+      message: appearance.screensaverMessage,
+      speed: appearance.screensaverSpeed,
+    );
+  } else {
+    try {
+      initial = await ScreensaverPreferences.load();
+    } catch (_) {
+      initial = const ScreensaverPreferences();
+    }
+  }
   if (!context.mounted) return;
   var style = initial.style;
   var clock = initial.clock;
   var date = initial.date;
   var message = initial.message;
   var speed = initial.speed;
-  var delay = controller.idleTimeoutMinutes;
+  var delay = appearance != null
+      ? appearance.effectiveScreensaverDelayMinutes
+      : controller.idleTimeoutMinutes;
   final result = await showDialog<String>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
@@ -109,6 +130,15 @@ Future<void> showScreensaverSettings(BuildContext context) async {
   if (result == 'save') {
     try {
       await preferences.save();
+      appearance?.setScreensaver(
+        enabled: delay > 0,
+        delayMinutes: delay,
+        style: style,
+        showClock: clock,
+        showDate: date,
+        message: message,
+        speed: speed,
+      );
       if (context.mounted) controller.setIdleTimeout(delay);
     } catch (_) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -150,6 +180,24 @@ class _OSIdleScreenState extends State<OSIdleScreen> with SingleTickerProviderSt
 
   Future<void> _load() async {
     try {
+      final appearance = Provider.of<TeacherAppearanceController?>(
+        context,
+        listen: false,
+      );
+      if (appearance != null && appearance.currentUserId != null) {
+        if (!mounted) return;
+        setState(() {
+          _preferences = ScreensaverPreferences(
+            style: appearance.screensaverStyle,
+            clock: appearance.screensaverShowClock,
+            date: appearance.screensaverShowDate,
+            message: appearance.screensaverMessage,
+            speed: appearance.screensaverSpeed,
+          );
+        });
+        _configureMotion();
+        return;
+      }
       final p = await ScreensaverPreferences.load();
       if (!mounted) return;
       setState(() => _preferences = p);
@@ -164,7 +212,16 @@ class _OSIdleScreenState extends State<OSIdleScreen> with SingleTickerProviderSt
   }
 
   void _configureMotion() {
-    if (MediaQuery.disableAnimationsOf(context) || _preferences.style == 'Minimal') {
+    final appearance = Provider.of<TeacherAppearanceController?>(
+      context,
+      listen: false,
+    );
+    final os = Provider.of<GradeFlowOSController?>(context, listen: false);
+    final reduced = MediaQuery.disableAnimationsOf(context) ||
+        (appearance?.reducedMotion ?? false) ||
+        (os?.presenterMode ?? false) ||
+        _preferences.style == 'Minimal';
+    if (reduced) {
       _motion.stop();
     } else {
       _motion.repeat(period: Duration(milliseconds: (12000 / _preferences.speed).round()));

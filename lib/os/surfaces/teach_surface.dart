@@ -43,7 +43,7 @@ class TeachSurface extends StatefulWidget {
 }
 
 class _TeachSurfaceState extends State<TeachSurface> {
-  _TeachTool _activeTool = _TeachTool.whiteboard;
+  _TeachTool _activeTool = _TeachTool.timer;
   String? _observedClassId;
   bool _loadingContext = false;
   String? _contextError;

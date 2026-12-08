@@ -24,6 +24,7 @@ import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/services/equipment_service.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 class AppProviders extends StatelessWidget {
@@ -100,7 +101,24 @@ class AppProviders extends StatelessWidget {
             return controller;
           },
         ),
-        ChangeNotifierProvider(create: (_) => GradeFlowOSController()),
+        ChangeNotifierProvider<EquipmentService>(
+          create: (_) => EquipmentService(),
+        ),
+        ChangeNotifierProxyProvider2<AuthService, TeacherAppearanceController,
+            GradeFlowOSController>(
+          create: (_) => GradeFlowOSController(),
+          update: (_, auth, appearance, controller) {
+            controller ??= GradeFlowOSController();
+            if (auth.isInitialized) {
+              controller.bindSelectionToUser(auth.currentUser?.userId);
+            }
+            controller.syncScreensaverFromAppearance(
+              enabled: appearance.screensaverEnabled,
+              delayMinutes: appearance.screensaverDelayMinutes,
+            );
+            return controller;
+          },
+        ),
         ProxyProvider<GoogleAuthService, GoogleDriveService>(
           update: (_, auth, __) => GoogleDriveService(authService: auth),
         ),

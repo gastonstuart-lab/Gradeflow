@@ -41,6 +41,7 @@ class QuickNavigatorId {
   static const String gradebook = 'gradebook';
   static const String whiteboard = 'whiteboard';
   static const String knowledgeHub = 'knowledgeHub';
+  static const String equipment = 'equipment';
   static const String communication = 'communication';
   static const String teach = 'teach';
 }
@@ -58,6 +59,7 @@ class QuickNavigatorRegistry {
       subtitle: 'Teaching dashboard',
       icon: Icons.home_rounded,
       route: AppRoutes.osHome,
+      presenterSafe: true,
     ),
     QuickNavigatorDestination(
       id: QuickNavigatorId.planner,
@@ -104,6 +106,15 @@ class QuickNavigatorRegistry {
       subtitle: 'Imports, Drive & school docs',
       icon: Icons.move_to_inbox_rounded,
       route: AppRoutes.osInbox,
+    ),
+    QuickNavigatorDestination(
+      id: QuickNavigatorId.equipment,
+      label: 'Equipment',
+      subtitle: 'iPads, laptops & QR custody',
+      icon: Icons.devices_other_rounded,
+      route: AppRoutes.osEquipment,
+      hideInTeachMode: true,
+      presenterSafe: false,
     ),
     QuickNavigatorDestination(
       id: QuickNavigatorId.communication,

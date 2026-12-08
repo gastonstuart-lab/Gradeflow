@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/widgets/teacher_colour_selector.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/providers/app_providers.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
-/// A compact live theme selector. Existing Home wallpaper choices are retained.
+/// Unified Settings > Appearance, Custom Backgrounds & Screensaver entry point.
 Future<void> showTeacherAppearanceStudio(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -14,130 +20,459 @@ Future<void> showTeacherAppearanceStudio(BuildContext context) {
   );
 }
 
+class TeacherSettingsAppearancePanel extends StatefulWidget {
+  const TeacherSettingsAppearancePanel({super.key, this.embedded = false});
+
+  final bool embedded;
+
+  @override
+  State<TeacherSettingsAppearancePanel> createState() =>
+      _TeacherSettingsAppearancePanelState();
+}
+
 class _AppearanceSheet extends StatelessWidget {
   const _AppearanceSheet();
 
   @override
   Widget build(BuildContext context) {
+    return const SafeArea(
+      child: FractionallySizedBox(
+        heightFactor: 0.90,
+        child: TeacherSettingsAppearancePanel(),
+      ),
+    );
+  }
+}
+
+class _TeacherSettingsAppearancePanelState
+    extends State<TeacherSettingsAppearancePanel> {
+  String? _uploadError;
+  late TextEditingController _messageCtrl;
+  String? _lastSyncedMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _messageCtrl = TextEditingController();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final msg = context.read<TeacherAppearanceController>().screensaverMessage;
+    if (_lastSyncedMessage != msg && _messageCtrl.text != msg) {
+      _lastSyncedMessage = msg;
+      _messageCtrl.text = msg;
+    }
+  }
+
+  @override
+  void dispose() {
+    _messageCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickCustomBackground(BuildContext context) async {
+    final appearance = context.read<TeacherAppearanceController>();
+    setState(() => _uploadError = null);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+        withData: true,
+      );
+      final picked = result?.files.single;
+      if (picked == null) return;
+      final bytes = picked.bytes;
+      if (bytes == null) {
+        throw const FormatException('Could not read the selected image file.');
+      }
+      appearance.setCustomBackgroundBytes(bytes);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _uploadError = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _uploadError = 'Could not load that image. Try a PNG or JPG under 600 KB.',
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final choices = context.watch<TeacherAppearanceController>();
     final themeMode = context.watch<ThemeModeNotifier>();
+    final os = Provider.of<GradeFlowOSController?>(context);
     final colors = Theme.of(context).colorScheme;
-    return SafeArea(
-      child: FractionallySizedBox(
-        heightFactor: 0.85,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
+    final padding = widget.embedded
+        ? const EdgeInsets.fromLTRB(24, 16, 24, 32)
+        : const EdgeInsets.fromLTRB(22, 0, 22, 28);
+
+    final delayValue = choices.screensaverEnabled
+        ? ([1, 3, 5, 10, 15, 30].contains(choices.screensaverDelayMinutes)
+            ? choices.screensaverDelayMinutes
+            : 3)
+        : 0;
+
+    return ListView(
+      padding: padding,
+      children: [
+        Text(
+          'Settings · Appearance & Personalisation',
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Personalise your workspace theme, custom background framing, motion, and projector-safe screensaver. Settings sync privately to your signed-in account.',
+          style: TextStyle(color: colors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 20),
+        Text('Theme', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, dimensions) {
+            if (dimensions.maxWidth < 440) {
+              return Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final mode in ThemeMode.values)
+                  ChoiceChip(
+                    label: Text(mode == ThemeMode.system
+                        ? 'System'
+                        : mode == ThemeMode.light
+                            ? 'Light'
+                            : 'Dark'),
+                    selected: themeMode.themeMode == mode,
+                    onSelected: (_) =>
+                        context.read<ThemeModeNotifier>().setThemeMode(mode),
+                  ),
+              ]);
+            }
+            return SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                    value: ThemeMode.light,
+                    label: Text('Light'),
+                    icon: Icon(Icons.light_mode_outlined)),
+                ButtonSegment(
+                    value: ThemeMode.dark,
+                    label: Text('Dark'),
+                    icon: Icon(Icons.dark_mode_outlined)),
+                ButtonSegment(
+                    value: ThemeMode.system,
+                    label: Text('System'),
+                    icon: Icon(Icons.settings_brightness)),
+              ],
+              selected: {themeMode.themeMode},
+              onSelectionChanged: (values) =>
+                  context.read<ThemeModeNotifier>().setThemeMode(values.first),
+            );
+          },
+        ),
+        const SizedBox(height: 22),
+        Text('Live workspace preview',
+            style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 10),
+        const _LiveWorkspacePreview(),
+        const SizedBox(height: 22),
+        Text('Curated presets — apply across your workspace',
+            style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 10),
+        LayoutBuilder(builder: (context, constraints) {
+          final width = constraints.maxWidth >= 520
+              ? (constraints.maxWidth - 24) / 3
+              : (constraints.maxWidth - 12) / 2;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final entry
+                  in TeacherAppearanceController.allBackgrounds.entries)
+                if (entry.key != 'custom' || choices.hasCustomImage)
+                  SizedBox(
+                    width: width,
+                    child: _BackgroundChoice(
+                      label: entry.value,
+                      id: entry.key,
+                      accent: choices.backgroundGlowColor,
+                      selected: choices.background == entry.key,
+                      onTap: () => context
+                          .read<TeacherAppearanceController>()
+                          .setBackground(entry.key),
+                    ),
+                  ),
+            ],
+          );
+        }),
+        const SizedBox(height: 20),
+        Text('Custom background image',
+            style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
           children: [
-            Text('Personalisation Studio',
-                style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 6),
-            Text('Make GradeFlow yours. Changes preview instantly and are saved for this teacher on this device.',
-                style: TextStyle(color: colors.onSurfaceVariant)),
-            const SizedBox(height: 22),
-            Text('Appearance', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            LayoutBuilder(
-              builder: (context, dimensions) {
-                if (dimensions.maxWidth < 440) {
-                  return Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final mode in ThemeMode.values)
-                      ChoiceChip(
-                        label: Text(mode == ThemeMode.system
-                            ? 'System'
-                            : mode == ThemeMode.light ? 'Light' : 'Dark'),
-                        selected: themeMode.themeMode == mode,
-                        onSelected: (_) =>
-                            context.read<ThemeModeNotifier>().setThemeMode(mode),
-                      ),
-                  ]);
-                }
-                return SegmentedButton<ThemeMode>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: ThemeMode.light, label: Text('Light'), icon: Icon(Icons.light_mode_outlined)),
-                    ButtonSegment(value: ThemeMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode_outlined)),
-                    ButtonSegment(value: ThemeMode.system, label: Text('System'), icon: Icon(Icons.settings_brightness)),
-                  ],
-                  selected: {themeMode.themeMode},
-                  onSelectionChanged: (values) =>
-                      context.read<ThemeModeNotifier>().setThemeMode(values.first),
-                );
-              },
+            OutlinedButton.icon(
+              key: const ValueKey('settings-upload-background-btn'),
+              onPressed: () => unawaited(_pickCustomBackground(context)),
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              label: Text(
+                choices.hasCustomImage ? 'Replace custom photo' : 'Upload photo',
+              ),
             ),
-            const SizedBox(height: 24),
-            Text('Live workspace preview', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 10),
-            const _LiveWorkspacePreview(),
-            const SizedBox(height: 24),
-            Text('Choose your background — applies to all pages', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 10),
-            LayoutBuilder(builder: (context, constraints) {
-              final width = constraints.maxWidth >= 520
-                  ? (constraints.maxWidth - 24) / 3
-                  : (constraints.maxWidth - 12) / 2;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final entry in TeacherAppearanceController.backgrounds.entries)
-                    SizedBox(
-                      width: width,
-                      child: _BackgroundChoice(
-                        label: entry.value,
-                        id: entry.key,
-                        accent: choices.backgroundGlowColor,
-                        selected: choices.background == entry.key,
-                        onTap: () => context.read<TeacherAppearanceController>().setBackground(entry.key),
+            if (choices.hasCustomImage)
+              OutlinedButton.icon(
+                key: const ValueKey('settings-clear-background-btn'),
+                onPressed: choices.clearCustomBackground,
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: const Text('Remove photo'),
+              ),
+          ],
+        ),
+        if (_uploadError != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _uploadError!,
+            style: TextStyle(color: colors.error, fontSize: 13),
+          ),
+        ],
+        if (choices.hasCustomImage) ...[
+          const SizedBox(height: 14),
+          Text('Crop & position', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final pos in const [
+                ('Top', 0.0, -0.75),
+                ('Center', 0.0, 0.0),
+                ('Bottom', 0.0, 0.75),
+                ('Left', -0.75, 0.0),
+                ('Right', 0.75, 0.0),
+              ])
+                ChoiceChip(
+                  label: Text(pos.$1),
+                  selected: (choices.imageAlignmentX - pos.$2).abs() < 0.2 &&
+                      (choices.imageAlignmentY - pos.$3).abs() < 0.2,
+                  onSelected: (_) => choices.setImageFraming(
+                    alignmentX: pos.$2,
+                    alignmentY: pos.$3,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text('Zoom: ${choices.imageZoom.toStringAsFixed(1)}×',
+              style: Theme.of(context).textTheme.titleSmall),
+          Slider(
+            value: choices.imageZoom,
+            min: 1.0,
+            max: 1.8,
+            divisions: 8,
+            onChanged: (v) => choices.setImageFraming(zoom: v),
+          ),
+          Text('Blur: ${choices.imageBlur.round()} px',
+              style: Theme.of(context).textTheme.titleSmall),
+          Slider(
+            value: choices.imageBlur,
+            min: 0.0,
+            max: 18.0,
+            divisions: 18,
+            onChanged: choices.setImageBlur,
+          ),
+          Text('Contrast overlay: ${(choices.overlayOpacity * 100).round()}%',
+              style: Theme.of(context).textTheme.titleSmall),
+          Slider(
+            value: choices.overlayOpacity,
+            min: 0.0,
+            max: 0.85,
+            divisions: 17,
+            onChanged: choices.setOverlayOpacity,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Contrast protection'),
+            subtitle: const Text(
+              'Keeps score cells, cards, and headers readable over bright or busy photos.',
+            ),
+            value: choices.contrastProtection,
+            onChanged: choices.setContrastProtection,
+          ),
+        ],
+        const SizedBox(height: 18),
+        Text('Background glow colour',
+            style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 10),
+        const TeacherColourSelector(),
+        const SizedBox(height: 20),
+        SwitchListTile(
+          key: const ValueKey('settings-enabled-switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show ambient backgrounds'),
+          subtitle: const Text(
+              'Keeps classroom tools, score cells and controls readable'),
+          value: choices.enabled,
+          onChanged: choices.setEnabled,
+        ),
+        SwitchListTile(
+          key: const ValueKey('settings-reduced-motion-switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Reduced motion'),
+          subtitle: const Text(
+            'Stops hover glow animations and screensaver movement. Automatically active in Presenter Mode.',
+          ),
+          value: choices.reducedMotion,
+          onChanged: choices.setReducedMotion,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show on Teaching Studio screens'),
+          subtitle: const Text(
+            'Optional and reduced in strength so the board and lesson controls stay clear. Always off in Presenter Mode.',
+          ),
+          value: choices.showInTeachMode,
+          onChanged: choices.enabled ? choices.setShowInTeachMode : null,
+        ),
+        const SizedBox(height: 10),
+        Text('Background strength: ${(choices.intensity * 100).round()}%',
+            style: Theme.of(context).textTheme.titleSmall),
+        Slider(
+          value: choices.intensity,
+          min: 0,
+          max: 1,
+          divisions: 20,
+          label: '${(choices.intensity * 100).round()}%',
+          onChanged: choices.enabled ? choices.setIntensity : null,
+        ),
+        const Divider(height: 32),
+        Text('Screensaver', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          'Starts automatically on Home only (default 3 minutes). Never interrupts active lessons, whiteboard, or Presenter Mode.',
+          style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<int>(
+          key: const ValueKey('settings-screensaver-delay'),
+          initialValue: delayValue,
+          decoration: const InputDecoration(
+            labelText: 'Start after inactivity on Home',
+            border: OutlineInputBorder(),
+          ),
+          items: const [0, 1, 3, 5, 10, 15, 30]
+              .map(
+                (m) => DropdownMenuItem<int>(
+                  value: m,
+                  child: Text(m == 0 ? 'Off' : '$m minutes'),
+                ),
+              )
+              .toList(),
+          onChanged: (value) {
+            if (value == null) return;
+            choices.setScreensaver(
+              enabled: value > 0,
+              delayMinutes: value,
+            );
+            os?.setIdleTimeout(value);
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: const ValueKey('settings-screensaver-style'),
+          initialValue: choices.screensaverStyle,
+          decoration: const InputDecoration(
+            labelText: 'Screensaver style',
+            border: OutlineInputBorder(),
+          ),
+          items: TeacherAppearanceController.screensaverStyles
+              .map((s) => DropdownMenuItem<String>(value: s, child: Text(s)))
+              .toList(),
+          onChanged: (value) {
+            if (value == null) return;
+            choices.setScreensaver(style: value);
+          },
+        ),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show clock'),
+          value: choices.screensaverShowClock,
+          onChanged: (v) => choices.setScreensaver(showClock: v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show date'),
+          value: choices.screensaverShowDate,
+          onChanged: (v) => choices.setScreensaver(showDate: v),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _messageCtrl,
+          maxLength: 100,
+          decoration: const InputDecoration(
+            labelText: 'Projector-safe message',
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (v) => choices.setScreensaver(message: v),
+        ),
+        Text(
+          'Animation speed: ${choices.screensaverSpeed.toStringAsFixed(1)}×',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        Slider(
+          value: choices.screensaverSpeed,
+          min: 0.5,
+          max: 2.0,
+          divisions: 6,
+          onChanged: choices.reducedMotion
+              ? null
+              : (v) => choices.setScreensaver(speed: v),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () {
+                final prefs = ScreensaverPreferences(
+                  style: choices.screensaverStyle,
+                  clock: choices.screensaverShowClock,
+                  date: choices.screensaverShowDate,
+                  message: choices.screensaverMessage,
+                  speed: choices.screensaverSpeed,
+                );
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    fullscreenDialog: true,
+                    builder: (routeContext) => Scaffold(
+                      body: OSIdleScreen(
+                        preferences: prefs,
+                        onDismiss: () => Navigator.pop(routeContext),
                       ),
                     ),
-                ],
-              );
-            }),
-            const SizedBox(height: 22),
-            Text('Background glow colour', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 10),
-            const TeacherColourSelector(),
-            const SizedBox(height: 24),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show ambient backgrounds'),
-              subtitle: const Text('Keeps classroom tools, score cells and controls readable'),
-              value: choices.enabled,
-              onChanged: context.read<TeacherAppearanceController>().setEnabled,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.nights_stay_outlined),
+              label: const Text('Preview screensaver'),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show on Teaching Studio screens'),
-              subtitle: const Text(
-                'Optional and reduced in strength so the board and lesson controls stay clear. Off by default.',
-              ),
-              value: choices.showInTeachMode,
-              onChanged: choices.enabled
-                  ? context.read<TeacherAppearanceController>().setShowInTeachMode
-                  : null,
-            ),
-            const SizedBox(height: 10),
-                        Text('Background strength: ${(choices.intensity * 100).round()}%',
-                style: Theme.of(context).textTheme.titleSmall),
-            Slider(
-              value: choices.intensity,
-              min: 0,
-              max: 1,
-              divisions: 20,
-              label: '${(choices.intensity * 100).round()}%',
-              onChanged: choices.enabled
-                  ? context.read<TeacherAppearanceController>().setIntensity
-                  : null,
-            ),
-            const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: context.read<TeacherAppearanceController>().reset,
+              key: const ValueKey('settings-reset-appearance-btn'),
+              onPressed: () {
+                choices.reset();
+                _messageCtrl.text = '';
+                os?.setIdleTimeout(
+                  TeacherAppearanceController.defaultScreensaverDelayMinutes,
+                );
+              },
               icon: const Icon(Icons.restart_alt),
-              label: const Text('Restore appearance defaults'),
+              label: const Text('Restore defaults'),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -165,7 +500,46 @@ class _LiveWorkspacePreview extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
         ),
         child: Stack(children: [
-          if (settings.enabled && settings.background != 'minimal')
+          if (settings.enabled &&
+              settings.background == 'custom' &&
+              settings.customImageBytes != null) ...[
+            Positioned.fill(
+              child: ClipRect(
+                child: ImageFiltered(
+                  enabled: settings.imageBlur > 0.25,
+                  imageFilter: ui.ImageFilter.blur(
+                    sigmaX: settings.imageBlur,
+                    sigmaY: settings.imageBlur,
+                  ),
+                  child: Transform.scale(
+                    scale: settings.imageZoom,
+                    alignment: Alignment(
+                      settings.imageAlignmentX,
+                      settings.imageAlignmentY,
+                    ),
+                    child: Image.memory(
+                      settings.customImageBytes!,
+                      fit: BoxFit.cover,
+                      alignment: Alignment(
+                        settings.imageAlignmentX,
+                        settings.imageAlignmentY,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: ColoredBox(
+                color: (dark ? const Color(0xFF070D18) : Colors.white)
+                    .withValues(
+                  alpha: settings.contrastProtection
+                      ? settings.overlayOpacity.clamp(0.18, 0.85)
+                      : settings.overlayOpacity.clamp(0.0, 0.85),
+                ),
+              ),
+            ),
+          ] else if (settings.enabled && settings.background != 'minimal')
             Positioned.fill(
               child: Opacity(
                 opacity: settings.intensity,

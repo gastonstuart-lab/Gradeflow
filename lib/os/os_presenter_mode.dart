@@ -51,7 +51,9 @@ class PresenterModePolicy {
 
   static bool isPresenterSafeLocation(Uri uri) {
     final path = uri.path;
-    if (path == AppRoutes.osTeach || path == AppRoutes.whiteboard) {
+    if (path == AppRoutes.osHome ||
+        path == AppRoutes.osTeach ||
+        path == AppRoutes.whiteboard) {
       return true;
     }
     if (classroomClassId(path) != null) {
@@ -64,7 +66,12 @@ class PresenterModePolicy {
   /// or `null` when [uri] is already safe to render in Presenter Mode.
   static String? presenterRedirectFor(Uri uri) {
     final path = uri.path;
-    if (path == AppRoutes.osTeach || path == AppRoutes.whiteboard) {
+    if (path == AppRoutes.home) {
+      return AppRoutes.osHome;
+    }
+    if (path == AppRoutes.osHome ||
+        path == AppRoutes.osTeach ||
+        path == AppRoutes.whiteboard) {
       return null;
     }
 
@@ -80,31 +87,36 @@ class PresenterModePolicy {
       ).toString();
     }
 
-    final seatingId = seatingClassId(path);
-    if (seatingId != null) {
+    final classId = seatingClassId(path) ?? classIdForPath(path);
+    if (classId != null) {
       return Uri(
-        path: AppRoutes.osClassroom(seatingId),
+        path: AppRoutes.osClassroom(classId),
         queryParameters: const {'presenter': '1'},
       ).toString();
     }
 
-    return AppRoutes.osTeach;
+    return AppRoutes.osHome;
   }
 
   static String entryDestinationFor({
     required Uri currentUri,
   }) {
-    final classroomId = classroomClassId(currentUri.path);
-    if (classroomId != null) {
+    if (currentUri.path == AppRoutes.home ||
+        currentUri.path == AppRoutes.osHome) {
+      return AppRoutes.osHome;
+    }
+    final classId = classIdForPath(currentUri.path);
+    if (classId != null) {
       return Uri(
-        path: AppRoutes.osClassroom(classroomId),
+        path: AppRoutes.osClassroom(classId),
         queryParameters: const {'presenter': '1'},
       ).toString();
     }
-    if (currentUri.path == AppRoutes.whiteboard) {
-      return AppRoutes.whiteboard;
+    if (currentUri.path == AppRoutes.osTeach ||
+        currentUri.path == AppRoutes.whiteboard) {
+      return currentUri.path;
     }
-    return AppRoutes.osTeach;
+    return AppRoutes.osHome;
   }
 
   static String sanitizeReturnLocation(String? rawLocation) {

@@ -10,6 +10,7 @@ import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/browser_fullscreen_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/services/browser_fullscreen_web.dart'
     as display;
+import 'package:gradeflow/widgets/teacher_appearance_studio.dart';
 import 'package:gradeflow/widgets/teacher_colour_selector.dart';
 
 /// A single anchored, compact account menu for authenticated OS pages.
@@ -449,6 +450,21 @@ class _TeacherAccountMenuState extends State<TeacherAccountMenu> {
               label: const Text('Restore appearance defaults'),
             ),
           ],
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('account-full-settings-option'),
+            onPressed: () {
+              final host = this.context;
+              _closeMenu();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (host.mounted) {
+                  showTeacherAppearanceStudio(host);
+                }
+              });
+            },
+            icon: const Icon(Icons.wallpaper_outlined),
+            label: const Text('Custom photo, crop & screensaver'),
+          ),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
