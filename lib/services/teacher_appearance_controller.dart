@@ -363,7 +363,6 @@ class TeacherAppearanceController extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final payloadRaw = prefs.getString(_payloadKey(user));
-      DateTime? localUpdatedAt;
 
       if (payloadRaw != null && payloadRaw.trim().isNotEmpty) {
         try {
@@ -371,7 +370,6 @@ class TeacherAppearanceController extends ChangeNotifier {
           if (decoded is Map<String, dynamic>) {
             if (generation != _loadGeneration || _userId != user) return;
             _applyJson(decoded);
-            localUpdatedAt = _updatedAt;
           }
         } catch (_) {
           // Fall back cleanly to legacy keys if v2 cache is corrupt.
@@ -462,10 +460,13 @@ class TeacherAppearanceController extends ChangeNotifier {
             _userId == user) {
           final remoteUpdated =
               DateTime.tryParse('${remote['updatedAt'] ?? ''}')?.toUtc();
+          // A teacher can pick a new look while the account read is in flight.
+          // Compare against the current selection, not the cache read at startup.
+          final currentUpdatedAt = _updatedAt;
           final shouldAdoptRemote = remoteUpdated == null
-              ? localUpdatedAt == null
-              : (localUpdatedAt == null ||
-                  remoteUpdated.isAfter(localUpdatedAt));
+              ? currentUpdatedAt == null
+              : (currentUpdatedAt == null ||
+                  remoteUpdated.isAfter(currentUpdatedAt));
           if (shouldAdoptRemote) {
             _applyJson(remote);
             await prefs.setString(_payloadKey(user), jsonEncode(toJson()));
