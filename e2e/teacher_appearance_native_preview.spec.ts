@@ -52,13 +52,14 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
   await page.screenshot({ path: testInfo.outputPath('02-native-desktop-account-menu.png') });
 
   await page.getByRole('button', { name: /Appearance & colours/i }).click();
-  await expect(page.getByRole('checkbox', { name: 'Neon boxes' })).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Neon boxes' }).click();
-  await page.getByRole('checkbox', { name: 'Light' }).click();
+  const neonBoxes = page.getByRole('button', { name: /Neon boxes/i });
+  await expect(neonBoxes).toBeVisible();
+  await neonBoxes.click();
+  await page.getByRole('radio', { name: 'Light' }).click();
   await page.mouse.move(790, 665);
   await page.waitForTimeout(160);
   await page.screenshot({ path: testInfo.outputPath('03-native-desktop-light-neon.png') });
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
 
   await page.getByRole('button', { name: 'Gradebook' }).click();
   await expect(page.getByRole('group', { name: 'J2 Science · Sample Gradebook' })).toBeVisible();
@@ -71,7 +72,14 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
   await page.getByRole('button', { name: /Account and settings/i }).first().click();
   await expect(page.getByRole('button', { name: /Appearance & colours/i })).toBeVisible();
   await page.getByRole('button', { name: /Appearance & colours/i }).click();
-  await expect(page.getByText('Background glow colour', { exact: true })).toBeVisible();
+  await expect(page.getByText('Curated presets — apply across your workspace')).toBeVisible();
+  const glowHeading = page.getByText('Background glow colour', { exact: true });
+  await page.mouse.move(195, 450);
+  for (let i = 0; i < 6 && !(await glowHeading.isVisible()); i++) {
+    await page.mouse.wheel(0, 260);
+    await page.waitForTimeout(150);
+  }
+  await expect(glowHeading).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('05-native-phone-appearance.png') });
 
   // CSP must stop all remote connections; no real Firebase API calls.

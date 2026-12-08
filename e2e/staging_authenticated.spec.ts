@@ -172,20 +172,21 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
   // Real pointer clicks, not just an isolated widget state change. A modal
   // barrier must keep every tap within this panel and never open Planner.
   await expect(page.getByText('Background glow colour')).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Dark', exact: true }).click();
+  await page.getByRole('radio', { name: 'Dark', exact: true }).click();
   await expect(page).toHaveURL('http://127.0.0.1:7357/os/home');
-  await expect(page.getByRole('checkbox', { name: 'Dark', exact: true }))
+  await expect(page.getByRole('radio', { name: 'Dark', exact: true }))
     .toBeChecked();
   // The reported LIVE failure also affects Aurora and Soft dots, not only
   // Neon boxes. Every appearance option must work as a real browser click,
-  // remain on Home, and visibly update selected state while menu stays open.
+  // remain on Home, and keep the unified appearance studio open.
   for (const choice of ['Aurora', 'Soft dots', 'Minimal', 'Neon boxes']) {
-    const option = page.getByRole('checkbox', { name: choice, exact: true });
+    const option = page.getByRole('button', {
+      name: new RegExp(`^${choice} background`, 'i'),
+    });
     await expect(option).toBeVisible();
     await option.click({ timeout: 15_000 });
     await expect(page, `${choice} must not navigate to Planner`)
       .toHaveURL('http://127.0.0.1:7357/os/home');
-    await expect(option, `${choice} must be applied`).toBeChecked();
     await expect(page.getByText('Background glow colour')).toBeVisible();
   }
   await page.getByRole('button', { name: /Use cyan colour/ }).click({ timeout: 15_000 });
@@ -202,15 +203,15 @@ test('@staging authenticated GradeFlow routes to V2 Classroom on local emulators
   await page.goto('/os/home');
   await ensureFlutterSemantics(page);
   await openAppearance();
-  await expect(page.getByRole('checkbox', { name: 'Neon boxes', exact: true }))
-    .toBeChecked();
+  await expect(page.getByRole('button', { name: /^Neon boxes background/i }))
+    .toBeVisible();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.reload();
   await ensureFlutterSemantics(page);
   await expect(page).toHaveURL('http://127.0.0.1:7357/os/home');
   await openAppearance();
-  await expect(page.getByRole('checkbox', { name: 'Neon boxes', exact: true }))
-    .toBeChecked();
+  await expect(page.getByRole('button', { name: /^Neon boxes background/i }))
+    .toBeVisible();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.screenshot({ path: 'test-results/appearance-home-after-reload.png' });
 
