@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner seating correction — remove the painted space outside the room
+
+The latest Light regular Classroom and Dark Present screenshots show a fixed-proportion room fitting the available height but a second, full-width painted canvas filling the unused margins. Stuart does not accept this as the finished seating layout. Keep the centred readable room and current controls, but make everything *outside the room boundary* use the normal page background in Classroom and the neutral presenter-safe background when projecting. Do not stretch the room edge-to-edge, crop it, move furniture or seats, overwrite saved layouts, remove pan/zoom/fit, or reintroduce the private seat sheet. Let the room use the available height above the dock; eliminate redundant borders and padding where they consume usable room height. Check the same room at wide/windowed desktop sizes in regular and Present, light/dark, with a paired screenshot before the release recommendation. One focused fix on #219; no seating redesign or changes to live records.
+
 ## Checkpoint — Final Pre-Release Fixes Verified & Production-Gated on PR #219 (8 December 2026 · `e31414c`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) -> `main`)
 
 **Status: final focused fixes from `20c167c` / `eb857ff` / `4cd0c4d` implemented on `feat/workspace-phase2-presenter-mode` (`e31414ce4995079ea8ed4624dc3a2c8ff382f47b`); all local checks, synthetic period/marks/participation/export checks, production release web build, all 3 GitHub Actions workflows, and Vercel preview are GREEN/Ready. Held for owner approval to mark Ready, merge to `main`, and run the single protected Hosting rollout (`93020e5` remains untouched rollback target).**
