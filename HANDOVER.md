@@ -1,5 +1,27 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — Phase 2 Presenter Mode (8 December 2026 · `d9ace07`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219))
+
+**Status: Phase 2 Presenter Mode implemented, verified, pushed to `origin/feat/workspace-phase2-presenter-mode` (`d9ace07dd8144845ca9defa1ad6c6cabba29eac6`), and opened as Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) targeting `feat/workspace-phase1-quick-navigator` (stacked on [#218](https://github.com/gastonstuart-lab/Gradeflow/pull/218)). Zero merges to `main`, zero force-pushes, zero deployments, and `#216` / `#218` untouched.**
+
+- **What landed on `feat/workspace-phase2-presenter-mode` (`d9ace07`):**
+  1. **Policy & atomic session store (`lib/os/os_presenter_mode.dart`):** Added `PresenterModePolicy` (safe route allowlist `/os/teach`, `/whiteboard`, `/os/class/:id/classroom`, deep-link/seating/setup redirects, `/os/class/:id` extraction, and return-route sanitization) plus `PresenterModeStore` (single atomic JSON write per UID under `presenter_mode_state:v1:<uid>`).
+  2. **Controller & Quick Navigator filtering (`lib/os/os_controller.dart`, `lib/os/os_quick_navigator_state.dart`, `lib/os/os_quick_navigator.dart`):** Added `presenterMode`, `presenterReturnRoute`, `enterPresenterMode`, `exitPresenterMode`, and `_hydratePresenterMode`; included `_presenterMode` in `isInTeachMode`; blocked launcher/shade/assistant/idle triggers, navigator pinning, and swiping off `teach` while presenting; filtered Quick Navigator to safe tools (`classroom`, `whiteboard`, `teach`), added `quick-nav-presenter-toggle`, and hid edit mode/private links.
+  3. **Shell, wallpaper & router guards (`lib/os/gradeflow_os_shell.dart`, `lib/widgets/teacher_appearance_overlay.dart`, `lib/nav.dart`):** Omitted `OSDock`, `OSNotificationShade`, `OSLauncher`, `OSAssistantPanel`, and `OSIdleScreen` immediately when presenting, suppressed `TeacherAppearanceOverlay`, wired `Alt+P` preserving `/os/class/:id` / last selected class context, and enforced presenter redirects on router deep-links and reloads.
+  4. **Surface integration (`lib/os/surfaces/classroom_presentation_view.dart`, `classroom_surface.dart`, `teach_surface.dart`, `class_surface.dart`) & tests (`test/os_presenter_mode_test.dart`):** Wired inline `ClassroomPresentationView` entry/exit, `TeachToolbar` (`PRESENTER` / `Exit presenter`), and responsive `ClassSurface` header button (`class-header-presenter:<classId>`), plus unit/widget/router tests.
+- **Verification on `d9ace07` (pinned Flutter `3.38.0` / Dart `3.10.0` at `C:\src\flutter-3.38.0\bin\flutter.bat`):**
+  - `git diff --check`: passed (`0` issues).
+  - `flutter analyze --no-pub --no-fatal-infos lib test`: **No issues found!** (`11.3s`; unscoped analyze on the desktop checkout still hits 42 pre-existing errors inside untracked local `staging-tests\node_modules\gradeflow-e2e`).
+  - `flutter test --no-pub test\os_presenter_mode_test.dart`: **7/7 passed**.
+  - 21-suite regression run: **125 passed** across 20 OS/Quick Navigator/Classroom/Appearance/Whiteboard/Auth/Navigation suites; `test\live_classroom_release_mode_test.dart` passed (**1/1**) when invoked with `--dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true`.
+  - `flutter build web --release --no-wasm-dry-run`: **passed** (`√ Built build\web` in `135.1s`).
+- **Remaining gates / next work:**
+  1. Wait for GitHub Actions CI & Vercel preview checks on Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219).
+  2. Interactive Windows Chrome / Surface Pro projector visual QA of Presenter Mode alongside Phase 1 (#218) mockup polish (`InstructOS_Design_Handover.zip`) and remaining PR #216 pilot gates.
+  3. Revisit merge/stacking order (`#216` -> `#218` -> `#219`) only after explicit owner approval, followed by Phase 3 workspace deliverables per `design/2026-12-07-workspace-upgrade.md`.
+
+---
+
 ## Checkpoint — Surface Pro continuation handover (8 December 2026)
 
 **Status: desktop session paused cleanly with zero code edits; use this checkpoint to resume directly on the Surface Pro.**
