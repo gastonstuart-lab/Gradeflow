@@ -288,11 +288,21 @@ class _HomeSurfaceState extends State<HomeSurface> {
   Future<void> _pickWallpaperImage() async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'],
       withData: true,
     );
     final bytes = picked?.files.single.bytes;
     if (bytes == null || bytes.isEmpty) return;
+    if (mounted) {
+      try {
+        Provider.of<TeacherAppearanceController?>(context, listen: false)
+            ?.setCustomBackgroundBytes(bytes);
+      } on FormatException catch (e) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    }
     await _saveWallpaper(
       style: _HomeWallpaperStyle.customImage,
       imageBase64: base64Encode(bytes),
@@ -301,6 +311,10 @@ class _HomeSurfaceState extends State<HomeSurface> {
   }
 
   Future<void> _clearWallpaperImage() async {
+    if (mounted) {
+      Provider.of<TeacherAppearanceController?>(context, listen: false)
+          ?.clearCustomBackground();
+    }
     await _saveWallpaper(
       style: _HomeWallpaperStyle.defaultStyle,
       imageBase64: null,
@@ -488,6 +502,12 @@ class _HomeSurfaceState extends State<HomeSurface> {
     final unread = context.watch<CommunicationService>().totalUnreadCount;
     final now = DateTime.now();
     final controller = context.watch<GradeFlowOSController>();
+    if (controller.isPresenterHydrating) {
+      return const Scaffold(
+        backgroundColor: Color(0xFF0A0F18),
+        body: SizedBox.expand(),
+      );
+    }
     final timetable = wallpaperUserId != null && _homeTimetableUserId == wallpaperUserId
         ? _homeTimetable : null;
     final sequence = timetable == null ? const HomeTeachingSequence() :
@@ -504,6 +524,32 @@ class _HomeSurfaceState extends State<HomeSurface> {
       selectedClassId: manual ? _selectedHomeClassId : null,
       lastRoutedClassId: controller.lastSelectedClassId,
     );
+    if (controller.presenterMode) {
+      return _HomePresenterView(
+        key: const ValueKey('home-presenter-view'),
+        primaryClass: primaryClass,
+        scheduleMomentTitle: moment?.title,
+        onOpenClassroom: primaryClass == null
+            ? null
+            : () {
+                controller.rememberSelectedClass(primaryClass.classId);
+                context.go(
+                  Uri(
+                    path: AppRoutes.osClassroom(primaryClass.classId),
+                    queryParameters: const {'presenter': '1'},
+                  ).toString(),
+                );
+              },
+        onOpenTools: () => context.go(AppRoutes.osTeach),
+        onOpenStudio: () => context.go(AppRoutes.whiteboard),
+        onExitPresenter: () {
+          final restoreRoute = controller.exitPresenterMode();
+          if (restoreRoute != AppRoutes.osHome) {
+            context.go(restoreRoute);
+          }
+        },
+      );
+    }
     final primaryReminder = reminders.isNotEmpty ? reminders.first : null;
     final teacherName = _firstName(user?.fullName ?? '');
     final schoolName = _schoolName(user?.schoolName);
@@ -515,8 +561,16 @@ class _HomeSurfaceState extends State<HomeSurface> {
 
     if (!_showExistingHomeTools) {
       final ambient = context.watch<TeacherAppearanceController?>();
-      final hasAmbient = ambient != null && ambient.enabled &&
-          ambient.background != 'minimal' && ambient.intensity > 0;
+      final hasAmbient = ambient != null &&
+          ambient.enabled &&
+          ambient.background != 'minimal' &&
+          ((ambient.background == 'custom' && ambient.customImageBytes != null) ||
+              ambient.intensity > 0);
+      final heroBytes =
+          (ambient?.background == 'custom' ? ambient?.customImageBytes : null) ??
+              (_wallpaperStyle == _HomeWallpaperStyle.customImage
+                  ? _wallpaperImageBytes
+                  : null);
       return Scaffold(
         // Only the decorative backdrop becomes translucent, never Home cards.
         backgroundColor: hasAmbient ? Colors.transparent : null,
@@ -552,10 +606,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
             onAssistant: controller.openAssistant,
             heroGradientColors: _approvedHomeHeroColors(),
             heroBackgroundImage:
-                _wallpaperStyle == _HomeWallpaperStyle.customImage &&
-                        _wallpaperImageBytes != null
-                    ? MemoryImage(_wallpaperImageBytes!)
-                    : null,
+                heroBytes != null ? MemoryImage(heroBytes) : null,
             onCustomiseHome: _showWallpaperSheet,
             timetable: timetable,
             scheduledClassId: scheduledClass?.classId,
@@ -7495,4 +7546,191 @@ String _trimLine(String value, int maxLength) {
     return normalized;
   }
   return '${normalized.substring(0, maxLength - 1)}...';
+}
+
+
+class _HomePresenterView extends StatelessWidget {
+  const _HomePresenterView({
+    super.key,
+    required this.primaryClass,
+    required this.scheduleMomentTitle,
+    required this.onOpenClassroom,
+    required this.onOpenTools,
+    required this.onOpenStudio,
+    required this.onExitPresenter,
+  });
+
+  final Class? primaryClass;
+  final String? scheduleMomentTitle;
+  final VoidCallback? onOpenClassroom;
+  final VoidCallback onOpenTools;
+  final VoidCallback onOpenStudio;
+  final VoidCallback onExitPresenter;
+
+  @override
+  Widget build(BuildContext context) {
+    final classTitle = primaryClass?.className ?? 'Classroom ready';
+    final classMeta = primaryClass == null
+        ? 'Open Classroom or Teaching Tools when you are ready to project.'
+        : [
+            if ((primaryClass?.subject ?? '').trim().isNotEmpty)
+              primaryClass!.subject,
+            if ((scheduleMomentTitle ?? '').trim().isNotEmpty)
+              scheduleMomentTitle!,
+          ].join(' · ');
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0F18),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Container(
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF111A2B),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.10),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: OSColors.teachAccent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color:
+                                  OSColors.teachAccent.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.present_to_all_rounded,
+                                size: 15,
+                                color: OSColors.teachAccent,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'PRESENTER',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                  color: OSColors.teachAccent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                        OutlinedButton.icon(
+                          key: const ValueKey('home-presenter-exit-btn'),
+                          onPressed: onExitPresenter,
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          label: const Text('Exit presenter'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.22),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    Text(
+                      classTitle,
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      classMeta.isEmpty
+                          ? 'Private messages, reminders, personal links, and grades are hidden.'
+                          : classMeta,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: Colors.white.withValues(alpha: 0.72),
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        if (onOpenClassroom != null)
+                          FilledButton.icon(
+                            key: const ValueKey('home-presenter-classroom-btn'),
+                            onPressed: onOpenClassroom,
+                            icon: const Icon(Icons.event_seat_rounded),
+                            label: const Text('Open classroom presentation'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: OSColors.teachAccent,
+                              foregroundColor: OSColors.teachBg,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 14,
+                              ),
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('home-presenter-tools-btn'),
+                          onPressed: onOpenTools,
+                          icon: const Icon(Icons.timer_outlined),
+                          label: const Text('Timer, picker & poll'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.22),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 14,
+                            ),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('home-presenter-studio-btn'),
+                          onPressed: onOpenStudio,
+                          icon: const Icon(Icons.draw_rounded),
+                          label: const Text('Teaching Studio'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.22),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 14,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,10 +1,14 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../components/academic_calendar_dialog.dart';
+import '../models/academic_calendar.dart';
 import '../models/class.dart';
 import '../models/grading_period.dart';
 import '../models/user.dart' as domain;
 import '../repositories/period_gradebook_adapter.dart';
+import '../services/academic_calendar_service.dart';
 import '../services/grading_period_ui_controller.dart';
 import '../services/student_service.dart';
 import '../services/grade_item_service.dart';
@@ -22,6 +26,7 @@ class PeriodGradebookWorkspace extends StatefulWidget {
   final VoidCallback? onParticipation;
   final VoidCallback? onClose;
   final Future<void> Function(Uint8List bytes, String name) export;
+  final AcademicCalendarConfig? initialCalendar;
   const PeriodGradebookWorkspace(
       {super.key,
       required this.session,
@@ -29,7 +34,8 @@ class PeriodGradebookWorkspace extends StatefulWidget {
       required this.export,
       this.authService,
       this.onParticipation,
-      this.onClose});
+      this.onClose,
+      this.initialCalendar});
   @override
   State<PeriodGradebookWorkspace> createState() => _WorkspaceState();
 }
@@ -45,6 +51,21 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
   late final AuthService? _ownedAuth =
       widget.authService == null ? _PreviewAuth(widget.classRecord.teacherId) : null;
   AuthService get auth => widget.authService ?? _ownedAuth!;
+  late AcademicCalendarConfig _calendar =
+      widget.initialCalendar ?? AcademicCalendarConfig.defaultsFor(DateTime.now());
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialCalendar == null) {
+      AcademicCalendarService()
+          .loadForUser(widget.classRecord.teacherId)
+          .then((loaded) {
+        if (mounted) setState(() => _calendar = loaded);
+      });
+    }
+  }
+
   @override
   void dispose() {
     for (final service in [
@@ -60,40 +81,30 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
     super.dispose();
   }
 
+  Future<void> _editAcademicCalendar() async {
+    final updated = await showAcademicCalendarDialog(
+      context,
+      userId: widget.classRecord.teacherId,
+      initial: _calendar,
+    );
+    if (updated != null && mounted) {
+      setState(() => _calendar = updated);
+    }
+  }
+
   Future<void> _start() async {
-    var name = '';
+    final existingLabels = [
+      for (final p in widget.session.book?.periods ?? const <GradingPeriod>[])
+        p.label,
+    ];
+    final suggested = _calendar.suggestNextCycle(existingLabels);
     final confirmed = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-              title: const Text('Start a new grading period'),
-              content: SizedBox(
-                  width: 420,
-                  child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                            'The current period will become read only. The class and roster stay the same. Your new period will contain 2 quizzes and 6 each of classwork, homework and participation.'),
-                        const SizedBox(height: 16),
-                        TextField(
-                            onChanged: (value) => name = value.trim(),
-                            autofocus: true,
-                            maxLength: 80,
-                            decoration: const InputDecoration(
-                                labelText: 'New period name',
-                                border: OutlineInputBorder())),
-                      ])),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel')),
-                FilledButton(
-                    onPressed: () {
-                      if (name.isNotEmpty) Navigator.pop(context, name);
-                    },
-                    child: const Text('Archive current & start'))
-              ],
-            ));
+      context: context,
+      builder: (_) => _NewGradingPeriodDialog(
+        calendar: _calendar,
+        initialName: suggested.label,
+      ),
+    );
     if (mounted && confirmed != null) await widget.session.start(confirmed);
   }
 
@@ -140,6 +151,11 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
                       onPressed: session.locked ? null : _start,
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('New grading period')),
+                OutlinedButton.icon(
+                    key: const ValueKey('period-calendar-btn'),
+                    onPressed: session.busy ? null : _editAcademicCalendar,
+                    icon: const Icon(Icons.date_range_outlined, size: 18),
+                    label: Text('${_calendar.yearLabel} · Calendar')),
                 if (!session.selected.isSealed &&
                     widget.onParticipation != null)
                   OutlinedButton.icon(
@@ -147,6 +163,34 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
                       onPressed: session.locked ? null : widget.onParticipation,
                       icon: const Icon(Icons.fact_check_outlined),
                       label: const Text('Private participation')),
+                if (!session.selected.isSealed)
+                  OutlinedButton.icon(
+                      key: const ValueKey('period-export-active-btn'),
+                      onPressed: session.busy
+                          ? null
+                          : () async {
+                              try {
+                                final bytes = HistoricalGradeExportAdapter()
+                                    .generatePeriodXlsx(session.selected,
+                                        ownerId: session.repository.ownerId,
+                                        classId: session.classId);
+                                await widget.export(bytes,
+                                    'gradebook_${session.classId}_${session.selected.periodId}.xlsx');
+                                if (mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'Period Excel exported')));
+                              } catch (_) {
+                                if (mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'Export failed. Reload and try again.')));
+                              }
+                            },
+                      icon: const Icon(Icons.download, size: 18),
+                      label: const Text('Export Excel')),
                 if (session.selected.isSealed)
                   OutlinedButton.icon(
                       key: const ValueKey('period-export-historical-btn'),
@@ -292,4 +336,95 @@ class _PreviewAuth extends AuthService {
       fullName: 'Preview teacher',
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026));
+}
+
+class _NewGradingPeriodDialog extends StatefulWidget {
+  final AcademicCalendarConfig calendar;
+  final String initialName;
+  const _NewGradingPeriodDialog({
+    required this.calendar,
+    required this.initialName,
+  });
+
+  @override
+  State<_NewGradingPeriodDialog> createState() =>
+      _NewGradingPeriodDialogState();
+}
+
+class _NewGradingPeriodDialogState extends State<_NewGradingPeriodDialog> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final df = DateFormat('MMM d');
+    return AlertDialog(
+      title: const Text('Start a new grading period'),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+                'The current period will be archived read only with all grades, participation, and Excel export preserved. Your new period starts fresh with 2 quizzes and 6 each of classwork, homework and participation.'),
+            const SizedBox(height: 12),
+            Text(
+              'Academic year ${widget.calendar.yearLabel}',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final cycle in widget.calendar.cycles)
+                  ChoiceChip(
+                    key: ValueKey('cycle-chip-${cycle.id.name}'),
+                    label: Text(
+                      '${cycle.label} (${df.format(cycle.startDate)}–${df.format(cycle.endDate)})',
+                    ),
+                    selected: _nameCtrl.text.trim() == cycle.label,
+                    onSelected: (_) => setState(() {
+                      _nameCtrl.text = cycle.label;
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _nameCtrl,
+              autofocus: true,
+              maxLength: 80,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'New period name',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('confirm-new-period-btn'),
+          onPressed: () {
+            final clean = _nameCtrl.text.trim();
+            if (clean.isNotEmpty) Navigator.pop(context, clean);
+          },
+          child: const Text('Archive current & start'),
+        ),
+      ],
+    );
+  }
 }

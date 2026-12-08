@@ -40,7 +40,7 @@ abstract final class EmulatorClassroomParticipation {
 
   static bool get cloudEnabled =>
       cloudEnabledFlag &&
-      !PlannerV2EmulatorSafety.enabled &&
+      !emulatorEnabled &&
       FirebaseService.isAvailable;
 
   static bool get enabled => emulatorEnabled || cloudEnabled;

@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/student.dart';
 import '../services/behaviour_policy_preferences.dart';
+import '../services/classroom_lesson_context.dart';
 import '../services/lesson_participation_ledger.dart';
 import '../services/participation_period_transaction.dart';
 import 'participation_teacher_panel.dart';
@@ -14,11 +15,21 @@ class PeriodParticipationDialog extends StatefulWidget {
     required this.transaction,
     required this.students,
     this.initialStudentId,
+    this.scheduledLesson,
+    this.periodLabel,
+    this.pendingRolloverCycleLabel,
+    this.pendingRolloverIsAmbiguous = false,
+    this.onOpenGradebook,
   });
 
   final ParticipationPeriodRecorder transaction;
   final List<Student> students;
   final String? initialStudentId;
+  final ScheduledLessonBinding? scheduledLesson;
+  final String? periodLabel;
+  final String? pendingRolloverCycleLabel;
+  final bool pendingRolloverIsAmbiguous;
+  final VoidCallback? onOpenGradebook;
 
   @override
   State<PeriodParticipationDialog> createState() =>
@@ -36,21 +47,77 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
   BehaviourPolicyConfig _policyConfig = BehaviourPolicyConfig.defaults();
   String? _policyLoadedOwnerId;
 
+  bool get _rolloverBlocked =>
+      widget.pendingRolloverCycleLabel != null &&
+      widget.pendingRolloverCycleLabel!.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
-    _initial = widget.transaction.store.load().then((snap) async {
-      await _loadPolicyForOwner(snap.ownerId);
-      return snap;
-    });
+    _initial = _loadInitialSnapshot();
   }
 
-  Future<void> _loadPolicyForOwner(String ownerId) async {
-    if (_policyLoadedOwnerId == ownerId) return;
-    _policyLoadedOwnerId = ownerId;
-    final loaded = await BehaviourPolicyPreferences(ownerId: ownerId).load();
-    if (!mounted) return;
-    setState(() => _policyConfig = loaded);
+  Future<ParticipationPeriodSnapshot> _loadInitialSnapshot() async {
+    var snap = await widget.transaction.store.load();
+    if (_policyLoadedOwnerId != snap.ownerId) {
+      _policyLoadedOwnerId = snap.ownerId;
+      BehaviourPolicyPreferences(ownerId: snap.ownerId).load().then(
+        (loaded) {
+          if (mounted) {
+            setState(() => _policyConfig = loaded);
+          }
+        },
+        onError: (_) {},
+      );
+    }
+    if (!mounted) return snap;
+
+    final scheduled = widget.scheduledLesson;
+    if (scheduled != null) {
+      final matching = snap.lessons
+          .where((l) => l.scope.occurrenceId == scheduled.occurrenceId)
+          .firstOrNull;
+      if (matching != null) {
+        _select(matching);
+        return snap;
+      }
+      if (!snap.sealed && !_rolloverBlocked && widget.students.isNotEmpty) {
+        final scope = (
+          ownerId: snap.ownerId,
+          classId: snap.classId,
+          periodId: snap.periodId,
+          occurrenceId: scheduled.occurrenceId,
+          startsAt: scheduled.startsAtUtc,
+        );
+        try {
+          snap = await widget.transaction.record(
+            scope: scope,
+            roster: widget.students.map((s) => s.studentId),
+            newAssessmentId: 'participation:${scope.occurrenceId}',
+            at: scope.startsAt,
+            expectedRevision: snap.revision,
+          );
+          _confirmed = snap;
+          final ledger = snap.lessons.singleWhere((row) => row.scope == scope);
+          _select(ledger);
+        } catch (_) {
+          _error =
+              'Could not auto-start scheduled lesson. Tap Start lesson to retry.';
+        }
+        return snap;
+      }
+    }
+
+    if (snap.lessons.isNotEmpty) {
+      final ordered = [...snap.lessons]..sort((a, b) {
+          final time = a.scope.startsAt.compareTo(b.scope.startsAt);
+          return time != 0
+              ? time
+              : a.scope.occurrenceId.compareTo(b.scope.occurrenceId);
+        });
+      _select(ordered.last);
+    }
+    return snap;
   }
 
   Future<void> _customizePolicy(String ownerId) async {
@@ -257,7 +324,7 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
   }
 
   Future<void> _start(ParticipationPeriodSnapshot before) async {
-    if (_saving || _unconfirmed) return;
+    if (_saving || _unconfirmed || _rolloverBlocked) return;
     final scope = (
       ownerId: before.ownerId,
       classId: before.classId,
@@ -320,7 +387,29 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(children: [
-                      const Expanded(child: Text('Private participation')),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Private participation',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            if (widget.periodLabel != null ||
+                                widget.scheduledLesson != null)
+                              Text(
+                                [
+                                  if (widget.periodLabel != null &&
+                                      widget.periodLabel!.trim().isNotEmpty)
+                                    widget.periodLabel!.trim(),
+                                  if (widget.scheduledLesson != null)
+                                    'Scheduled ${widget.scheduledLesson!.timeLabel}',
+                                ].join(' · '),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                      ),
                       IconButton(
                         tooltip: 'Close participation',
                         onPressed:
@@ -333,6 +422,49 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                           ? 'Could not open the participation gradebook.'
                           : 'Loading saved lessons…'),
                     if (snapshot != null) ...[
+                      if (_rolloverBlocked)
+                        Container(
+                          key: const ValueKey('participation-rollover-guard'),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .tertiaryContainer
+                                .withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.pendingRolloverIsAmbiguous
+                                    ? 'Review active period before recording new lessons'
+                                    : 'Confirm rollover before recording new lessons',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.pendingRolloverIsAmbiguous
+                                    ? '${widget.periodLabel ?? 'The active period'} cannot be safely matched to ${widget.pendingRolloverCycleLabel}. Review or archive it in Gradebook so previous marks stay separate.'
+                                    : '${widget.periodLabel ?? 'The active period'} has ended. Archive it and start ${widget.pendingRolloverCycleLabel} in Gradebook so previous marks stay separate.',
+                              ),
+                              if (widget.onOpenGradebook != null) ...[
+                                const SizedBox(height: 8),
+                                FilledButton(
+                                  onPressed: () {
+                                    Navigator.pop(context);
+                                    widget.onOpenGradebook!();
+                                  },
+                                  child: const Text('Open Gradebook'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -341,13 +473,14 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                             onPressed: _saving ||
                                     _unconfirmed ||
                                     snapshot.sealed ||
+                                    _rolloverBlocked ||
                                     widget.students.isEmpty ||
                                     _error != null
                                 ? null
                                 : () => _start(snapshot),
                             child: const Text('Start lesson'),
                           ),
-                          if (!snapshot.sealed)
+                          if (!snapshot.sealed && !_rolloverBlocked)
                             OutlinedButton.icon(
                               key: const ValueKey('customize-behaviour-policy-btn'),
                               onPressed: _saving
@@ -412,8 +545,10 @@ class _PeriodParticipationDialogState extends State<PeriodParticipationDialog> {
                               ? null
                               : (id) => setState(() => _studentId = id),
                         ),
-                        if (snapshot.sealed)
-                          const Text('This grading period is read only.')
+                        if (snapshot.sealed || _rolloverBlocked)
+                          Text(snapshot.sealed
+                              ? 'This grading period is read only.'
+                              : 'Confirm rollover to ${widget.pendingRolloverCycleLabel} in Gradebook before recording participation.')
                         else
                           Expanded(
                             child: ParticipationTeacherPanel(

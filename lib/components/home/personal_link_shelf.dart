@@ -11,21 +11,29 @@ import 'package:gradeflow/services/personal_link_controller.dart';
 import 'personal_link_editor.dart';
 
 class PersonalLinkShelf extends StatelessWidget {
-  const PersonalLinkShelf({super.key, required this.actions, this.controller});
+  const PersonalLinkShelf({
+    super.key,
+    required this.actions,
+    this.controller,
+    this.compact = false,
+  });
   final Map<String, VoidCallback?> actions;
   final PersonalLinkController? controller;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     if (controller != null)
-      return _Shelf(controller: controller, actions: actions);
+      return _Shelf(
+          controller: controller, actions: actions, compact: compact);
     final auth = context.watch<AuthService?>();
     final owner = auth?.currentUser?.userId;
-    if (owner == null) return _Shelf(actions: actions);
+    if (owner == null) return _Shelf(actions: actions, compact: compact);
     return _OwnedShelf(
         key: ValueKey('links:$owner'),
         owner: owner,
         auth: auth!,
-        actions: actions);
+        actions: actions,
+        compact: compact);
   }
 }
 
@@ -34,10 +42,12 @@ class _OwnedShelf extends StatefulWidget {
       {super.key,
       required this.owner,
       required this.auth,
-      required this.actions});
+      required this.actions,
+      this.compact = false});
   final String owner;
   final AuthService auth;
   final Map<String, VoidCallback?> actions;
+  final bool compact;
   @override
   State<_OwnedShelf> createState() => _OwnedShelfState();
 }
@@ -68,14 +78,23 @@ class _OwnedShelfState extends State<_OwnedShelf> {
 
   @override
   Widget build(BuildContext context) => _Shelf(
-      controller: controller, auth: widget.auth, actions: widget.actions);
+      controller: controller,
+      auth: widget.auth,
+      actions: widget.actions,
+      compact: widget.compact);
 }
 
 class _Shelf extends StatefulWidget {
-  const _Shelf({this.controller, this.auth, required this.actions});
+  const _Shelf({
+    this.controller,
+    this.auth,
+    required this.actions,
+    this.compact = false,
+  });
   final PersonalLinkController? controller;
   final AuthService? auth;
   final Map<String, VoidCallback?> actions;
+  final bool compact;
   @override
   State<_Shelf> createState() => _ShelfState();
 }
@@ -189,14 +208,14 @@ class _ShelfState extends State<_Shelf> {
                             })
                         : null,
                     child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 8, horizontal: 4),
+                        padding: EdgeInsets.symmetric(
+                            vertical: widget.compact ? 4 : 8, horizontal: 4),
                         child:
                             Column(mainAxisSize: MainAxisSize.min, children: [
                           Opacity(
                               opacity: enabled ? 1 : .45,
                               child: PersonalLinkSymbol(x)),
-                          const SizedBox(height: 8),
+                          SizedBox(height: widget.compact ? 5 : 8),
                           Text(x.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -243,7 +262,8 @@ class _ShelfState extends State<_Shelf> {
     final selectedLink =
         book.links.where((x) => x.id == selected && x.pinned).firstOrNull;
     return Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        padding: EdgeInsets.fromLTRB(
+            16, widget.compact ? 8 : 10, 16, widget.compact ? 8 : 12),
         decoration: BoxDecoration(
             color: colors.surface,
             borderRadius: BorderRadius.circular(22),
@@ -264,6 +284,13 @@ class _ShelfState extends State<_Shelf> {
                                   ? 'Show shortcuts'
                                   : 'Collapse shortcuts for presentation',
                               visualDensity: VisualDensity.compact,
+                              constraints: widget.compact
+                                  ? const BoxConstraints.tightFor(
+                                      width: 34, height: 34)
+                                  : null,
+                              padding: widget.compact
+                                  ? EdgeInsets.zero
+                                  : const EdgeInsets.all(8),
                               onPressed: () =>
                                   setState(() => collapsed = !collapsed),
                               icon: Icon(
@@ -274,6 +301,15 @@ class _ShelfState extends State<_Shelf> {
                         ]),
                         Row(mainAxisSize: MainAxisSize.min, children: [
                           TextButton(
+                              style: widget.compact
+                                  ? TextButton.styleFrom(
+                                      minimumSize: const Size(0, 34),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 2),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    )
+                                  : null,
                               onPressed: canEdit
                                   ? () => setState(() {
                                         editing = !editing;
@@ -283,11 +319,25 @@ class _ShelfState extends State<_Shelf> {
                               child: Text(editing ? 'Done' : 'Edit')),
                           IconButton(
                               tooltip: 'Add link',
+                              constraints: widget.compact
+                                  ? const BoxConstraints.tightFor(
+                                      width: 34, height: 34)
+                                  : null,
+                              padding: widget.compact
+                                  ? EdgeInsets.zero
+                                  : const EdgeInsets.all(8),
                               onPressed: canEdit ? () => edit() : null,
                               icon: const Icon(Icons.add_circle_outline,
                                   size: 24)),
                           IconButton(
                               tooltip: 'All links',
+                              constraints: widget.compact
+                                  ? const BoxConstraints.tightFor(
+                                      width: 34, height: 34)
+                                  : null,
+                              padding: widget.compact
+                                  ? EdgeInsets.zero
+                                  : const EdgeInsets.all(8),
                               onPressed: () => library(),
                               icon: const Icon(Icons.open_in_full, size: 19)),
                         ])
@@ -318,7 +368,7 @@ class _ShelfState extends State<_Shelf> {
                   icon: const Icon(Icons.chevron_left, size: 18)),
               Expanded(
                   child: SizedBox(
-                      height: 95,
+                      height: widget.compact ? 78 : 95,
                       child: ScrollConfiguration(
                           behavior: ScrollConfiguration.of(context)
                               .copyWith(scrollbars: false),

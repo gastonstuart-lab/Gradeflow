@@ -1,8 +1,18 @@
+import 'package:gradeflow/components/academic_calendar_dialog.dart';
+import 'package:gradeflow/components/cover_handover_dialog.dart';
 import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
+import 'package:gradeflow/models/academic_calendar.dart';
+import 'package:gradeflow/models/cover_handover.dart';
+import 'package:gradeflow/services/academic_calendar_service.dart';
+import 'package:gradeflow/services/cover_handover_service.dart';
+import 'package:gradeflow/services/seating_service.dart';
+import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/services/timetable_import_plan.dart';
 import 'package:gradeflow/components/timetable_import_dialog.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
+import 'package:gradeflow/models/seating_layout.dart';
+import 'package:gradeflow/models/student.dart';
 /// GradeFlow OS - Planner Surface
 ///
 /// Teacher-wide calendar, reminders, timetable, and school-wide planning.
@@ -16,12 +26,12 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/services/auth_service.dart';
-import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
@@ -30,6 +40,7 @@ import 'package:gradeflow/services/school_calendar_grid_parser.dart';
 import 'package:gradeflow/components/planner/planner_date_math.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/theme.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 /// Fictional, in-memory data for the standalone public Planner preview.
 /// This never authenticates, loads browser-local teacher data, or saves to a
@@ -81,6 +92,9 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
 
   final DashboardPreferencesService _preferences =
       const DashboardPreferencesService();
+  final CoverHandoverService _coverService = const CoverHandoverService();
+  final AcademicCalendarService _calendarService =
+      const AcademicCalendarService();
   final TextEditingController _reminderCtrl = TextEditingController();
 
   String? _loadedUserId;
@@ -91,6 +105,8 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
   List<_PlannerReminder> _reminders = const <_PlannerReminder>[];
   List<_PlannerTimetable> _timetables = const <_PlannerTimetable>[];
   String? _selectedTimetableId;
+  Map<String, CoverHandover> _coverHandovers = const {};
+  AcademicCalendarConfig? _academicCalendar;
 
   @override
   void initState() {
@@ -198,11 +214,15 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     try {
       final reminders = await _loadReminders(userId);
       final timetableState = await _loadTimetables(userId);
+      final coverHandovers = await _coverService.loadForUser(userId);
+      final academicCalendar = await _calendarService.loadForUser(userId);
       if (!mounted || _loadedUserId != userId) return;
       setState(() {
         _reminders = reminders;
         _timetables = timetableState.timetables;
         _selectedTimetableId = timetableState.selectedTimetableId;
+        _coverHandovers = coverHandovers;
+        _academicCalendar = academicCalendar;
         _planningLoading = false;
       });
     } catch (e) {
@@ -212,6 +232,141 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
         _planningLoading = false;
       });
     }
+  }
+
+  Future<void> _openAcademicCalendar() async {
+    final userId = widget.syntheticPreview == null
+        ? _plannerStorageUserId(context.read<AuthService>())
+        : null;
+    if (userId == null) {
+      _showPlannerFeedback(
+        'Academic calendar editing uses a signed-in account.',
+      );
+      return;
+    }
+    final updated = await showAcademicCalendarDialog(
+      context,
+      userId: userId,
+      initial: _academicCalendar,
+    );
+    if (updated != null && mounted) {
+      setState(() => _academicCalendar = updated);
+      _showPlannerFeedback(
+        'Saved ${updated.yearLabel} grading cycle dates.',
+        tone: WorkspaceFeedbackTone.success,
+      );
+    }
+  }
+
+  Future<void> _openCoverForLesson(
+    DateTime lessonDate,
+    List<TimeSlotClass> block,
+  ) async {
+    final lesson = block.first;
+    final linked = context
+        .read<ClassService>()
+        .activeClasses
+        .where((c) => c.classId == lesson.classId && !c.isArchived)
+        .firstOrNull;
+    if (linked == null) {
+      _showPlannerFeedback(
+        'Link this lesson to a class in your timetable before arranging cover.',
+        tone: WorkspaceFeedbackTone.warning,
+      );
+      return;
+    }
+
+    var students = const <Student>[];
+    SeatingLayout? layout;
+    try {
+      final studentService = context.read<StudentService>();
+      await studentService.loadStudents(linked.classId);
+      students = studentService.students;
+      if (!mounted) return;
+      final seatingService = context.read<SeatingService>();
+      await seatingService.loadLayouts(
+        linked.classId,
+        studentCount: students.length,
+      );
+      layout = seatingService.activeLayout(linked.classId);
+    } catch (_) {
+      // Allow tests without full Classroom providers to still arrange cover.
+    }
+    if (!mounted) return;
+
+    final existing = CoverHandoverService.findForBlock(
+      _coverHandovers,
+      classId: linked.classId,
+      date: lessonDate,
+      block: block,
+    );
+    final slotKey = existing?.lessonSlotKey.trim().isNotEmpty == true
+        ? existing!.lessonSlotKey
+        : CoverHandoverService.lessonSlotKeyForBlock(block);
+    final key = existing?.key ??
+        coverHandoverKey(
+          classId: linked.classId,
+          dateIso: coverDateIso(lessonDate),
+          lessonSlotKey: slotKey,
+        );
+    final result = await showCoverHandoverDialog(
+      context,
+      classItem: linked,
+      lessonDate: lessonDate,
+      lessonBlock: block,
+      students: students,
+      layout: layout,
+      existing: existing,
+    );
+    if (!mounted || result == null) return;
+
+    final userId = widget.syntheticPreview == null
+        ? _plannerStorageUserId(context.read<AuthService>())
+        : null;
+
+    if (result.removed) {
+      if (userId != null) {
+        final next = await _coverService.deleteHandover(
+          userId: userId,
+          classId: linked.classId,
+          dateIso: coverDateIso(lessonDate),
+          lessonSlotKey: slotKey,
+        );
+        if (!mounted) return;
+        setState(() => _coverHandovers = next);
+      } else {
+        setState(() {
+          final next = Map<String, CoverHandover>.from(_coverHandovers);
+          next.remove(key);
+          _coverHandovers = next;
+        });
+      }
+      _showPlannerFeedback(
+        'Removed dated cover for ${linked.className}.',
+        tone: WorkspaceFeedbackTone.info,
+      );
+      return;
+    }
+
+    final savedHandover = result.handover;
+    if (savedHandover == null) return;
+    if (userId != null) {
+      final next = await _coverService.saveHandover(
+        userId: userId,
+        handover: savedHandover,
+      );
+      if (!mounted) return;
+      setState(() => _coverHandovers = next);
+    } else {
+      setState(() {
+        _coverHandovers = Map<String, CoverHandover>.from(_coverHandovers)
+          ..[savedHandover.key] = savedHandover;
+      });
+    }
+    _showPlannerFeedback(
+      'Saved ${savedHandover.status.label.toLowerCase()} cover for ${linked.className} on ${savedHandover.dateIso}.',
+      tone: WorkspaceFeedbackTone.success,
+    );
   }
 
   Future<List<_PlannerReminder>> _loadReminders(String userId) async {
@@ -945,6 +1100,10 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
       }),
       timetables: _timetables,
       selectedTimetable: selectedTimetable,
+      coverHandovers: _coverHandovers,
+      academicCalendar: _academicCalendar,
+      onOpenAcademicCalendar: _openAcademicCalendar,
+      onOpenCover: _openCoverForLesson,
       focusedMonth: _focusedMonth,
       selectedDate: _selectedDate,
       reminderController: _reminderCtrl,
@@ -997,6 +1156,10 @@ class _PlannerDashboardView extends StatelessWidget {
     required this.onGoToday,
     required this.timetables,
     required this.selectedTimetable,
+    required this.coverHandovers,
+    this.academicCalendar,
+    this.onOpenAcademicCalendar,
+    required this.onOpenCover,
     required this.focusedMonth,
     required this.selectedDate,
     required this.reminderController,
@@ -1026,6 +1189,11 @@ class _PlannerDashboardView extends StatelessWidget {
   final VoidCallback onGoToday;
   final List<_PlannerTimetable> timetables;
   final _PlannerTimetable? selectedTimetable;
+  final Map<String, CoverHandover> coverHandovers;
+  final AcademicCalendarConfig? academicCalendar;
+  final VoidCallback? onOpenAcademicCalendar;
+  final void Function(DateTime lessonDate, List<TimeSlotClass> block)
+      onOpenCover;
   final DateTime focusedMonth;
   final DateTime? selectedDate;
   final TextEditingController reminderController;
@@ -1082,6 +1250,8 @@ class _PlannerDashboardView extends StatelessWidget {
               (syntheticPreview?.teacherId ?? user?.userId)).toList(),
       date: chosenDay, todayView: phone || displayMode == _PlannerDisplayMode.today,
       phone: phone, lunch: lunch, periods: periods,
+      coverHandovers: coverHandovers,
+      onOpenCover: onOpenCover,
       onSelectDate: (day) { onSelectDate(day); if (!phone) onChangeDisplayMode(_PlannerDisplayMode.today); },
       onUpload: onUploadTimetable, onManage: onManageTimetables);
     final calendar = switch (displayMode) {
@@ -1148,9 +1318,7 @@ class _PlannerDashboardView extends StatelessWidget {
       reminders,
     ]);
 
-    final appearance = context.watch<TeacherAppearanceController?>();
-    final ambient = appearance != null && appearance.enabled &&
-        appearance.background != 'minimal' && appearance.intensity > 0;
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
     return Theme(
         data: Theme.of(context),
         child: Scaffold(
@@ -1177,10 +1345,49 @@ class _PlannerDashboardView extends StatelessWidget {
                           onChange: onChangeDisplayMode,
                           onGoToday: onGoToday,
                           onImport: phone ? onImportCalendar : null,
+                          onOpenAcademicCalendar:
+                              phone ? onOpenAcademicCalendar : null,
                         ),
                         const SizedBox(height: 8),
                         if (!phone && displayMode == _PlannerDisplayMode.week) Text('Selected: ${_formatDate(chosenDay)}'),
-                        if (!phone) TextButton.icon(onPressed: onImportCalendar, icon: const Icon(Icons.calendar_month_outlined), label: const Text('Import calendar')),
+                        if (!phone)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              TextButton.icon(
+                                  onPressed: onImportCalendar,
+                                  icon:
+                                      const Icon(Icons.calendar_month_outlined),
+                                  label: const Text('Import calendar')),
+                              if (onOpenAcademicCalendar != null)
+                                TextButton.icon(
+                                  key: const ValueKey(
+                                      'planner-academic-calendar-btn'),
+                                  onPressed: onOpenAcademicCalendar,
+                                  icon: const Icon(Icons.date_range_outlined),
+                                  label: Text(academicCalendar == null
+                                      ? 'Academic calendar'
+                                      : '${academicCalendar!.yearLabel} · ${academicCalendar!.resolveForDate(chosenDay).label}'),
+                                ),
+                              if (syntheticPreview == null &&
+                                  EquipmentSurface.demoRouteAvailable)
+                                TextButton.icon(
+                                  key: const ValueKey('planner-equipment-btn'),
+                                  onPressed: () {
+                                    final dayKey =
+                                        '${chosenDay.year.toString().padLeft(4, '0')}-${chosenDay.month.toString().padLeft(2, '0')}-${chosenDay.day.toString().padLeft(2, '0')}';
+                                    context.go(
+                                      '${AppRoutes.osEquipment}?date=$dayKey',
+                                    );
+                                  },
+                                  icon:
+                                      const Icon(Icons.devices_other_outlined),
+                                  label: const Text('Equipment'),
+                                ),
+                            ],
+                          ),
                         if (!phone) const SizedBox(height: 16),
                         if (phone && displayMode == _PlannerDisplayMode.week) ...[
                           calendar,
@@ -1236,12 +1443,14 @@ class _PlannerDisplaySwitch extends StatelessWidget {
     required this.onChange,
     required this.onGoToday,
     this.onImport,
+    this.onOpenAcademicCalendar,
   });
 
   final _PlannerDisplayMode mode;
   final ValueChanged<_PlannerDisplayMode> onChange;
   final VoidCallback onGoToday;
   final VoidCallback? onImport;
+  final VoidCallback? onOpenAcademicCalendar;
 
   @override
   Widget build(BuildContext context) {
@@ -1275,7 +1484,12 @@ class _PlannerDisplaySwitch extends StatelessWidget {
           tooltip: 'More planner options',
           onSelected: (action) => action(),
           itemBuilder: (_) => [
-            PopupMenuItem(value: onImport, child: const Text('Import calendar')),
+            if (onImport != null)
+              PopupMenuItem(value: onImport, child: const Text('Import calendar')),
+            if (onOpenAcademicCalendar != null)
+              PopupMenuItem(
+                  value: onOpenAcademicCalendar,
+                  child: const Text('Academic calendar')),
           ],
         ),
       ]);

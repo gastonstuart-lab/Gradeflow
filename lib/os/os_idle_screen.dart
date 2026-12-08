@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/services/browser_fullscreen_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/services/browser_fullscreen_web.dart';
@@ -12,7 +14,15 @@ class ScreensaverPreferences {
     this.style = 'Aurora', this.clock = true, this.date = true,
     this.message = '', this.speed = 1,
   });
-  static const styles = ['Aurora', 'Space', 'Ocean', 'Sunset', 'Minimal', 'Grid'];
+  static const styles = [
+    'Aurora',
+    'Space',
+    'Ocean',
+    'Sunset',
+    'Minimal',
+    'Grid',
+    'Custom photo',
+  ];
   final String style;
   final bool clock;
   final bool date;
@@ -41,19 +51,40 @@ class ScreensaverPreferences {
   }
 }
 
-/// Settings are device-local. No student or timetable data is shown.
+/// Connects screensaver settings to the teacher's appearance/account settings
+/// when available while preserving local device persistence.
 Future<void> showScreensaverSettings(BuildContext context) async {
-  final controller = context.read<GradeFlowOSController>();
+  final controller = Provider.of<GradeFlowOSController?>(context, listen: false);
+  final appearance = Provider.of<TeacherAppearanceController?>(
+    context,
+    listen: false,
+  );
   ScreensaverPreferences initial;
-  try { initial = await ScreensaverPreferences.load(); }
-  catch (_) { initial = const ScreensaverPreferences(); }
+  if (appearance != null) {
+    initial = ScreensaverPreferences(
+      style: appearance.screensaverStyle,
+      clock: appearance.screensaverShowClock,
+      date: appearance.screensaverShowDate,
+      message: appearance.screensaverMessage,
+      speed: appearance.screensaverSpeed,
+    );
+  } else {
+    try {
+      initial = await ScreensaverPreferences.load();
+    } catch (_) {
+      initial = const ScreensaverPreferences();
+    }
+  }
   if (!context.mounted) return;
   var style = initial.style;
   var clock = initial.clock;
   var date = initial.date;
   var message = initial.message;
   var speed = initial.speed;
-  var delay = controller.idleTimeoutMinutes;
+  var delay = appearance != null
+      ? appearance.effectiveScreensaverDelayMinutes
+      : (controller?.idleTimeoutMinutes ?? 3);
+  String? saverImageError;
   final result = await showDialog<String>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
@@ -62,14 +93,89 @@ Future<void> showScreensaverSettings(BuildContext context) async {
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DropdownButtonFormField<String>(
-                initialValue: style,
+                initialValue: ScreensaverPreferences.styles.contains(style)
+                    ? style
+                    : 'Aurora',
                 decoration: const InputDecoration(labelText: 'Theme'),
                 items: ScreensaverPreferences.styles.map((s) =>
                     DropdownMenuItem(value: s, child: Text(s))).toList(),
                 onChanged: (s) => update(() => style = s ?? style),
               ),
+              if (appearance != null) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('screensaver-upload-photo-btn'),
+                      onPressed: () async {
+                        final picked = await FilePicker.platform.pickFiles(
+                          type: FileType.custom,
+                          allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+                          withData: true,
+                        );
+                        final bytes = picked?.files.firstOrNull?.bytes;
+                        if (bytes == null) return;
+                        try {
+                          appearance.setScreensaverBackgroundBytes(bytes);
+                          update(() {
+                            style = 'Custom photo';
+                            saverImageError = null;
+                          });
+                        } on FormatException catch (e) {
+                          update(() => saverImageError = e.message);
+                        }
+                      },
+                      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                      label: Text(appearance.hasCustomScreensaverImage
+                          ? 'Change saver photo'
+                          : 'Upload saver photo'),
+                    ),
+                    if (appearance.hasCustomImage)
+                      OutlinedButton.icon(
+                        key: const ValueKey('screensaver-use-home-photo-btn'),
+                        onPressed: () {
+                          appearance.clearScreensaverBackground();
+                          update(() {
+                            style = 'Custom photo';
+                            saverImageError = null;
+                          });
+                        },
+                        icon: const Icon(Icons.wallpaper_outlined, size: 18),
+                        label: const Text('Use Home photo'),
+                      ),
+                    if (appearance.hasCustomScreensaverImage)
+                      TextButton(
+                        onPressed: () {
+                          appearance.clearScreensaverBackground();
+                          update(() {
+                            if (style == 'Custom photo' &&
+                                !appearance.hasCustomImage) {
+                              style = 'Aurora';
+                            }
+                            saverImageError = null;
+                          });
+                        },
+                        child: const Text('Remove photo'),
+                      ),
+                  ],
+                ),
+                if (saverImageError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      saverImageError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
               SwitchListTile(title: const Text('Show clock'), value: clock,
                 onChanged: (v) => update(() => clock = v)),
               SwitchListTile(title: const Text('Show date'), value: date,
@@ -109,7 +215,16 @@ Future<void> showScreensaverSettings(BuildContext context) async {
   if (result == 'save') {
     try {
       await preferences.save();
-      if (context.mounted) controller.setIdleTimeout(delay);
+      appearance?.setScreensaver(
+        enabled: delay > 0,
+        delayMinutes: delay,
+        style: style,
+        showClock: clock,
+        showDate: date,
+        message: message,
+        speed: speed,
+      );
+      if (context.mounted) controller?.setIdleTimeout(delay);
     } catch (_) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not save screensaver settings.')));
@@ -150,6 +265,24 @@ class _OSIdleScreenState extends State<OSIdleScreen> with SingleTickerProviderSt
 
   Future<void> _load() async {
     try {
+      final appearance = Provider.of<TeacherAppearanceController?>(
+        context,
+        listen: false,
+      );
+      if (appearance != null && appearance.currentUserId != null) {
+        if (!mounted) return;
+        setState(() {
+          _preferences = ScreensaverPreferences(
+            style: appearance.screensaverStyle,
+            clock: appearance.screensaverShowClock,
+            date: appearance.screensaverShowDate,
+            message: appearance.screensaverMessage,
+            speed: appearance.screensaverSpeed,
+          );
+        });
+        _configureMotion();
+        return;
+      }
       final p = await ScreensaverPreferences.load();
       if (!mounted) return;
       setState(() => _preferences = p);
@@ -164,7 +297,16 @@ class _OSIdleScreenState extends State<OSIdleScreen> with SingleTickerProviderSt
   }
 
   void _configureMotion() {
-    if (MediaQuery.disableAnimationsOf(context) || _preferences.style == 'Minimal') {
+    final appearance = Provider.of<TeacherAppearanceController?>(
+      context,
+      listen: false,
+    );
+    final os = Provider.of<GradeFlowOSController?>(context, listen: false);
+    final reduced = MediaQuery.disableAnimationsOf(context) ||
+        (appearance?.reducedMotion ?? false) ||
+        (os?.presenterMode ?? false) ||
+        _preferences.style == 'Minimal';
+    if (reduced) {
       _motion.stop();
     } else {
       _motion.repeat(period: Duration(milliseconds: (12000 / _preferences.speed).round()));
@@ -180,16 +322,52 @@ class _OSIdleScreenState extends State<OSIdleScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
+    final appearance = Provider.of<TeacherAppearanceController?>(context);
+    final os = Provider.of<GradeFlowOSController?>(context);
+    final presenterMode = os?.presenterMode ?? false;
+    final customSaverBytes = (!presenterMode &&
+            _preferences.style == 'Custom photo' &&
+            appearance != null)
+        ? appearance.effectiveScreensaverImageBytes
+        : null;
     final time = MaterialLocalizations.of(context).formatTimeOfDay(
       TimeOfDay.fromDateTime(_now), alwaysUse24HourFormat: true);
     final date = MaterialLocalizations.of(context).formatFullDate(_now);
     return Material(
       color: Colors.black,
       child: Stack(fit: StackFit.expand, children: [
-        AnimatedBuilder(
-          animation: _motion,
-          builder: (_, child) => CustomPaint(painter: _SaverPainter(_preferences.style, _motion.value)),
-        ),
+        if (customSaverBytes != null) ...[
+          Positioned.fill(
+            child: Image.memory(
+              customSaverBytes,
+              fit: BoxFit.cover,
+              alignment: Alignment(
+                appearance!.imageAlignmentX,
+                appearance.imageAlignmentY,
+              ),
+              filterQuality: FilterQuality.high,
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.42),
+                    Colors.black.withValues(alpha: 0.58),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ] else
+          AnimatedBuilder(
+            animation: _motion,
+            builder: (_, child) =>
+                CustomPaint(painter: _SaverPainter(_preferences.style, _motion.value)),
+          ),
         GestureDetector(
           behavior: HitTestBehavior.opaque, onTap: widget.onDismiss,
           child: SafeArea(child: Center(child: Padding(
@@ -209,6 +387,18 @@ class _OSIdleScreenState extends State<OSIdleScreen> with SingleTickerProviderSt
         ),
         SafeArea(child: Align(alignment: Alignment.topRight, child: Row(
           mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+              key: const ValueKey('idle-screensaver-settings-btn'),
+              tooltip: 'Screensaver settings',
+              color: Colors.white,
+              onPressed: () async {
+                await showScreensaverSettings(context);
+                if (mounted && widget.preferences == null) {
+                  await _load();
+                }
+              },
+              icon: const Icon(Icons.settings_outlined),
+            ),
             if (browserFullscreenAvailable) IconButton(
               tooltip: 'Toggle browser full screen', color: Colors.white,
               onPressed: () async { await toggleBrowserFullscreen(); },

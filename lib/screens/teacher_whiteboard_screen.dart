@@ -113,10 +113,29 @@ class _TeachingStudioDestinationState extends State<_TeachingStudioDestination> 
   Widget build(BuildContext context) => Scaffold(
     body: Center(
       child: _failed
-        ? FilledButton.icon(
-            onPressed: _open,
-            icon: const Icon(Icons.draw_rounded),
-            label: const Text('Open Whiteboard & PDF'),
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Teaching Studio runs in the web workspace when hosted.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _open,
+                    icon: const Icon(Icons.draw_rounded),
+                    label: const Text('Open Whiteboard & PDF'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => context.go(AppRoutes.osTeach),
+                    child: const Text('Back to Teach'),
+                  ),
+                ],
+              ),
+            ],
           )
         : const Column(
             mainAxisSize: MainAxisSize.min,

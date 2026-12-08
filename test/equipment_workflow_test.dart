@@ -1,0 +1,426 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/models/class.dart';
+import 'package:gradeflow/models/equipment.dart';
+import 'package:gradeflow/models/student.dart';
+import 'package:gradeflow/models/user.dart';
+import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/os/os_presenter_mode.dart';
+import 'package:gradeflow/os/os_quick_navigator_state.dart';
+import 'package:gradeflow/os/surfaces/equipment_surface.dart';
+import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/equipment_service.dart';
+import 'package:gradeflow/services/student_service.dart';
+import 'package:gradeflow/theme.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeEquipmentAuth extends AuthService {
+  User? _user;
+
+  _FakeEquipmentAuth(this._user);
+
+  @override
+  bool get isInitialized => true;
+
+  @override
+  bool get isAuthenticated => _user != null;
+
+  @override
+  User? get currentUser => _user;
+
+  void setUser(User? user) {
+    _user = user;
+    notifyListeners();
+  }
+}
+
+User _makeUser(String uid, String name, {String? email}) {
+  final now = DateTime(2026, 12, 8, 9, 0);
+  return User(
+    userId: uid,
+    email: email ?? '$uid@school.edu.tw',
+    fullName: name,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+Student _makeStudent(String id, String first, String last, String classId) {
+  final now = DateTime(2026, 9, 1);
+  return Student(
+    studentId: id,
+    chineseName: '學生$id',
+    englishFirstName: first,
+    englishLastName: last,
+    seatNo: id,
+    classId: classId,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('Phase 4 Equipment Centre — Teacher-First Flow, Shared Periods 7 & 8 & Gates',
+      () {
+    test(
+        'two fictional teachers sharing Periods 7 & 8 never displace confirmed bookings, QR holds zero PII, and locked return quarantines until IT repair',
+        () {
+      final sessionA = EquipmentService();
+      expect(sessionA.itemsByType(EquipmentType.ipad), hasLength(48));
+      expect(sessionA.itemsByType(EquipmentType.laptop), hasLength(15));
+      expect(EquipmentService.periodsPerDay, 8);
+
+      final ipad01 = sessionA.items.firstWhere((i) => i.deviceId == 'IPAD-01');
+      expect(ipad01.qrPayload, 'GF-EQ:IPAD-01');
+      expect(parseEquipmentQrPayload('GF-EQ:IPAD-01|Ethan'), isNull);
+
+      const dateKey = '2026-12-08';
+
+      // Teacher A confirms 40 iPads for Period 7; Period 8 still has 48.
+      final resP7 = sessionA.reserveEquipment(
+        teacherId: 'teacher-a',
+        teacherName: 'Teacher A',
+        classId: 'cls-j2a',
+        className: 'J2A',
+        dateKey: dateKey,
+        period: 7,
+        type: EquipmentType.ipad,
+        quantity: 40,
+      );
+      expect(resP7.ok, isTrue);
+      expect(
+        sessionA.availableCountForSlot(
+            dateKey: dateKey, period: 7, type: EquipmentType.ipad),
+        8,
+      );
+      expect(
+        sessionA.availableCountForSlot(
+            dateKey: dateKey, period: 8, type: EquipmentType.ipad),
+        48,
+      );
+
+      // Teacher B tries to displace Period 7 with 9 iPads -> rejected cleanly.
+      final displaceAttempt = sessionA.reserveEquipment(
+        teacherId: 'teacher-b',
+        teacherName: 'Teacher B',
+        classId: 'cls-j2b',
+        className: 'J2B',
+        dateKey: dateKey,
+        period: 7,
+        type: EquipmentType.ipad,
+        quantity: 9,
+      );
+      expect(displaceAttempt.ok, isFalse);
+      expect(resP7.booking!.status, EquipmentBookingStatus.reserved);
+
+      // Teacher B books 10 laptops in Period 8 cleanly.
+      final resP8 = sessionA.reserveEquipment(
+        teacherId: 'teacher-b',
+        teacherName: 'Teacher B',
+        classId: 'cls-j2b',
+        className: 'J2B',
+        dateKey: dateKey,
+        period: 8,
+        type: EquipmentType.laptop,
+        quantity: 10,
+      );
+      expect(resP8.ok, isTrue);
+      expect(
+        sessionA.availableCountForSlot(
+            dateKey: dateKey, period: 8, type: EquipmentType.laptop),
+        5,
+      );
+
+      // Checkout IPAD-01 & IPAD-02 to Teacher A with 1 lead student each; reject double scan.
+      final stu1 = _makeStudent('01', 'Ethan', 'Lin', 'cls-j2a');
+      final stu2 = _makeStudent('02', 'Mia', 'Chen', 'cls-j2a');
+      expect(
+        sessionA
+            .checkoutWithStudent(
+              bookingId: resP7.booking!.bookingId,
+              qrOrDeviceInput: 'GF-EQ:IPAD-01',
+              leadStudent: stu1,
+              actorTeacherId: 'teacher-a',
+              actorTeacherName: 'Teacher A',
+            )
+            .ok,
+        isTrue,
+      );
+      expect(
+        sessionA
+            .checkoutWithStudent(
+              bookingId: resP7.booking!.bookingId,
+              qrOrDeviceInput: 'GF-EQ:IPAD-01',
+              leadStudent: stu2,
+              actorTeacherId: 'teacher-a',
+              actorTeacherName: 'Teacher A',
+            )
+            .ok,
+        isFalse,
+      );
+      expect(
+        sessionA
+            .checkoutWithStudent(
+              bookingId: resP7.booking!.bookingId,
+              qrOrDeviceInput: 'GF-EQ:IPAD-02',
+              leadStudent: stu2,
+              actorTeacherId: 'teacher-a',
+              actorTeacherName: 'Teacher A',
+            )
+            .ok,
+        isTrue,
+      );
+
+      // Wrong return slot rejected; locked return into exact slot A-01 quarantines IPAD-01.
+      expect(
+        sessionA
+            .returnDevice(
+              qrOrDeviceInput: 'GF-EQ:IPAD-01',
+              condition: EquipmentReturnCondition.locked,
+              confirmedSlotLabel: 'Slot B-09',
+              actorTeacherId: 'teacher-a',
+              actorTeacherName: 'Teacher A',
+            )
+            .ok,
+        isFalse,
+      );
+      final lockedRet = sessionA.returnDevice(
+        qrOrDeviceInput: 'GF-EQ:IPAD-01',
+        condition: EquipmentReturnCondition.locked,
+        confirmedSlotLabel: 'Slot A-01',
+        issueNote: 'Passcode set by pupil',
+        actorTeacherId: 'teacher-a',
+        actorTeacherName: 'Teacher A',
+      );
+      expect(lockedRet.ok, isTrue);
+      expect(lockedRet.item!.status, EquipmentStatus.quarantined);
+      expect(sessionA.functionalCapacityForType(EquipmentType.ipad), 47);
+
+      // Normal teacher blocked from clearing quarantine; IT admin restores to 48.
+      final regularTeacher = _makeUser('teacher-a', 'Teacher A');
+      final adminUser = _makeUser('equipment-admin', 'IT Admin');
+      expect(
+        sessionA
+            .adminSetDeviceStatus(
+              actor: regularTeacher,
+              deviceId: 'IPAD-01',
+              targetStatus: EquipmentStatus.available,
+            )
+            .ok,
+        isFalse,
+      );
+      expect(
+        sessionA
+            .adminSetDeviceStatus(
+              actor: adminUser,
+              deviceId: 'IPAD-01',
+              targetStatus: EquipmentStatus.available,
+            )
+            .ok,
+        isTrue,
+      );
+      expect(sessionA.functionalCapacityForType(EquipmentType.ipad), 48);
+
+      // Presenter Mode privacy gate stays active for Equipment.
+      expect(
+        PresenterModePolicy.presenterRedirectFor(
+            Uri.parse(AppRoutes.osEquipment)),
+        AppRoutes.osHome,
+      );
+      final presenterNav = QuickNavigatorPreferences.defaults()
+          .orderedDestinations(teachMode: false, presenterMode: true);
+      expect(
+        presenterNav.map((d) => d.id),
+        isNot(contains(QuickNavigatorId.equipment)),
+      );
+    });
+
+    for (final viewport in const [Size(390, 844), Size(1280, 860)]) {
+      testWidgets(
+          'Teacher-first Equipment flow at ${viewport.width.toInt()}x${viewport.height.toInt()} completes Pick Period -> Reserve -> Collect (Camera) -> Return -> Role-Gated Repairs without digging through tabs',
+          (tester) async {
+        await tester.binding.setSurfaceSize(viewport);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final teacher = _makeUser('teacher-ui', 'UI Teacher');
+        final admin = _makeUser('equipment-admin', 'School IT Admin');
+        final auth = _FakeEquipmentAuth(teacher);
+        final classService = ClassService();
+        await classService.addClass(
+          Class(
+            classId: 'cls-ui',
+            className: 'J2A Computing',
+            subject: 'ICT',
+            schoolYear: '2026',
+            term: 'Cycle 1',
+            teacherId: teacher.userId,
+            createdAt: DateTime(2026, 9, 1),
+            updatedAt: DateTime(2026, 9, 1),
+          ),
+        );
+        final studentService = StudentService();
+        final equipmentService = EquipmentService();
+
+        addTearDown(() {
+          auth.dispose();
+          classService.dispose();
+          studentService.dispose();
+          equipmentService.dispose();
+        });
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthService>.value(value: auth),
+              ChangeNotifierProvider<ClassService>.value(value: classService),
+              ChangeNotifierProvider<StudentService>.value(
+                  value: studentService),
+              ChangeNotifierProvider<EquipmentService>.value(
+                  value: equipmentService),
+            ],
+            child: MaterialApp(
+              theme: darkTheme,
+              home: EquipmentSurface(
+                initialDate: DateTime(2026, 12, 8),
+                initialPeriod: 7,
+                allowPreviewForTest: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // First screen shows Simulated notice + 8 periods + selected Period 7.
+        expect(find.textContaining('Simulated demo equipment pool'),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey('equipment-period-7')), findsOneWidget);
+        expect(find.byKey(const ValueKey('equipment-period-8')), findsOneWidget);
+        expect(find.textContaining('48 iPads · 15 Laptops'), findsWidgets);
+
+        // Step 1: Reserve directly -> automatically transitions into Step 2 (Collect)!
+        final reserveBtn = find.byKey(const ValueKey('equipment-reserve-btn'));
+        await tester.ensureVisible(reserveBtn);
+        await tester.tap(reserveBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Step 2 · Collect for J2A Computing (P7)'),
+            findsOneWidget);
+
+        // Step 2: Camera scanner fallback dialog -> pick IPAD-01 -> Collect.
+        final cameraBtn = find.byKey(const ValueKey('equipment-camera-scan-btn'));
+        await tester.ensureVisible(cameraBtn);
+        await tester.tap(cameraBtn);
+        await tester.pumpAndSettle();
+
+        final simChip = find.byKey(const ValueKey('camera-sim-chip-IPAD-01'));
+        await tester.ensureVisible(simChip);
+        await tester.tap(simChip);
+        await tester.pumpAndSettle();
+
+        final checkoutBtn = find.byKey(const ValueKey('equipment-checkout-btn'));
+        await tester.ensureVisible(checkoutBtn);
+        await tester.tap(checkoutBtn);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('iPad 01 checked out'), findsOneWidget);
+
+        // Switch directly to Step 3 Return -> required slot & progress ("0 of 1 returned") visible.
+        final goReturnBtn = find.byKey(const ValueKey('equipment-go-return-btn'));
+        await tester.ensureVisible(goReturnBtn);
+        await tester.tap(goReturnBtn);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('0 of 1 returned'), findsWidgets);
+        expect(find.textContaining('Required slot: Cart A · Slot A-01'),
+            findsOneWidget);
+
+        // Tap "Select" on still-out device -> populates QR + Slot A-01; choose Locked -> Confirm return.
+        final selectBtn = find.text('Select').first;
+        await tester.ensureVisible(selectBtn);
+        await tester.tap(selectBtn);
+        await tester.pumpAndSettle();
+
+        final lockedChip =
+            find.byKey(const ValueKey('equipment-return-cond-locked'));
+        await tester.ensureVisible(lockedChip);
+        await tester.tap(lockedChip);
+        await tester.pumpAndSettle();
+
+        final returnBtn = find.byKey(const ValueKey('equipment-return-btn'));
+        await tester.ensureVisible(returnBtn);
+        await tester.tap(returnBtn);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('1 of 1 returned'), findsWidgets);
+
+        // Repairs & custody log tucked out of everyday flow -> restricted for teacher, allowed for IT admin.
+        final repairsBtn =
+            find.byKey(const ValueKey('equipment-open-repairs-btn'));
+        await tester.ensureVisible(repairsBtn);
+        await tester.tap(repairsBtn);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('equipment-admin-restricted')),
+            findsOneWidget);
+
+        auth.setUser(admin);
+        await tester.pumpAndSettle();
+        final repairBtn =
+            find.byKey(const ValueKey('equipment-admin-repair-IPAD-01'));
+        await tester.ensureVisible(repairBtn);
+        await tester.tap(repairBtn);
+        await tester.pumpAndSettle();
+        expect(equipmentService.functionalCapacityForType(EquipmentType.ipad), 48);
+      });
+    }
+
+    testWidgets(
+        'Production build blocks EquipmentSurface direct access, Planner shortcut, and QuickNavigator entry',
+        (tester) async {
+      final auth = _FakeEquipmentAuth(_makeUser('teacher-prod', 'Prod Teacher'));
+      final classService = ClassService();
+      final studentService = StudentService();
+      final equipmentService = EquipmentService();
+
+      addTearDown(() {
+        auth.dispose();
+        classService.dispose();
+        studentService.dispose();
+        equipmentService.dispose();
+      });
+
+      if (!EquipmentSurface.demoRouteAvailable) {
+        expect(
+          QuickNavigatorRegistry.all.map((d) => d.id),
+          isNot(contains(QuickNavigatorId.equipment)),
+        );
+        expect(AppRouter.postAuthDestination(AppRoutes.osEquipment), AppRoutes.osHome);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthService>.value(value: auth),
+              ChangeNotifierProvider<ClassService>.value(value: classService),
+              ChangeNotifierProvider<StudentService>.value(
+                  value: studentService),
+              ChangeNotifierProvider<EquipmentService>.value(
+                  value: equipmentService),
+            ],
+            child: MaterialApp(
+              theme: darkTheme,
+              home: const EquipmentSurface(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('equipment-production-blocked')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey('equipment-reserve-btn')), findsNothing);
+      }
+    });
+  });
+}

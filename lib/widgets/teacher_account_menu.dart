@@ -10,6 +10,7 @@ import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/browser_fullscreen_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/services/browser_fullscreen_web.dart'
     as display;
+import 'package:gradeflow/widgets/teacher_appearance_studio.dart';
 import 'package:gradeflow/widgets/teacher_colour_selector.dart';
 
 /// A single anchored, compact account menu for authenticated OS pages.
@@ -279,8 +280,16 @@ class _TeacherAccountMenuState extends State<TeacherAccountMenu> {
             key: const Key('account-appearance-option'),
             icon: Icons.palette_outlined,
             title: 'Appearance & colours',
-            subtitle: 'Background glow, pattern and display mode',
-            onTap: () => _updatePanel(() => _showAppearance = true),
+            subtitle: 'Presets, custom background, framing & screensaver',
+            onTap: () {
+              final host = this.context;
+              _closeMenu();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (host.mounted) {
+                  showTeacherAppearanceStudio(host);
+                }
+              });
+            },
           ),
           if (display.browserFullscreenAvailable) ...[
             _menuAction(

@@ -25,6 +25,7 @@ class ClassroomPresentationView extends StatefulWidget {
     this.picker,
     this.cleanCanvas = false,
     this.plannerV2 = false,
+    this.onExitPresenter,
   });
 
   final String classId;
@@ -33,6 +34,7 @@ class ClassroomPresentationView extends StatefulWidget {
   final ClassroomPickerAnimator? picker;
   final bool cleanCanvas;
   final bool plannerV2;
+  final VoidCallback? onExitPresenter;
 
   @override
   State<ClassroomPresentationView> createState() =>
@@ -117,6 +119,39 @@ class _ClassroomPresentationViewState extends State<ClassroomPresentationView> {
     });
   }
 
+  /// Projector-safe seat interaction: highlights only the occupied seat's
+  /// public display name on the board, never opening private notes or grades.
+  void _handleProjectorSeatTap(String seatId) {
+    final layout = context.read<SeatingService>().activeLayout(widget.classId);
+    if (layout == null) return;
+    final seat = layout.seats.where((s) => s.seatId == seatId).firstOrNull;
+    final studentId = seat?.studentId;
+    if (studentId == null) {
+      _clearSelection();
+      return;
+    }
+    if (_highlightedStudent == studentId) {
+      _clearSelection();
+      return;
+    }
+    final student = context
+        .read<StudentService>()
+        .students
+        .where((s) => s.studentId == studentId)
+        .firstOrNull;
+    if (student == null) {
+      _clearSelection();
+      return;
+    }
+    _picker.cancel();
+    setState(() {
+      _highlightedStudent = student.studentId;
+      _highlightedTable = null;
+      _selectedLabel =
+          '${student.englishFirstName} ${student.englishLastName}'.trim();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final students = context.watch<StudentService>().students;
@@ -180,7 +215,9 @@ class _ClassroomPresentationViewState extends State<ClassroomPresentationView> {
                     ],
                   );
                   final exit = OutlinedButton.icon(
-                    onPressed: () => Navigator.of(context).pop(),
+                    key: const ValueKey('classroom-presentation-exit-btn'),
+                    onPressed: widget.onExitPresenter ??
+                        () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_fullscreen_rounded,
                         size: 17),
                     label: const Text('Exit presentation'),
@@ -228,34 +265,26 @@ class _ClassroomPresentationViewState extends State<ClassroomPresentationView> {
                   );
                 },
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 4),
               Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: OSColors.teachSurface,
-                    borderRadius: OSRadius.mdBr,
-                    border:
-                        Border.all(color: Colors.white.withValues(alpha: 0.10)),
-                  ),
-                  child: SeatingDesignerView(
-                    classId: widget.classId,
-                    students: students,
-                    autoLoad: false,
-                    presentationMode: true,
-                    premiumAppearance: true,
-                    simplifiedArrange: widget.cleanCanvas,
-                    plannerV2: widget.plannerV2,
-                    interactive: false,
-                    editRoomMode: false,
-                    highlightedStudentId: _highlightedStudent,
-                    highlightedTableId: _highlightedTable,
-                    showToolbar: false,
-                    showStudentPanel: false,
-                    showFullScreenButton: false,
-                    showUseHint: false,
-                    webMode: kIsWeb,
-                  ),
+                child: SeatingDesignerView(
+                  classId: widget.classId,
+                  students: students,
+                  autoLoad: false,
+                  presentationMode: true,
+                  premiumAppearance: true,
+                  simplifiedArrange: widget.cleanCanvas,
+                  plannerV2: widget.plannerV2,
+                  interactive: false,
+                  editRoomMode: false,
+                  highlightedStudentId: _highlightedStudent,
+                  highlightedTableId: _highlightedTable,
+                  onSeatSelected: _handleProjectorSeatTap,
+                  showToolbar: false,
+                  showStudentPanel: false,
+                  showFullScreenButton: false,
+                  showUseHint: false,
+                  webMode: kIsWeb,
                 ),
               ),
             ],

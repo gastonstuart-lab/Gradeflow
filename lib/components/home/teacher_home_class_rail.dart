@@ -16,6 +16,7 @@ class TeacherHomeClassRail extends StatefulWidget {
     this.onUploadTimetable,
     this.combineConsecutivePeriods = true,
     this.onCombineConsecutivePeriodsChanged,
+    this.compact = false,
   });
 
   final List<Class> classes;
@@ -26,6 +27,7 @@ class TeacherHomeClassRail extends StatefulWidget {
   final VoidCallback? onUploadTimetable;
   final bool combineConsecutivePeriods;
   final ValueChanged<bool>? onCombineConsecutivePeriodsChanged;
+  final bool compact;
 
   @override
   State<TeacherHomeClassRail> createState() => _TeacherHomeClassRailState();
@@ -58,7 +60,8 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
     return Container(
       key: const ValueKey('home-compact-class-rail'),
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: EdgeInsets.fromLTRB(
+          12, widget.compact ? 8 : 10, 12, widget.compact ? 8 : 12),
       decoration: BoxDecoration(
         color: dark ? const Color(0xFF102433) : const Color(0xFDFBFDFF),
         borderRadius: BorderRadius.circular(20),
@@ -76,12 +79,24 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
           if (widget.timetable == null && widget.onUploadTimetable != null)
             TextButton.icon(
               onPressed: widget.onUploadTimetable,
+              style: widget.compact
+                  ? TextButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
               icon: const Icon(Icons.upload_file_outlined, size: 16),
               label: const Text('Timetable'),
             ),
           if (widget.timetable != null)
             PopupMenuButton<String>(
               tooltip: 'Timetable options',
+              padding: widget.compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+              constraints: widget.compact
+                  ? const BoxConstraints.tightFor(width: 34, height: 34)
+                  : null,
               icon: Icon(Icons.more_horiz_rounded, color: muted),
               onSelected: (action) {
                 if (action == 'replace') widget.onUploadTimetable?.call();
@@ -105,7 +120,7 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
               ],
             ),
         ]),
-        const SizedBox(height: 8),
+        SizedBox(height: widget.compact ? 6 : 8),
         if (widget.classes.isEmpty)
           Text('Your saved classes appear here.',
               style: TextStyle(color: muted, fontSize: 12))
@@ -118,7 +133,7 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
               visualDensity: VisualDensity.compact,
               constraints: const BoxConstraints(minWidth: 32, minHeight: 42),
             ),
-            Expanded(child: SizedBox(height: 90, child:
+            Expanded(child: SizedBox(height: widget.compact ? 76 : 90, child:
               ScrollConfiguration(
                 behavior: ScrollConfiguration.of(context).copyWith(
                   dragDevices: {
@@ -148,7 +163,7 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
             ),
           ]),
         if (widget.timetable != null) ...[
-          const SizedBox(height: 8),
+          SizedBox(height: widget.compact ? 5 : 8),
           _status(muted),
         ],
       ]),
@@ -175,7 +190,8 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
           borderRadius: BorderRadius.circular(14),
           child: Container(
             width: 148,
-            padding: const EdgeInsets.fromLTRB(10, 7, 9, 7),
+            padding: EdgeInsets.fromLTRB(
+                10, widget.compact ? 6 : 7, 9, widget.compact ? 6 : 7),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
@@ -196,7 +212,7 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
                 if (selected) Icon(Icons.check_circle,
                     size: 13, color: tone.color),
               ]),
-              const SizedBox(height: 5),
+              SizedBox(height: widget.compact ? 3 : 5),
               Text(tone.label, style: TextStyle(
                   color: dark ? const Color(0xFFBDCED9) :
                       const Color(0xFF63788B),

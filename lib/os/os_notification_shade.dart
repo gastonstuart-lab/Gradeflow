@@ -120,16 +120,20 @@ class _ShadeQuickActions extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Row(
         children: [
-          Text(
-            'Notifications',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: OSColors.text(dark),
-              letterSpacing: -0.3,
+          Expanded(
+            child: Text(
+              'Notifications',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: OSColors.text(dark),
+                letterSpacing: -0.3,
+              ),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           _ShadeChip(
             icon: Icons.forum_rounded,
             label: 'Messages',
@@ -389,11 +393,13 @@ class _ShadeNotificationList extends StatelessWidget {
               color: OSColors.success,
             ),
             const SizedBox(width: 10),
-            Text(
-              'All clear — no new notifications.',
-              style: TextStyle(
-                fontSize: 13,
-                color: OSColors.textSecondary(dark),
+            Expanded(
+              child: Text(
+                'All clear — no new notifications.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: OSColors.textSecondary(dark),
+                ),
               ),
             ),
           ],

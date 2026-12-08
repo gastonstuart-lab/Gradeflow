@@ -61,6 +61,14 @@ class GradeFlowExistingProjectPreview {
       email.trim().toLowerCase() == 'teacher@demo.com' &&
       password == 'demo';
 
+  static bool isAllowedVercelPreviewHost(String host) {
+    final normalized = host.toLowerCase().trim();
+    return normalized == 'gradeflow-pr173-full-review.vercel.app' ||
+        RegExp(
+          r'^gradeflow-pr173-full-rev(?:iew)?-[a-z0-9-]+-gastonstuart-4233s-projects\.vercel\.app$',
+        ).hasMatch(normalized);
+  }
+
   static bool mayStart({
     required bool enabled,
     required bool stagingEnabled,
@@ -69,16 +77,18 @@ class GradeFlowExistingProjectPreview {
     required String projectId,
     required String originHost,
     String? expectedChannel,
+    bool? syntheticPreviewOnly,
   }) {
     if (!enabled) return true; // Leave normal builds unchanged.
+    final isSynthetic = syntheticPreviewOnly ?? syntheticOnly;
     return isWeb &&
         !stagingEnabled &&
         !emulatorEnabled &&
         projectId == GradeFlowExistingProjectPreview.projectId &&
         (isAllowedPreviewHost(originHost, expectedChannel: expectedChannel) ||
-            (syntheticOnly &&
-             (expectedChannel ?? channelId) == 'classroom-experience-review' &&
-             RegExp(r'^gradeflow-pr173-full-review(?:-[a-z0-9-]+)?\.vercel\.app$')
-                 .hasMatch(originHost.toLowerCase().trim())));
+            (isSynthetic &&
+                (expectedChannel ?? channelId) ==
+                    'classroom-experience-review' &&
+                isAllowedVercelPreviewHost(originHost)));
   }
 }

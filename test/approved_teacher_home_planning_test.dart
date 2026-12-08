@@ -174,7 +174,7 @@ Future<void> _pumpHome(
       ),
     ),
   );
-  await tester.pump();
+  await tester.pumpAndSettle();
 }
 
 void _noop() {}

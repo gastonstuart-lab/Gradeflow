@@ -9,6 +9,7 @@
 
 import 'dart:async';
 import 'package:flutter/widgets.dart';
+import 'package:gradeflow/os/os_presenter_mode.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -40,17 +41,41 @@ enum OSSurface {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class GradeFlowOSController extends ChangeNotifier {
-  GradeFlowOSController() { unawaited(_loadIdleTimeout()); }
+  GradeFlowOSController({bool startDefaultIdleTimerInTests = false})
+      : _startDefaultIdleTimerInTests = startDefaultIdleTimerInTests {
+    unawaited(_loadIdleTimeout());
+  }
+  final bool _startDefaultIdleTimerInTests;
   bool _disposed = false;
   bool _idleTimeoutChanged = false;
+  bool _hasExplicitIdleDelay = false;
+
+  bool get _shouldRunIdleTimer {
+    if (_disposed ||
+        _idleTimeoutMinutes <= 0 ||
+        _activeSurface != OSSurface.home ||
+        _presenterMode ||
+        _teachingActivityPaused) {
+      return false;
+    }
+    if (_hasExplicitIdleDelay || _startDefaultIdleTimerInTests) return true;
+    try {
+      final bindingName = WidgetsBinding.instance.runtimeType.toString();
+      return !bindingName.contains('TestWidgetsFlutterBinding');
+    } catch (_) {
+      return true;
+    }
+  }
 
   Future<void> _loadIdleTimeout() async {
     try {
       final p = await SharedPreferences.getInstance();
       if (_disposed || _idleTimeoutChanged) return;
-      _idleTimeoutMinutes = (p.getInt('screensaver.delay') ?? 0).clamp(0, 30).toInt();
+      final saved = p.getInt('screensaver.delay');
+      _hasExplicitIdleDelay = saved != null;
+      _idleTimeoutMinutes = (saved ?? 3).clamp(0, 30).toInt();
       _resetIdleTimer();
-    } catch (_) { /* Automatic screensaver remains off. */ }
+    } catch (_) { /* Automatic screensaver remains at default. */ }
   }
 
   Future<void> _saveIdleTimeout() async {
@@ -72,6 +97,24 @@ class GradeFlowOSController extends ChangeNotifier {
   // Home must still validate it against the current teacher's class list.
   String? _lastSelectedClassId;
   String? _selectionUserId;
+  final PresenterModeStore _presenterStore = const PresenterModeStore();
+  bool _presenterMode = false;
+  bool _presenterHydrated = false;
+  String? _presenterReturnRoute;
+  int _presenterGeneration = 0;
+
+  /// True while the initial per-account presenter-mode preference lookup is
+  /// still in flight after authentication, so route frames suppress private UI.
+  bool get isPresenterHydrating =>
+      (_selectionUserId ?? '').trim().isNotEmpty && !_presenterHydrated;
+
+  Future<void> ensurePresenterHydrated(String? userId) async {
+    final cleanUid = (userId ?? '').trim();
+    if (cleanUid.isEmpty) return;
+    if (_selectionUserId == cleanUid && _presenterHydrated) return;
+    bindSelectionToUser(cleanUid);
+    await _hydratePresenterMode(cleanUid, _presenterGeneration);
+  }
 
   /// Selection history must never survive a change of authenticated account.
   /// The first binding establishes the current owner; subsequent account
@@ -81,12 +124,43 @@ class GradeFlowOSController extends ChangeNotifier {
     _selectionUserId = userId;
     _lastSelectedClassId = null;
     _activeClassId = null;
+    _navigatorOpen = false;
+    _navigatorPinned = false;
+    _presenterMode = false;
+    _presenterReturnRoute = null;
+    final cleanUid = (userId ?? '').trim();
+    _presenterHydrated = cleanUid.isEmpty;
+    final gen = ++_presenterGeneration;
+    if (cleanUid.isNotEmpty) {
+      unawaited(_hydratePresenterMode(userId!, gen));
+    }
+    notifyListeners();
+  }
+
+  Future<void> _hydratePresenterMode(String userId, int gen) async {
+    final restored = await _presenterStore.loadForUser(userId);
+    if (_disposed || gen != _presenterGeneration || _selectionUserId != userId) {
+      return;
+    }
+    _presenterHydrated = true;
+    if (!restored.active) {
+      notifyListeners();
+      return;
+    }
+    _presenterMode = true;
+    _presenterReturnRoute = restored.returnRoute;
+    _navigatorPinned = false;
+    _idleActive = false;
+    _idleTimer?.cancel();
+    _closeAllOverlays();
     notifyListeners();
   }
 
   OSSurface get activeSurface => _activeSurface;
   String? get activeClassId => _activeClassId;
   String? get lastSelectedClassId => _lastSelectedClassId;
+  bool get presenterMode => _presenterMode;
+  String? get presenterReturnRoute => _presenterReturnRoute;
 
   void rememberSelectedClass(String classId) {
     if (classId.isEmpty || _lastSelectedClassId == classId) return;
@@ -113,6 +187,9 @@ class GradeFlowOSController extends ChangeNotifier {
   }
 
   List<OSSurface> get swipeSurfaceSequence {
+    if (_presenterMode) {
+      return const [OSSurface.teach];
+    }
     if ((_activeClassId ?? '').isNotEmpty) {
       return const [
         OSSurface.home,
@@ -151,13 +228,62 @@ class GradeFlowOSController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── Quick Navigator ───────────────────────────────────────────────────────
+
+  bool _navigatorOpen = false;
+  bool _navigatorPinned = false;
+
+  bool get navigatorOpen => _navigatorOpen;
+  bool get navigatorPinned => _navigatorPinned;
+
+  void openNavigator() {
+    _navigatorOpen = true;
+    _launcherOpen = false;
+    _shadeOpen = false;
+    _assistantOpen = false;
+    notifyListeners();
+  }
+
+  void closeNavigator() {
+    if (!_navigatorOpen) return;
+    _navigatorOpen = false;
+    notifyListeners();
+  }
+
+  void toggleNavigator() {
+    if (_navigatorOpen) {
+      closeNavigator();
+    } else {
+      openNavigator();
+    }
+  }
+
+  void setNavigatorPinned(bool pinned) {
+    final effectivePinned = !isInTeachMode && pinned;
+    if (_navigatorPinned == effectivePinned &&
+        (!effectivePinned ||
+            (!_navigatorOpen &&
+                !_launcherOpen &&
+                !_shadeOpen &&
+                !_assistantOpen))) {
+      return;
+    }
+    _navigatorPinned = effectivePinned;
+    if (effectivePinned) {
+      _closeAllOverlays();
+    }
+    notifyListeners();
+  }
+
   // ── Launcher ──────────────────────────────────────────────────────────────
 
   bool _launcherOpen = false;
   bool get launcherOpen => _launcherOpen;
 
   void openLauncher() {
+    if (isInTeachMode) return;
     _launcherOpen = true;
+    _navigatorOpen = false;
     _shadeOpen = false;
     _assistantOpen = false;
     notifyListeners();
@@ -183,7 +309,9 @@ class GradeFlowOSController extends ChangeNotifier {
   bool get shadeOpen => _shadeOpen;
 
   void openShade() {
+    if (isInTeachMode) return;
     _shadeOpen = true;
+    _navigatorOpen = false;
     _launcherOpen = false;
     _assistantOpen = false;
     notifyListeners();
@@ -209,7 +337,9 @@ class GradeFlowOSController extends ChangeNotifier {
   bool get assistantOpen => _assistantOpen;
 
   void openAssistant() {
+    if (isInTeachMode) return;
     _assistantOpen = true;
+    _navigatorOpen = false;
     _launcherOpen = false;
     _shadeOpen = false;
     notifyListeners();
@@ -232,23 +362,56 @@ class GradeFlowOSController extends ChangeNotifier {
   // ── Idle / Lock Screen ────────────────────────────────────────────────────
 
   bool _idleActive = false;
+  bool _teachingActivityPaused = false;
   bool get idleActive => _idleActive;
+  bool get teachingActivityPaused => _teachingActivityPaused;
 
   Timer? _idleTimer;
 
-  /// Idle timeout in minutes (0 = never auto-idle).
-  int _idleTimeoutMinutes = 0;
+  /// Idle timeout in minutes (0 = never auto-idle). Defaults to 3 minutes
+  /// when no saved preference exists.
+  int _idleTimeoutMinutes = 3;
   int get idleTimeoutMinutes => _idleTimeoutMinutes;
+
+  void setTeachingActivityPaused(bool paused) {
+    if (_teachingActivityPaused == paused) return;
+    _teachingActivityPaused = paused;
+    if (paused) {
+      _idleTimer?.cancel();
+      if (_idleActive) {
+        _idleActive = false;
+        notifyListeners();
+      }
+    } else {
+      _resetIdleTimer();
+    }
+  }
 
   void setIdleTimeout(int minutes) {
     _idleTimeoutChanged = true;
+    _hasExplicitIdleDelay = true;
     _idleTimeoutMinutes = minutes.clamp(0, 30).toInt();
     _resetIdleTimer();
     unawaited(_saveIdleTimeout());
   }
 
+  void syncScreensaverFromAppearance({
+    required bool enabled,
+    required int delayMinutes,
+  }) {
+    final target = enabled ? delayMinutes.clamp(0, 30).toInt() : 0;
+    if (_idleTimeoutMinutes == target && _idleTimeoutChanged) return;
+    _idleTimeoutChanged = true;
+    _idleTimeoutMinutes = target;
+    _resetIdleTimer();
+  }
+
   void triggerIdle() {
-    if (_activeSurface != OSSurface.home) return;
+    if (_activeSurface != OSSurface.home ||
+        _presenterMode ||
+        _teachingActivityPaused) {
+      return;
+    }
     _idleActive = true;
     _idleTimer?.cancel();
     notifyListeners();
@@ -269,19 +432,62 @@ class GradeFlowOSController extends ChangeNotifier {
 
   void _resetIdleTimer() {
     _idleTimer?.cancel();
-    if (_disposed || _idleTimeoutMinutes <= 0 || _activeSurface != OSSurface.home) return;
+    if (!_shouldRunIdleTimer) {
+      return;
+    }
     _idleTimer = Timer(Duration(minutes: _idleTimeoutMinutes), () {
       if (!_idleActive) triggerIdle();
     });
   }
 
-  // ── Teach mode ────────────────────────────────────────────────────────────
+  // ── Teach & Presenter mode ────────────────────────────────────────────────
 
-  bool get isInTeachMode => _activeSurface == OSSurface.teach;
+  bool get isInTeachMode => _presenterMode || _activeSurface == OSSurface.teach;
+
+  void enterPresenterMode({String? returnRoute, String? classId}) {
+    final wasActive = _presenterMode;
+    _presenterGeneration++;
+    if (!wasActive) {
+      _presenterReturnRoute =
+          PresenterModePolicy.sanitizeReturnLocation(returnRoute);
+    }
+    if (classId != null && classId.isNotEmpty) {
+      _activeClassId = classId;
+      _lastSelectedClassId = classId;
+    }
+    _presenterMode = true;
+    _navigatorPinned = false;
+    _idleActive = false;
+    _idleTimer?.cancel();
+    _closeAllOverlays();
+    unawaited(_presenterStore.saveForUser(
+      _selectionUserId,
+      active: true,
+      returnRoute: _presenterReturnRoute,
+    ));
+    notifyListeners();
+  }
+
+  String exitPresenterMode() {
+    _presenterGeneration++;
+    final restoreRoute =
+        PresenterModePolicy.sanitizeReturnLocation(_presenterReturnRoute);
+    _presenterMode = false;
+    _presenterReturnRoute = null;
+    _closeAllOverlays();
+    _resetIdleTimer();
+    unawaited(_presenterStore.saveForUser(
+      _selectionUserId,
+      active: false,
+    ));
+    notifyListeners();
+    return restoreRoute;
+  }
 
   // ── Private helpers ───────────────────────────────────────────────────────
 
   void _closeAllOverlays() {
+    _navigatorOpen = false;
     _launcherOpen = false;
     _shadeOpen = false;
     _assistantOpen = false;

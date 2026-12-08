@@ -6,14 +6,17 @@ import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:excel/excel.dart' hide Border;
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/models/academic_calendar.dart';
 import 'package:gradeflow/models/grade_item.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/services/academic_calendar_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
-import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/gradebook_workspace.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
+import 'package:gradeflow/components/classroom/classroom_seat_panel.dart'
+    show ClassroomPeriodEntry, loadClassroomPeriodEntry;
 import 'package:gradeflow/components/native_period_review_dialog.dart';
 import 'package:gradeflow/components/gradebook_participation_dialog.dart';
 import 'package:gradeflow/screens/period_gradebook_workspace.dart';
@@ -25,6 +28,7 @@ import 'package:gradeflow/services/gradebook_export_projection.dart';
 import 'package:gradeflow/services/gradebook_import_plan.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:gradeflow/platform/browser_file_actions.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class NativeGradebookScreen extends StatefulWidget {
   static final Map<String, Future<bool> Function()> _leaveGuards = {};
@@ -35,16 +39,24 @@ class NativeGradebookScreen extends StatefulWidget {
     required this.classId,
     this.studentId,
     this.initialCategory,
+    this.loadPeriod,
   });
   final String classId;
   final String? studentId;
   final String? initialCategory;
+  final Future<ClassroomPeriodEntry?> Function()? loadPeriod;
   @override
   State<NativeGradebookScreen> createState() => _NativeGradebookScreenState();
 }
 
 class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
-  late GradebookWorkspace book;
+  GradebookWorkspace? _book;
+  GradebookWorkspace get book => _book!;
+  ClassroomPeriodEntry? _periodEntry;
+  AcademicCalendarConfig? _calendar;
+  bool _checkingPeriod = false;
+  String? _periodError;
+  int _resolveGeneration = 0;
   String? category;
   bool summary = true;
   String search = '';
@@ -61,28 +73,140 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   @override
   void initState() {
     super.initState();
-    _open();
+    _startLoad();
   }
 
-  void _open() {
-    if (widget.studentId == null)
+  bool get _shouldResolveNativePeriod =>
+      widget.loadPeriod != null ||
+      (EmulatorClassroomParticipation.periodsAvailable &&
+          !GradeFlowExistingProjectPreview.syntheticOnly);
+
+  void _startLoad() {
+    if (widget.studentId == null) {
       NativeGradebookScreen._leaveGuards[widget.classId] = leave;
-    book = GradebookWorkspace(RepositoryFactory.instance, widget.classId);
-    book.addListener(_changed);
-    book.load().then((_) {
-      if (mounted)
+    }
+    if (_shouldResolveNativePeriod) {
+      _checkingPeriod = true;
+      _periodError = null;
+      final gen = ++_resolveGeneration;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && gen == _resolveGeneration) {
+          unawaited(_resolvePeriod(gen));
+        }
+      });
+      return;
+    }
+    _openLegacy();
+  }
+
+  Future<void> _resolvePeriod(int generation) async {
+    if (mounted) {
+      setState(() {
+        _checkingPeriod = true;
+        _periodError = null;
+      });
+    }
+    try {
+      ClassroomPeriodEntry? loaded;
+      if (widget.loadPeriod != null) {
+        loaded = await widget.loadPeriod!();
+      } else {
+        final auth = Provider.of<AuthService?>(context, listen: false);
+        final owner = auth?.currentUser?.userId;
+        final classService =
+            Provider.of<ClassService?>(context, listen: false);
+        if (owner == null || classService == null) {
+          throw StateError('Sign in as this class owner to open Gradebook.');
+        }
+        var record = classService.getClassById(widget.classId);
+        if (record == null) {
+          await classService.loadClasses(owner);
+          if (!mounted || generation != _resolveGeneration) return;
+          record = classService.getClassById(widget.classId);
+        }
+        if (record == null || record.teacherId != owner) {
+          throw StateError('Classroom or account changed.');
+        }
+        final repository =
+            EmulatorClassroomParticipation.periodRepositoryFor(owner);
+        final calendar =
+            await const AcademicCalendarService().loadForUser(owner);
+        if (!mounted || generation != _resolveGeneration) return;
+        _calendar = calendar;
+        loaded = await loadClassroomPeriodEntry(repository, record);
+        if (loaded == null && !record.isArchived && repository.isCloud) {
+          final existing = await repository.load(widget.classId);
+          if (!mounted || generation != _resolveGeneration) return;
+          if (existing == null) {
+            final currentCycle = calendar.resolveForDate(DateTime.now());
+            await repository.ensurePeriod(
+              widget.classId,
+              label: currentCycle.label,
+            );
+            if (!mounted || generation != _resolveGeneration) return;
+            loaded = await loadClassroomPeriodEntry(repository, record);
+          }
+        }
+      }
+      if (!mounted || generation != _resolveGeneration) {
+        loaded?.$1.dispose();
+        return;
+      }
+      if (loaded != null) {
+        _periodEntry?.$1.dispose();
+        _book?.removeListener(_changed);
+        _book?.dispose();
+        _book = null;
+        setState(() {
+          _periodEntry = loaded;
+          _checkingPeriod = false;
+          _periodError = null;
+        });
+        return;
+      }
+      // Unadopted / original period class: keep legacy Gradebook flow.
+      setState(() {
+        _checkingPeriod = false;
+        _periodError = null;
+      });
+      if (_book == null) {
+        _openLegacy();
+      }
+    } catch (_) {
+      if (!mounted || generation != _resolveGeneration) return;
+      _periodEntry?.$1.dispose();
+      _periodEntry = null;
+      setState(() {
+        _checkingPeriod = false;
+        _periodError =
+            'Could not load the active grading period. Retry or reopen this class before entering scores.';
+      });
+    }
+  }
+
+  void _openLegacy() {
+    _book?.removeListener(_changed);
+    _book?.dispose();
+    final workspace = GradebookWorkspace(RepositoryFactory.instance, widget.classId);
+    _book = workspace;
+    workspace.addListener(_changed);
+    workspace.load().then((_) {
+      if (mounted && _book == workspace) {
         setState(() {
           summary = widget.studentId == null;
-          category = book.categories
-                .where((c) =>
-                    GradebookWorkspace.canonical(c.name) ==
-                    widget.initialCategory)
-                .firstOrNull
-                ?.categoryId ??
-            book.categories.firstOrNull?.categoryId;
+          category = workspace.categories
+                  .where((c) =>
+                      GradebookWorkspace.canonical(c.name) ==
+                      widget.initialCategory)
+                  .firstOrNull
+                  ?.categoryId ??
+              workspace.categories.firstOrNull?.categoryId;
         });
+      }
     }).catchError((Object e) {
-      if (mounted) setState(() => loadError = e.toString());
+      if (mounted && _book == workspace) {
+        setState(() => loadError = e.toString());
+      }
     });
   }
 
@@ -131,9 +255,15 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   @override
   void didUpdateWidget(covariant NativeGradebookScreen old) {
     super.didUpdateWidget(old);
-    if (old.classId != widget.classId) {
-      book.removeListener(_changed);
-      book.dispose();
+    if (old.classId != widget.classId || old.loadPeriod != widget.loadPeriod) {
+      _resolveGeneration++;
+      _periodEntry?.$1.dispose();
+      _periodEntry = null;
+      _checkingPeriod = false;
+      _periodError = null;
+      _book?.removeListener(_changed);
+      _book?.dispose();
+      _book = null;
       for (final c in fields.values) {
         c.dispose();
       }
@@ -151,12 +281,13 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       category = null;
       summary = true;
       loadError = null;
-      _open();
+      _startLoad();
     }
   }
 
   @override
   void dispose() {
+    _resolveGeneration++;
     for (final timer in _stepTimers.values) {
       timer.cancel();
     }
@@ -165,8 +296,11 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
     _submittedDuringSave.clear();
     if (widget.studentId == null)
       NativeGradebookScreen._leaveGuards.remove(widget.classId);
-    book.removeListener(_changed);
-    book.dispose();
+    _periodEntry?.$1.dispose();
+    _periodEntry = null;
+    _book?.removeListener(_changed);
+    _book?.dispose();
+    _book = null;
     for (final c in fields.values) {
       c.dispose();
     }
@@ -192,6 +326,14 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   }
 
   Future<bool> leave() async {
+    if (_periodEntry != null) {
+      if (_periodEntry!.$1.busy) {
+        message('Wait for the current save to finish.');
+        return false;
+      }
+      return true;
+    }
+    if (_book == null) return true;
     // Flush rapid-button edits before navigating, rather than silently
     // discarding values that were only awaiting their debounce timer.
     if (_pendingSteps.isNotEmpty && !working) {
@@ -1087,12 +1229,19 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
 
     setState(() => working = true);
     try {
+      final calendar =
+          await const AcademicCalendarService().loadForUser(owner);
+      if (!mounted) return;
+      _calendar = calendar;
       final repository =
           EmulatorClassroomParticipation.periodRepositoryFor(owner);
       final session = GradingPeriodUiController(
         repository,
         classId,
-        ensureInitial: () => repository.ensurePeriod(classId),
+        ensureInitial: () => repository.ensurePeriod(
+          classId,
+          label: calendar.resolveForDate(DateTime.now()).label,
+        ),
       );
       await session.initialize();
       if (!mounted) {
@@ -1116,6 +1265,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                     session: session,
                     classRecord: record,
                     authService: auth,
+                    initialCalendar: _calendar,
                     onParticipation: EmulatorClassroomParticipation.enabled
                         ? _showSavedParticipation
                         : null,
@@ -1143,6 +1293,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         ),
       );
       session.dispose();
+      if (mounted && _shouldResolveNativePeriod) {
+        unawaited(_resolvePeriod(++_resolveGeneration));
+      }
     } catch (e) {
       if (mounted) message('Could not open grading periods: $e');
     } finally {
@@ -1245,6 +1398,135 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_checkingPeriod) {
+      return Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: widget.studentId == null ? 'Back to Classroom' : 'Close',
+            onPressed: () {
+              if (widget.studentId != null) {
+                Navigator.pop(context);
+              } else {
+                context.go(AppRoutes.osClassroom(widget.classId));
+              }
+            },
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: const Text('Gradebook'),
+        ),
+        body: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('Loading active grading period…'),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_periodError != null) {
+      return Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: widget.studentId == null ? 'Back to Classroom' : 'Close',
+            onPressed: () {
+              if (widget.studentId != null) {
+                Navigator.pop(context);
+              } else {
+                context.go(AppRoutes.osClassroom(widget.classId));
+              }
+            },
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: const Text('Gradebook'),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, size: 42),
+                  const SizedBox(height: 12),
+                  Text(_periodError!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      FilledButton(
+                        onPressed: () =>
+                            unawaited(_resolvePeriod(++_resolveGeneration)),
+                        child: const Text('Retry'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () {
+                          if (widget.studentId != null) {
+                            Navigator.pop(context);
+                          } else {
+                            context.go(AppRoutes.osClassroom(widget.classId));
+                          }
+                        },
+                        child: Text(widget.studentId != null
+                            ? 'Close'
+                            : 'Back to Classroom'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (_periodEntry != null) {
+      final entry = _periodEntry!;
+      final auth = Provider.of<AuthService?>(context, listen: false);
+      Widget workspace() => PeriodGradebookWorkspace(
+            session: entry.$1,
+            classRecord: entry.$2,
+            authService: auth,
+            initialCalendar: _calendar,
+            onParticipation:
+                EmulatorClassroomParticipation.enabled ? _showSavedParticipation : null,
+            onClose: () {
+              if (widget.studentId != null) {
+                Navigator.pop(context);
+              } else {
+                context.go(AppRoutes.osClassroom(widget.classId));
+              }
+            },
+            export: (bytes, name) async {
+              if (!await downloadBrowserBytes(
+                bytes,
+                name,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              )) {
+                throw StateError('Download unavailable');
+              }
+            },
+          );
+      return auth == null
+          ? workspace()
+          : ListenableBuilder(
+              listenable: auth,
+              builder: (_, __) =>
+                  auth.currentUser?.userId == entry.$2.teacherId
+                      ? workspace()
+                      : const Scaffold(
+                          body: Center(
+                            child: Text('Classroom or account changed.'),
+                          ),
+                        ),
+            );
+    }
+    if (_book == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final theme = Theme.of(context), dark = theme.brightness == Brightness.dark;
     final item = context.watch<ClassService>().getClassById(widget.classId);
     final rows = visible,
@@ -1266,9 +1548,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                 GradebookSaveState.historyIncomplete =>
                   'Score saved — history incomplete',
               };
-    final appearance = context.watch<TeacherAppearanceController?>();
-    final ambient = appearance != null && appearance.enabled &&
-        appearance.background != 'minimal' && appearance.intensity > 0;
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
     return Theme(
         data: theme,
         child: PopScope(
@@ -1283,26 +1563,25 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             }
           },
           child: Scaffold(
-            backgroundColor: Colors.transparent,
+            backgroundColor: ambient
+                ? Colors.transparent
+                : (dark ? const Color(0xff07131f) : const Color(0xffe5eff9)),
             body: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  // The original Gradebook colours remain fixed; only
-                  // background pixels become slightly translucent to show
-                  // the selected ambient pattern underneath.
-                  colors: (dark
-                      ? const [Color(0xff07131f), Color(0xff0c1d29)]
-                      : const [
-                          Color(0xffe5eff9),
-                          Color(0xfff6f9fc),
-                          Color(0xffeaf5f3),
-                        ]).map((c) => ambient
-                            ? c.withValues(alpha: 0.81)
-                            : c).toList(),
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
+              decoration: ambient
+                  ? const BoxDecoration()
+                  : BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: dark
+                            ? const [Color(0xff07131f), Color(0xff0c1d29)]
+                            : const [
+                                Color(0xffe5eff9),
+                                Color(0xfff6f9fc),
+                                Color(0xffeaf5f3),
+                              ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
               child: SafeArea(
                 child: Center(
                   child: ConstrainedBox(
@@ -1312,7 +1591,22 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Wrap(
+                          Container(
+                            decoration: ambient
+                                ? BoxDecoration(
+                                    color: theme.colorScheme.surface
+                                        .withValues(alpha: 0.92),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: theme.colorScheme.outlineVariant,
+                                    ),
+                                  )
+                                : null,
+                            padding: ambient
+                                ? const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10)
+                                : EdgeInsets.zero,
+                            child: Wrap(
                             alignment: WrapAlignment.spaceBetween,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             spacing: 16,
@@ -1416,6 +1710,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                                 ],
                               ),
                             ],
+                          ),
                           ),
                           const SizedBox(height: 16),
                           Container(

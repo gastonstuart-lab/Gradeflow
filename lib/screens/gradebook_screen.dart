@@ -59,6 +59,7 @@ class _GradebookScreenState extends State<GradebookScreen> {
   final Map<String, FocusNode> _scoreFocusNodes = {};
   final Map<String, GlobalKey> _scoreRowKeys = {};
   final Set<String> _autoEnsuredCategories = <String>{};
+  bool _initialLoadComplete = false;
   int? _activeRowIndex;
 
   Future<bool> _confirmLeaveIfSaving() async {
@@ -309,6 +310,18 @@ class _GradebookScreenState extends State<GradebookScreen> {
     });
   }
 
+  List<GradeItem> _sortGradeItems(Iterable<GradeItem> items) {
+    final sorted = items.toList()
+      ..sort((a, b) {
+        final byCreated = a.createdAt.compareTo(b.createdAt);
+        if (byCreated != 0) return byCreated;
+        final byName = a.name.compareTo(b.name);
+        if (byName != 0) return byName;
+        return a.gradeItemId.compareTo(b.gradeItemId);
+      });
+    return sorted;
+  }
+
   Future<void> _loadData() async {
     final studentService = context.read<StudentService>();
     final categoryService = context.read<GradingCategoryService>();
@@ -331,12 +344,12 @@ class _GradebookScreenState extends State<GradebookScreen> {
     if (categories.isNotEmpty) {
       selectedCategoryId ??= categories.first.categoryId;
       if (selectedCategoryId != null) {
-        final refreshed = gradeItemService.gradeItems
-            .where(
-                (g) => g.categoryId == selectedCategoryId && !_isHiddenItem(g))
-            .toList()
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        final refreshed = _sortGradeItems(
+          gradeItemService.gradeItems.where(
+              (g) => g.categoryId == selectedCategoryId && !_isHiddenItem(g)),
+        );
         if (refreshed.isEmpty) {
+          _autoEnsuredCategories.add(selectedCategoryId!);
           await _ensureFirstItemForCategory(selectedCategoryId!);
           if (!mounted) return;
         }
@@ -344,12 +357,12 @@ class _GradebookScreenState extends State<GradebookScreen> {
     }
     if (mounted) {
       setState(() {
+        _initialLoadComplete = true;
         if (selectedCategoryId != null) {
-          final firstItems = gradeItemService.gradeItems
-              .where((g) =>
-                  g.categoryId == selectedCategoryId && !_isHiddenItem(g))
-              .toList()
-            ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          final firstItems = _sortGradeItems(
+            gradeItemService.gradeItems.where(
+                (g) => g.categoryId == selectedCategoryId && !_isHiddenItem(g)),
+          );
           selectedGradeItemId ??=
               firstItems.isNotEmpty ? firstItems.first.gradeItemId : null;
         }
@@ -599,12 +612,12 @@ class _GradebookScreenState extends State<GradebookScreen> {
   void _openQuickGradeSheet(int startIndex) {
     final students = context.read<StudentService>().students;
     if (selectedGradeItemId == null || students.isEmpty) return;
-    final items = context
-        .read<GradeItemService>()
-        .gradeItems
-        .where((g) => g.categoryId == selectedCategoryId && !_isHiddenItem(g))
-        .toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final items = _sortGradeItems(
+      context
+          .read<GradeItemService>()
+          .gradeItems
+          .where((g) => g.categoryId == selectedCategoryId && !_isHiddenItem(g)),
+    );
     if (items.isEmpty) return;
 
     showModalBottomSheet(
@@ -788,15 +801,15 @@ class _GradebookScreenState extends State<GradebookScreen> {
         .firstOrNull;
 
     final categoryItems = selectedCategoryId != null
-        ? (gradeItemService.gradeItems
-            .where(
-                (g) => g.categoryId == selectedCategoryId && !_isHiddenItem(g))
-            .toList()
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt)))
+        ? _sortGradeItems(
+            gradeItemService.gradeItems.where(
+                (g) => g.categoryId == selectedCategoryId && !_isHiddenItem(g)),
+          )
         : <GradeItem>[];
 
     // Safety net: if a category is selected but still has no items, auto-create the first once
-    if (selectedCategoryId != null &&
+    if (_initialLoadComplete &&
+        selectedCategoryId != null &&
         categoryItems.isEmpty &&
         !_autoEnsuredCategories.contains(selectedCategoryId)) {
       _autoEnsuredCategories.add(selectedCategoryId!);
@@ -866,6 +879,17 @@ class _GradebookScreenState extends State<GradebookScreen> {
               final ok = await scores.undoLastChange(userId, widget.classId);
               if (!mounted) return;
               if (ok) {
+                for (final entry in _controllers.entries) {
+                  final sep = entry.key.indexOf('::');
+                  if (sep <= 0) continue;
+                  final gid = entry.key.substring(0, sep);
+                  final sid = entry.key.substring(sep + 2);
+                  final text = _scoreFieldText(scores.getScore(sid, gid)?.score);
+                  if (entry.value.text != text) {
+                    entry.value.text = text;
+                  }
+                }
+                setState(() {});
                 _showSuccess('Undid last score change');
               } else {
                 _showError('Nothing to undo');
@@ -1442,40 +1466,43 @@ class _GradebookFlatSurface extends StatelessWidget {
       onTap: onTap,
       child: child,
     );
-    if (!isActive) return surface;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    // Always keep the same Stack wrapper around `surface` so toggling `isActive`
+    // never unmounts/remounts descendant `TextField` / `EditableText` states on focus.
     return Stack(
       children: [
         surface,
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(
-                  alpha: isDark ? 0.08 : 0.07,
-                ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 0,
-          top: 0,
-          bottom: 0,
-          child: IgnorePointer(
-            child: Container(
-              width: 3,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.75),
-                borderRadius: const BorderRadius.horizontal(
-                  right: Radius.circular(1.5),
+        if (isActive) ...[
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withValues(
+                    alpha: isDark ? 0.08 : 0.07,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
                 ),
               ),
             ),
           ),
-        ),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: Container(
+                width: 3,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.75),
+                  borderRadius: const BorderRadius.horizontal(
+                    right: Radius.circular(1.5),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1921,6 +1948,7 @@ class _ScoreEntryRowState extends State<_ScoreEntryRow> {
 
     return Semantics(
       container: true,
+      explicitChildNodes: true,
       label: rowLabel,
       child: _GradebookFlatSurface(
         isActive: widget.isActive,
@@ -1992,14 +2020,17 @@ class _ScoreEntryRowState extends State<_ScoreEntryRow> {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 140),
                   curve: Curves.easeOutCubic,
-                  padding: widget.isActive
-                      ? const EdgeInsets.symmetric(horizontal: 1, vertical: 1)
-                      : EdgeInsets.zero,
-                  decoration: widget.isActive
-                      ? BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: activeFieldBorder),
-                          boxShadow: [
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 1, vertical: 1),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: widget.isActive
+                          ? activeFieldBorder
+                          : Colors.transparent,
+                    ),
+                    boxShadow: widget.isActive
+                        ? [
                             BoxShadow(
                               color: theme.colorScheme.primary.withValues(
                                 alpha: theme.brightness == Brightness.dark
@@ -2009,9 +2040,9 @@ class _ScoreEntryRowState extends State<_ScoreEntryRow> {
                               blurRadius: 8,
                               spreadRadius: 0.5,
                             ),
-                          ],
-                        )
-                      : null,
+                          ]
+                        : null,
+                  ),
                   child: TextField(
                     controller: widget.controller,
                     focusNode: widget.focusNode,

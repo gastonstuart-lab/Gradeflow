@@ -177,4 +177,63 @@ void main() {
     expect(allowed(enabled: false, host: 'gradeflow-20260113.web.app'), isTrue);
     expect(allowed(enabled: false, host: 'localhost'), isTrue);
   });
+
+  test('permits truncated team-scoped Vercel URLs only in synthetic preview mode',
+      () {
+    for (final host in const [
+      'gradeflow-pr173-full-review.vercel.app',
+      'gradeflow-pr173-full-rev-git-91551d-gastonstuart-4233s-projects.vercel.app',
+      'gradeflow-pr173-full-rev-git-b7d3f1-gastonstuart-4233s-projects.vercel.app',
+    ]) {
+      expect(
+        GradeFlowExistingProjectPreview.mayStart(
+          enabled: true,
+          stagingEnabled: false,
+          emulatorEnabled: false,
+          isWeb: true,
+          projectId: project,
+          originHost: host,
+          expectedChannel: 'classroom-experience-review',
+          syntheticPreviewOnly: true,
+        ),
+        isTrue,
+        reason: 'expected Vercel preview host to pass in synthetic mode: $host',
+      );
+      expect(
+        GradeFlowExistingProjectPreview.mayStart(
+          enabled: true,
+          stagingEnabled: false,
+          emulatorEnabled: false,
+          isWeb: true,
+          projectId: project,
+          originHost: host,
+          expectedChannel: 'classroom-experience-review',
+          syntheticPreviewOnly: false,
+        ),
+        isFalse,
+        reason: 'Vercel host must stay blocked outside synthetic mode: $host',
+      );
+    }
+
+    for (final blocked in const [
+      'gradeflow-pr173-full-rev-evil.vercel.app',
+      'gradeflow-pr173-full-review-other.vercel.app',
+      'gradeflow-20260113.web.app',
+    ]) {
+      expect(
+        GradeFlowExistingProjectPreview.mayStart(
+          enabled: true,
+          stagingEnabled: false,
+          emulatorEnabled: false,
+          isWeb: true,
+          projectId: project,
+          originHost: blocked,
+          expectedChannel: 'classroom-experience-review',
+          syntheticPreviewOnly: true,
+        ),
+        isFalse,
+        reason: 'unexpected host must fail closed: $blocked',
+      );
+    }
+  });
 }

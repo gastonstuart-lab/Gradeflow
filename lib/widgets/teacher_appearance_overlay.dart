@@ -1,6 +1,8 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:gradeflow/os/os_controller.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
@@ -14,25 +16,103 @@ class TeacherAppearanceOverlay extends StatelessWidget {
     required this.pointer,
     this.attenuation = 1.0,
     this.teachMode = false,
+    this.presenterMode = false,
   });
+
+  /// Shared workspace convention: normal workspace Scaffolds expose the active
+  /// shell wallpaper through a transparent background, while disabled/minimal
+  /// appearance and protected teaching/presenter surfaces keep [fallback].
+  static bool showsWorkspaceWallpaper(
+    BuildContext context, {
+    bool protectedSurface = false,
+  }) {
+    if (protectedSurface) return false;
+    final settings = context.watch<TeacherAppearanceController?>();
+    final os = Provider.of<GradeFlowOSController?>(context);
+    return TeacherAppearanceController.hasVisibleAmbient(
+      settings,
+      presenterMode: os?.presenterMode ?? false,
+    );
+  }
+
+  static Color scaffoldColor(
+    BuildContext context,
+    Color fallback, {
+    bool protectedSurface = false,
+  }) =>
+      showsWorkspaceWallpaper(context, protectedSurface: protectedSurface)
+          ? Colors.transparent
+          : fallback;
 
   final ValueListenable<Offset?> pointer;
   final double attenuation;
   final bool teachMode;
+  final bool presenterMode;
 
   @override
   Widget build(BuildContext context) {
     // OS shell is also rendered in isolated widget tests and design previews.
     // Missing preferences should behave exactly like the original no-effect UI.
     final settings = context.watch<TeacherAppearanceController?>();
-    if (settings == null) return const SizedBox.expand();
-    final amount = settings.intensity * attenuation.clamp(0.0, 1.0);
-    if (!settings.enabled || settings.background == 'minimal' ||
-        amount <= 0 || (teachMode && !settings.showInTeachMode)) {
+    if (!TeacherAppearanceController.hasVisibleAmbient(
+          settings,
+          teachMode: teachMode,
+          presenterMode: presenterMode,
+        ) ||
+        settings == null) {
       return const SizedBox.expand();
     }
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final amount = settings.intensity * attenuation.clamp(0.0, 1.0);
+    final isCustomPhoto =
+        settings.background == 'custom' && settings.customImageBytes != null;
+    final reducedMotion =
+        settings.reducedMotion || MediaQuery.disableAnimationsOf(context);
     final brightness = Theme.of(context).brightness;
+    final light = brightness == Brightness.light;
+
+    if (isCustomPhoto) {
+      final imageBytes = settings.customImageBytes!;
+      final scrimAlpha = settings.contrastProtection
+          ? (settings.overlayOpacity.clamp(0.18, 0.85))
+          : settings.overlayOpacity.clamp(0.0, 0.85);
+      final scrimColor = light
+          ? Colors.white.withValues(alpha: scrimAlpha)
+          : const Color(0xFF070D18).withValues(alpha: scrimAlpha);
+
+      Widget imageLayer = Transform.scale(
+        scale: settings.imageZoom,
+        alignment: Alignment(settings.imageAlignmentX, settings.imageAlignmentY),
+        child: Image.memory(
+          imageBytes,
+          fit: BoxFit.cover,
+          alignment: Alignment(settings.imageAlignmentX, settings.imageAlignmentY),
+          gaplessPlayback: true,
+        ),
+      );
+      if (settings.imageBlur > 0.25) {
+        imageLayer = ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: settings.imageBlur,
+            sigmaY: settings.imageBlur,
+          ),
+          child: imageLayer,
+        );
+      }
+
+      return IgnorePointer(
+        ignoring: true,
+        child: RepaintBoundary(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ClipRect(child: imageLayer),
+              if (scrimAlpha > 0) ColoredBox(color: scrimColor),
+            ],
+          ),
+        ),
+      );
+    }
+
     return IgnorePointer(
       ignoring: true,
       child: RepaintBoundary(
@@ -43,7 +123,7 @@ class TeacherAppearanceOverlay extends StatelessWidget {
               background: settings.background,
               accent: settings.backgroundGlowColor,
               strength: amount,
-              light: brightness == Brightness.light,
+              light: light,
               pointer: reducedMotion ? null : position,
             ),
             size: Size.infinite,
@@ -82,7 +162,46 @@ class _AmbientPainter extends CustomPainter {
       case 'aurora':
         _paintAurora(canvas, size);
         break;
+      case 'sky':
+        _paintGradientPreset(
+          canvas,
+          size,
+          light
+              ? const [Color(0xFFDBEAFE), Color(0xFFE0F2FE)]
+              : const [Color(0xFF0F213E), Color(0xFF16325B)],
+        );
+        break;
+      case 'meadow':
+        _paintGradientPreset(
+          canvas,
+          size,
+          light
+              ? const [Color(0xFFDCFCE7), Color(0xFFCCFBF1)]
+              : const [Color(0xFF0E2A22), Color(0xFF13382F)],
+        );
+        break;
     }
+  }
+
+  void _paintGradientPreset(
+    Canvas canvas,
+    Size size,
+    List<Color> colors,
+  ) {
+    final alpha = (strength * 0.55).clamp(0.08, 0.55);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors[0].withValues(alpha: alpha),
+            colors[1].withValues(alpha: alpha * 0.8),
+            accent.withValues(alpha: alpha * 0.25),
+          ],
+        ).createShader(Offset.zero & size),
+    );
   }
 
   void _paintBoxes(Canvas canvas, Size size) {

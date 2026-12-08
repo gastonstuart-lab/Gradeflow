@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/components/academic_calendar_dialog.dart';
 import 'package:gradeflow/components/drive_file_picker_dialog.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/models/class.dart';
@@ -23,6 +24,7 @@ import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
 import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/theme.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 enum _InboxSource {
   computer,
@@ -666,8 +668,13 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
     final userId = _storageUserId(auth);
     final dark = context.isDark;
 
+    final showWallpaper =
+        TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+
     return Scaffold(
-      backgroundColor: OSColors.appBackground(dark),
+      backgroundColor: showWallpaper
+          ? Colors.transparent
+          : OSColors.appBackground(dark),
       body: SafeArea(
         bottom: false,
         child: userId == null
@@ -681,10 +688,19 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
                     padding: const EdgeInsets.fromLTRB(24, 28, 24, 172),
                     sliver: SliverList(
                       delegate: SliverChildListDelegate.fixed([
-                        _KnowledgeHubHeader(
-                          busy: _busy,
-                          onBack: () => context.go(AppRoutes.osHome),
-                        ),
+                        if (showWallpaper)
+                          _HubGlassCard(
+                            padding: const EdgeInsets.all(20),
+                            child: _KnowledgeHubHeader(
+                              busy: _busy,
+                              onBack: () => context.go(AppRoutes.osHome),
+                            ),
+                          )
+                        else
+                          _KnowledgeHubHeader(
+                            busy: _busy,
+                            onBack: () => context.go(AppRoutes.osHome),
+                          ),
                         const SizedBox(height: 28),
                         _KnowledgeHubContent(
                           busy: _busy,
@@ -1228,7 +1244,38 @@ class _AddSchoolDataCard extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(height: 34),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ActionChip(
+                key: const ValueKey('kh-dest-timetable'),
+                avatar: const Icon(Icons.schedule_rounded, size: 16),
+                label: const Text('Weekly teaching schedule → Home & Planner'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+              ActionChip(
+                key: const ValueKey('kh-dest-events'),
+                avatar: const Icon(Icons.event_note_rounded, size: 16),
+                label: const Text('Term dates & events → Planner'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+              ActionChip(
+                key: const ValueKey('kh-dest-pupils'),
+                avatar: const Icon(Icons.people_outline_rounded, size: 16),
+                label: const Text('Class list file → Students'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+              ActionChip(
+                key: const ValueKey('kh-dest-marks'),
+                avatar: const Icon(Icons.grading_rounded, size: 16),
+                label: const Text('Assessment sheet → Gradebook'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
           _SourceCardsGrid(
             busy: busy,
             onUploadFromComputer: onUploadFromComputer,
@@ -1243,7 +1290,7 @@ class _AddSchoolDataCard extends StatelessWidget {
           ),
           const SizedBox(height: WorkspaceSpacing.lg),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Icon(
                 Icons.auto_awesome_rounded,
@@ -1259,6 +1306,18 @@ class _AddSchoolDataCard extends StatelessWidget {
                     height: 1.35,
                   ),
                 ),
+              ),
+              const SizedBox(width: WorkspaceSpacing.sm),
+              OutlinedButton.icon(
+                key: const ValueKey('knowledge-hub-calendar-btn'),
+                onPressed: () {
+                  final uid = context.read<AuthService>().currentUser?.userId;
+                  if (uid == null) return;
+                  showAcademicCalendarDialog(context, userId: uid);
+                },
+                icon: const Icon(Icons.date_range_outlined, size: 16),
+                label: const Text('Grading cycle dates'),
+                style: WorkspaceButtonStyles.outlined(context),
               ),
             ],
           ),
@@ -1753,7 +1812,22 @@ class _InboxPermissionBanner extends StatelessWidget {
           ),
           const SizedBox(width: WorkspaceSpacing.md),
           OutlinedButton(
-            onPressed: null,
+            key: const ValueKey('knowledge-hub-learn-more-btn'),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('School shared folders & privacy'),
+                content: const Text(
+                  'Files you upload from your computer or Google Drive stay scoped to your signed-in account unless your school explicitly provisions a shared folder. School-wide search stays off until approved by your administrator.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
             style: WorkspaceButtonStyles.outlined(context),
             child: const Text('Learn more'),
           ),

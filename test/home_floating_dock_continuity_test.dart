@@ -155,11 +155,27 @@ void main() {
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(1440, 680);
     await tester.pumpAndSettle();
-    final plannerBottom = tester.getBottomLeft(find.byKey(week)).dy;
-    expect(plannerBottom,
-        lessThan(680 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin));
+    // When the left column runs out of vertical room above the dock, the
+    // page switches to the usable stacked layout and scrolls cleanly above it.
+    expect(tester.getTopLeft(find.byKey(calendar)).dy,
+        greaterThan(tester.getBottomLeft(find.byKey(shelf)).dy));
+    expect(tester.getTopLeft(find.byKey(week)).dy,
+        greaterThan(tester.getBottomLeft(find.byKey(calendar)).dy));
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
     expect(
-        tester.getBottomLeft(find.byKey(shelf)).dy, greaterThan(plannerBottom));
+      tester.getBottomLeft(find.text('End of Home')).dy,
+      closeTo(680 - 12 - OSSpacing.dockHeight - OSSpacing.dockBottomMargin, 1),
+    );
+    // Resizing back up without reloading restores the aligned two-column layout.
+    scroll.position.jumpTo(0);
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byKey(calendar)).dy,
+        tester.getTopLeft(find.byKey(hero)).dy);
+    expect(tester.getBottomLeft(find.byKey(week)).dy,
+        closeTo(tester.getBottomLeft(find.byKey(shelf)).dy, 1));
     expect(tester.takeException(), isNull);
   });
 }

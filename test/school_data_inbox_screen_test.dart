@@ -3,9 +3,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/models/user.dart';
+import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/providers/app_providers.dart';
 import 'package:gradeflow/screens/school_data_inbox_screen.dart';
 import 'package:gradeflow/services/file_import_service.dart';
+import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
@@ -334,5 +337,97 @@ void main() {
     );
     expect(find.text('Choose file'), findsOneWidget);
     expect(find.text('What are you importing?'), findsNothing);
+    expect(find.byKey(const ValueKey('kh-dest-timetable')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kh-dest-events')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kh-dest-pupils')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kh-dest-marks')), findsOneWidget);
   });
+
+  test('Knowledge Hub weekly timetable inspection detects periods cleanly and class route helpers match', () {
+    final csvBytes = Uint8List.fromList(utf8.encode(
+      'Time,Monday,Tuesday,Wednesday,Thursday,Friday\n'
+      '08:20-09:05,J1A English,,,,\n'
+      '09:15-10:00,,J2B Homeroom,,,\n',
+    ));
+    final inspection = HomeWeeklyTimetableService.inspectDraftBytes(
+      filename: 'teacher-weekly-timetable.csv',
+      bytes: csvBytes,
+    );
+    expect(inspection.draft.entries, hasLength(2));
+    expect(AppRoutes.osClassStudents('cls-1'), '/os/class/cls-1/students');
+    expect(AppRoutes.osClassExams('cls-1'), '/os/class/cls-1/exams');
+    expect(AppRoutes.osPlanner, '/os/planner');
+  });
+
+  testWidgets('Knowledge Hub Learn more and Grading cycle dates dialogs open cleanly',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final auth = _FakeKnowledgeHubAuth();
+    addTearDown(auth.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<GoogleAuthService>(create: (_) => GoogleAuthService()),
+          Provider<GoogleDriveService>(create: (_) => GoogleDriveService()),
+          ChangeNotifierProvider<AuthService>.value(value: auth),
+          ChangeNotifierProvider<ClassService>(create: (_) => ClassService()),
+          ChangeNotifierProvider<ThemeModeNotifier>(
+            create: (_) => ThemeModeNotifier(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: darkTheme,
+          home: const SchoolDataInboxScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final calBtn = find.byKey(const ValueKey('knowledge-hub-calendar-btn'));
+    await Scrollable.ensureVisible(
+      tester.element(calBtn),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(calBtn);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('Cancel').first);
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Learn more'),
+      360,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Learn more'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+}
+
+class _FakeKnowledgeHubAuth extends AuthService {
+  final User _user = User(
+    userId: 'kh-teacher',
+    email: 'kh@school.edu.tw',
+    fullName: 'Knowledge Teacher',
+    createdAt: DateTime(2026, 12, 8),
+    updatedAt: DateTime(2026, 12, 8),
+  );
+
+  @override
+  bool get isInitialized => true;
+
+  @override
+  bool get isLoading => false;
+
+  @override
+  bool get isAuthenticated => true;
+
+  @override
+  User? get currentUser => _user;
 }

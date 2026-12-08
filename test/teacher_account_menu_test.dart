@@ -52,21 +52,43 @@ void main() {
 
     await tester.tap(find.text('Appearance & colours'));
     await tester.pumpAndSettle();
-    expect(find.text('Background glow colour'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Neon boxes'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Neon boxes'), findsOneWidget);
     await tester.tap(find.text('Neon boxes'));
     await tester.pumpAndSettle();
     expect(appearance.background, 'boxes');
+
+    await tester.scrollUntilVisible(
+      find.text('Background glow colour'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Background glow colour'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Advanced options'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(find.text('Advanced options'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Advanced options'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Background intensity'), findsOneWidget);
+    expect(find.textContaining('Background intensity:'), findsOneWidget);
     expect(find.text('Sign out'), findsNothing);
 
     // The Done label must stay readable and use the ORIGINAL Material UI
     // palette, regardless of the teacher's background glow colour.
     final doneFinder = find.byKey(const Key('teacher-appearance-done'));
+    await tester.scrollUntilVisible(
+      doneFinder,
+      -260,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(doneFinder);
     await tester.pumpAndSettle();
     final donePalette = Theme.of(tester.element(doneFinder)).colorScheme;
@@ -169,16 +191,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('teacher-account-modal-panel')), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Dark'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
     expect(theme.themeMode, ThemeMode.dark);
     expect(plannerTaps, 0);
-    expect(find.text('Background glow colour'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Neon boxes'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Neon boxes'));
     await tester.pumpAndSettle();
     expect(appearance.background, 'boxes');
     expect(plannerTaps, 0);
+
+    await tester.scrollUntilVisible(
+      find.text('Background glow colour'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Background glow colour'), findsOneWidget);
 
     final cyanChoice = find.bySemanticsLabel('Use cyan colour');
     await tester.ensureVisible(cyanChoice);
@@ -188,7 +226,13 @@ void main() {
     expect(appearance.accent, 'cyan');
     expect(plannerTaps, 0);
 
-    await tester.tap(find.text('Done'));
+    final doneFinder = find.byKey(const Key('teacher-appearance-done'));
+    await tester.scrollUntilVisible(
+      doneFinder,
+      -260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(doneFinder);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('teacher-account-modal-panel')), findsNothing);
     expect(plannerTaps, 0);
