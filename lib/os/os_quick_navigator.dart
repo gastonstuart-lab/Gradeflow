@@ -239,6 +239,17 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
     }
     final route = dest.route;
     if (router != null && route != null) {
+      if (dest.id == QuickNavigatorId.whiteboard) {
+        final activeClassId = (controller.activeClassId ?? '').trim();
+        final target = Uri(
+          path: route,
+          queryParameters: {
+            if (activeClassId.isNotEmpty) 'classId': activeClassId,
+          },
+        ).toString();
+        router.go(target);
+        return;
+      }
       router.go(route);
     }
   }

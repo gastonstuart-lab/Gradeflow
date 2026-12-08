@@ -31,33 +31,41 @@ class TimeSlotTimetable extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     const gridHeight = (endHour - startHour) * 60.0;
+    final dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    final headerBg = Color.alphaBlend(
+      theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+      theme.colorScheme.surface,
+    );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              SizedBox(
-                  width: 80,
-                  child: Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Text('Time',
-                          style: theme.textTheme.labelSmall
-                              ?.copyWith(fontWeight: FontWeight.bold)))),
-              for (int day = 0; day < 5; day++)
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
                 SizedBox(
-                  width: 180,
-                  child: Container(
-                    padding: EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer
-                          .withValues(alpha: 0.3),
-                      border: Border(
-                          bottom: BorderSide(
-                              color: theme.colorScheme.outlineVariant)),
-                    ),
+                    width: 80,
+                    child: Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Text('Time',
+                            style: theme.textTheme.labelSmall
+                                ?.copyWith(fontWeight: FontWeight.bold)))),
+                for (int day = 0; day < 5; day++)
+                  SizedBox(
+                    width: 180,
+                    child: Container(
+                      padding: EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: headerBg,
+                        border: Border(
+                            bottom: BorderSide(
+                                color: theme.colorScheme.outlineVariant)),
+                      ),
                     child: Center(
                       child: Text(
                         dayNames[day],
@@ -140,7 +148,8 @@ class TimeSlotTimetable extends StatelessWidget {
           ),
         ),
       ],
-    );
+    ),
+  );
   }
 
   List<Widget> _buildClassBlocks(ThemeData theme, int dayOfWeek) {
@@ -160,6 +169,10 @@ class TimeSlotTimetable extends StatelessWidget {
       final heightPx = (durationMin / 60) * 60;
 
       final classColor = timetableColorForClassTitle(cls.title);
+      final blockSurface = Color.alphaBlend(
+        classColor.withValues(alpha: 0.18),
+        theme.colorScheme.surface,
+      );
 
       return Positioned(
         top: topPx,
@@ -168,7 +181,7 @@ class TimeSlotTimetable extends StatelessWidget {
         height: heightPx.clamp(30, 500),
         child: Container(
           decoration: BoxDecoration(
-            color: classColor.withValues(alpha: 0.18),
+            color: blockSurface,
             border: Border.all(color: classColor, width: 2),
             borderRadius: BorderRadius.circular(6),
           ),
