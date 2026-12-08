@@ -4,6 +4,29 @@
 
 Equipment stays hidden in live until the real shared reservation, device checkout/return and permissions are built and tested. This is an explicit deferral, not completion. Keep Equipment out of the active hotfix. Continue the existing Antigravity job; do not start another. First ship the smallest verified saved-participation recovery and verify prior grades/vault without changing real records. Next consolidate the Class/Student tools split and readable Planner/Communication backgrounds into one visual pass. Keep the Whiteboard navigation work tracked with board/PDF preservation; it must not hold up the participation recovery. No broad re-audit, duplicate builds or premature production changes. Preserve separate owner approval for the exact protected release.
 
+## Recovery candidate ready for review — restore Private participation & Grading periods (`395dcab`, Draft PR `#220`, 8 December 2026)
+
+**Status: verified draft [PR #220](https://github.com/gastonstuart-lab/Gradeflow/pull/220) on `fix/restore-participation-and-vault-flags` (`395dcab0b4a4ff0d16e73dd08dc725a267ea8d8d`) targeting `main` (`d9a711f`); zero merges, zero production deploys, zero rules/functions/backup/real-data changes.**
+
+- **Root cause (`d9a711f`, Hosting run `48007349477` vs working `93020e5` run `47610351125`):**
+  - Verified live `https://gradeflow-20260113.web.app/review-manifest.json` (`d9a711f`): `liveClassroomV2: True`, `features: None` (`822` files).
+  - Run `48007349477` executed `.github/workflows/publish-instructos-live-candidate-20261203.yml`, which only passed `--dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true` and silently omitted `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true` and `--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true` (whereas `93020e5` ran `.github/workflows/publish-stage2a-grading-vault-20261204.yml` with Stage 2B enabled).
+  - Backend `functions/` and `lib/repositories/firestore_grading_period_repository.dart` are unchanged (`0` diffs between `93020e5` and `d9a711f`) and 100% compatible.
+- **Smallest recovery patch (`395dcab0b4a4ff0d16e73dd08dc725a267ea8d8d`):**
+  - `.github/workflows/publish-instructos-live-candidate-20261203.yml`: Restored `--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true` and `--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true` on build/test; added `features: {'cloudGradingPeriods': True, 'cloudClassroomParticipation': True}` to manifest output and deploy-gate assertions; wired `stage2a-release-guards.test.mjs`, `provision-communication-staff.test.mjs`, `live_stage2_release_flags_test.dart`, `connected_academic_classroom_test.dart`, and `grading_period_participation_store_test.dart`.
+  - `scripts/stage2a-release-guards.test.mjs`: Added explicit regression guard preventing `publish-instructos-live-candidate-20261203.yml` from omitting any of the three live `--dart-define` flags, manifest checks, or guard test steps.
+  - `test/live_stage2_release_flags_test.dart`: Verifies all three release flags cleanly with staging/emulator modes disabled.
+- **Verification on `395dcab`:**
+  - `node --test scripts/stage2a-release-guards.test.mjs scripts/verify-hosting-release.test.mjs scripts/provision-communication-staff.test.mjs`: **25/25 passed**.
+  - `flutter analyze --no-pub`: **No issues found!** (`47.0s`).
+  - `flutter test --no-pub test/production_backend_compat_test.dart`: **3/3 passed**.
+  - `flutter test --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true test/live_classroom_release_mode_test.dart test/live_stage2_release_flags_test.dart test/connected_academic_classroom_test.dart test/grading_period_participation_store_test.dart test/classroom_surface_test.dart test/period_gradebook_workspace_test.dart`: **46/46 passed** (synthetic deduction -> reload -> Gradebook -> separate Undo -> prior-period vault & historical Excel read).
+  - `npm --prefix functions run test`: **13/13 passed**.
+  - Signed-in Auth + Firestore Rules + Cloud Functions Emulator check (`staging-tests/grading-periods-participation-emulator.test.mjs`): **PASS 1..7** (ensure/adopt, read-only rules, rollover sealing & replay CAS, `updateActiveGradingPeriod`, `recordClassroomParticipation` start/deduct/undo, backup/restore parity, archived vault survival).
+- **Remaining blockers before live recovery cutover:**
+  1. PR `#220` CI check completion and Stuart's approval to merge `#220` into `main` (and separate owner approval to dispatch protected production Hosting cutover — `publish-instructos-live-candidate-20261203.yml` or `publish-stage2a-grading-vault-20261204.yml` with Stage 2B — when ready).
+  2. **Queued UI follow-up (next separate patch, tracked below):** Class/Student tools split (keeping Present projection private), Planner & Communication wallpaper readability/contrast, and Whiteboard workspace integration without risking current boards or PDF drafts.
+
 ## Live navigation gap — Whiteboard & PDF leaves the workspace (8 December 2026)
 
 Owner confirmed the Whiteboard shortcut opens standalone `/teaching-studio/` without the Quick Navigator or workspace dock. The bottom links open another tab to keep the board alive. Integrate the existing Studio into the normal teacher workspace, retaining the left sidebar/dock and return to the originating class without accumulating tabs. Keep an explicit standalone/full-screen mode for projection and preserve existing direct links. Do not replace the Studio or route to the legacy Teach Stage. Protect current local autosave and existing boards/PDF annotations: verify drawing or annotating, navigating to Classroom/Planner and back, and reopening older saved work on the same origin. Preserve class context without placing private panels in projection mode. Queue behind the saved-participation recovery; verify on synthetic data and no production change without approval.
