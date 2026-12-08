@@ -1,22 +1,64 @@
-import 'dart:ui_web' as ui;
+import 'dart:js_interop';
 
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
 bool openTeachingStudio(Uri uri) {
-  // Replace the transit route so browser Back returns to the originating page.
   web.window.location.replace(uri.toString());
   return true;
 }
 
-Widget? buildEmbeddedTeachingStudioFrame({required Uri uri, Key? key}) {
-  return _EmbeddedTeachingStudioFrame(key: key, uri: uri);
+// Moving or unmounting a DOM iframe reloads its documents. Keep each class's
+// private Studio in this tab, and only move its viewport, never its DOM node.
+final _frames = <String, web.HTMLIFrameElement>{};
+String? _sessionOwner;
+
+final _warnBeforeClosing = ((web.BeforeUnloadEvent event) {
+  for (final frame in _frames.values) {
+    if (frame.contentDocument?.documentElement?.getAttribute(
+          'data-gradeflow-has-work',
+        ) ==
+        'true') {
+      event.preventDefault();
+      event.returnValue = '';
+      return;
+    }
+  }
+}).toJS;
+
+void updateTeachingStudioSessionOwner(String? owner) {
+  if (_sessionOwner == owner) return;
+  for (final frame in _frames.values) {
+    frame.remove();
+  }
+  _frames.clear();
+  web.window.removeEventListener('beforeunload', _warnBeforeClosing);
+  _sessionOwner = owner;
 }
 
+Widget? buildEmbeddedTeachingStudioFrame({
+  required Uri uri,
+  Key? key,
+  bool visible = true,
+  bool dark = false,
+}) => _EmbeddedTeachingStudioFrame(
+  key: key,
+  uri: uri,
+  visible: visible,
+  dark: dark,
+);
+
 class _EmbeddedTeachingStudioFrame extends StatefulWidget {
-  const _EmbeddedTeachingStudioFrame({super.key, required this.uri});
+  const _EmbeddedTeachingStudioFrame({
+    super.key,
+    required this.uri,
+    required this.visible,
+    required this.dark,
+  });
 
   final Uri uri;
+  final bool visible;
+  final bool dark;
 
   @override
   State<_EmbeddedTeachingStudioFrame> createState() =>
@@ -25,37 +67,70 @@ class _EmbeddedTeachingStudioFrame extends StatefulWidget {
 
 class _EmbeddedTeachingStudioFrameState
     extends State<_EmbeddedTeachingStudioFrame> {
-  late final String _viewType;
-  web.HTMLIFrameElement? _iframe;
+  web.HTMLIFrameElement? _frame;
+  bool _layoutQueued = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _viewType =
-        'teaching-studio-${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(this)}';
-    ui.platformViewRegistry.registerViewFactory(_viewType, (int _) {
-      final iframe = web.HTMLIFrameElement()
-        ..src = widget.uri.toString()
-        ..title = 'GradeFlow Teaching Studio'
-        ..style.border = 'none'
-        ..style.width = '100%'
-        ..style.height = '100%'
-        ..allow = 'clipboard-read; clipboard-write';
-      _iframe = iframe;
-      return iframe;
+  void _hide() {
+    final frame = _frame;
+    if (frame == null) return;
+    frame.style.visibility = 'hidden';
+    frame.style.pointerEvents = 'none';
+    frame.setAttribute('inert', '');
+  }
+
+  void _positionAfterFrame() {
+    if (_layoutQueued) return;
+    _layoutQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _layoutQueued = false;
+      if (!mounted || !widget.visible || _sessionOwner == null) return;
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) return;
+      final offset = box.localToGlobal(Offset.zero);
+      if (!offset.isFinite || box.size.isEmpty) return;
+      final key = widget.uri.toString();
+      final frame = _frames.putIfAbsent(key, () {
+        final body = web.document.body!;
+        final created = web.HTMLIFrameElement()
+          ..src = key
+          ..title = 'Whiteboard and PDF'
+          ..allow = 'clipboard-read; clipboard-write; fullscreen'
+          ..setAttribute(
+            'style',
+            'position:fixed;z-index:2;border:0;background:transparent;'
+                'visibility:hidden;pointer-events:none',
+          );
+        body.appendChild(created);
+        web.window.addEventListener('beforeunload', _warnBeforeClosing);
+        return created;
+      });
+      _frame = frame;
+      frame.style
+        ..left = '${offset.dx}px'
+        ..top = '${offset.dy}px'
+        ..width = '${box.size.width}px'
+        ..height = '${box.size.height}px'
+        ..colorScheme = widget.dark ? 'dark' : 'light'
+        ..visibility = 'visible'
+        ..pointerEvents = 'auto';
+      frame.removeAttribute('inert');
     });
   }
 
   @override
-  void didUpdateWidget(covariant _EmbeddedTeachingStudioFrame oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.uri.toString() != widget.uri.toString()) {
-      _iframe?.src = widget.uri.toString();
-    }
+  void dispose() {
+    _hide();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return HtmlElementView(viewType: _viewType);
+    if (!widget.visible) _hide();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (widget.visible) _positionAfterFrame();
+        return const SizedBox.expand();
+      },
+    );
   }
 }

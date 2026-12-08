@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gradeflow/platform/teaching_studio_navigation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -171,6 +172,10 @@ class _MyAppState extends State<MyApp> {
               }
             });
           }
+
+          updateTeachingStudioSessionOwner(authService.isAuthenticated
+              ? authService.currentUser?.userId ?? 'local-session'
+              : null);
 
           // On a deep link or browser refresh, restore the Firebase session
           // before constructing GoRouter. Otherwise the first redirect sees

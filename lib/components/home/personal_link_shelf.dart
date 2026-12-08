@@ -597,18 +597,36 @@ class _ShelfState extends State<_Shelf> {
                                           hintText: 'Find a tool or website…'),
                                       onChanged: (_) => setDialog(() {})),
                                   const SizedBox(height: 12),
-                                  Wrap(spacing: 6, runSpacing: 4, children: [
-                                    for (final cat in [
-                                      'All',
-                                      'Pinned',
-                                      ...book.categories
-                                    ])
-                                      ChoiceChip(
-                                          label: Text(cat),
-                                          selected: category == cat,
-                                          onSelected: (_) =>
-                                              setDialog(() => category = cat))
-                                  ]),
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: SizedBox(
+                                      width: 240,
+                                      child: DropdownButton<String>(
+                                      isExpanded: true,
+                                      key: const ValueKey('link-library-filter'),
+                                      value: category,
+                                      menuMaxHeight: 360,
+                                      items: [
+                                        for (final cat in {
+                                          'All',
+                                          'Pinned',
+                                          ...book.categories,
+                                        })
+                                          DropdownMenuItem(
+                                            value: cat,
+                                            child: Text(cat == 'All'
+                                                ? 'All categories'
+                                                : cat, overflow: TextOverflow.ellipsis),
+                                          ),
+                                      ],
+                                      onChanged: (value) {
+                                        if (value != null) {
+                                          setDialog(() => category = value);
+                                        }
+                                      },
+                                      ),
+                                    ),
+                                  ),
                                   const SizedBox(height: 12),
                                   Flexible(child: SingleChildScrollView(child:
                                       LayoutBuilder(builder: (context, bounds) {

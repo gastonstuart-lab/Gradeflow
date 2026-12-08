@@ -288,3 +288,55 @@ test('quick PDF ink controls change native pen settings and erase a single strok
   await page.screenshot({ path: testInfo.outputPath('pdf-quick-tools.png') });
   expect(outside).toEqual([]);
 });
+
+
+test('embedded workspace retains drawing and PDF ink when its viewport is hidden', async ({ page }) => {
+  await page.route('**/synthetic-workspace', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<button onclick="document.querySelector(\'iframe\').style.visibility=\'hidden\'">Planner</button>' +
+      '<button onclick="document.querySelector(\'iframe\').style.visibility=\'visible\'">Whiteboard</button>' +
+      '<iframe title="Workspace studio" style="display:block;width:95vw;height:82vh;border:0" src="/?workspace=1&classId=synthetic-class"></iframe>',
+  }));
+  await page.goto('/synthetic-workspace');
+  const studio = page.frameLocator('iframe[title="Workspace studio"]');
+  const canvas = studio.locator('canvas.interactive');
+  await expect(canvas).toBeVisible();
+  await expect(studio.getByRole('link', { name: 'Home', exact: true })).toHaveCount(0);
+  const bounds = await canvas.boundingBox();
+  const x = bounds.x + bounds.width * .45, y = bounds.y + bounds.height * .5;
+  await page.mouse.click(x, y);
+  await page.keyboard.press('p');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 100, y + 30, { steps: 20 });
+  await page.mouse.up();
+
+  await page.getByRole('button', { name: 'Planner', exact: true }).click();
+  await page.getByRole('button', { name: 'Whiteboard', exact: true }).click();
+  const [board] = await Promise.all([
+    page.waitForEvent('download'),
+    studio.getByRole('button', { name: 'Save board', exact: true }).click(),
+  ]);
+  const scene = JSON.parse(await readFile(await board.path(), 'utf8'));
+  expect(scene.elements.some(e => e.type === 'freedraw' && !e.isDeleted)).toBe(true);
+
+  await studio.getByRole('button', { name: 'Annotate PDF', exact: true }).click();
+  await studio.getByTestId('pdf-file').setInputFiles({
+    name: 'fictional-worksheet.pdf', mimeType: 'application/pdf', buffer: worksheet(),
+  });
+  const pdf = studio.frameLocator('iframe[title="PDF annotation editor"]');
+  await expect(pdf.locator('#numPages')).toContainText('2');
+  await pdf.locator('#editorInkButton').click();
+  const paper = pdf.locator('.page[data-page-number="1"]');
+  await expect(paper.locator('canvas')).toBeVisible();
+  const paperBounds = await paper.boundingBox();
+  await page.mouse.move(paperBounds.x + paperBounds.width * .25, paperBounds.y + paperBounds.height * .25);
+  await page.mouse.down();
+  await page.mouse.move(paperBounds.x + paperBounds.width * .45, paperBounds.y + paperBounds.height * .27, { steps: 20 });
+  await page.mouse.up();
+  await pdf.locator('#editorInkButton').click();
+  await expect(paper.locator('.inkEditor')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Planner', exact: true }).click();
+  await page.getByRole('button', { name: 'Whiteboard', exact: true }).click();
+  await expect(paper.locator('.inkEditor')).toHaveCount(1);
+});

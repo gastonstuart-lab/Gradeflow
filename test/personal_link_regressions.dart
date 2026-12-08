@@ -386,6 +386,19 @@ void personalLinkRegressionTests() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('All links'));
         await tester.pumpAndSettle();
+        final filter = find.byKey(const ValueKey('link-library-filter'));
+        expect(filter, findsOneWidget);
+        expect(find.byType(ChoiceChip), findsNothing);
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pinned').last);
+        await tester.pumpAndSettle();
+        expect(tester.widget<DropdownButton<String>>(filter).value, 'Pinned');
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('All categories').last);
+        await tester.pumpAndSettle();
+
         expect(find.text('Unpin from shelf'), findsNothing);
         await tester.tap(find.text('Manage'));
         await tester.pumpAndSettle();

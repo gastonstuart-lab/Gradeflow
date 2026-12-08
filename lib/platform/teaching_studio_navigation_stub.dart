@@ -2,4 +2,11 @@ import 'package:flutter/widgets.dart';
 
 bool openTeachingStudio(Uri uri) => false;
 
-Widget? buildEmbeddedTeachingStudioFrame({required Uri uri, Key? key}) => null;
+void updateTeachingStudioSessionOwner(String? owner) {}
+
+Widget? buildEmbeddedTeachingStudioFrame({
+  required Uri uri,
+  Key? key,
+  bool visible = true,
+  bool dark = false,
+}) => null;

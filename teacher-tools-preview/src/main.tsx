@@ -8,7 +8,12 @@ import './style.css';
 type BoardAPI = Parameters<NonNullable<React.ComponentProps<typeof Excalidraw>['excalidrawAPI']>>[0];
 type Mode = 'board' | 'pdf';
 const assetBase = location.pathname.startsWith('/teaching-studio/') ? '/teaching-studio/' : '/';
-const classId = new URLSearchParams(location.search).get('classId');
+const params = new URLSearchParams(location.search);
+const classId = params.get('classId');
+const inWorkspace = window.parent !== window && params.get('workspace') === '1';
+function markWorkspaceWork(hasWork: boolean) {
+  if (inWorkspace) document.documentElement.dataset.gradeflowHasWork = String(hasWork);
+}
 const classRoute = classId ? '/os/class/' + encodeURIComponent(classId) : '/os/classes';
 const draftStorageKey = `gradeflow_studio_draft_v1:${classId || 'default'}`;
 const pinStorageKey = 'gradeflow_studio_bar_pinned_v1';
@@ -81,7 +86,7 @@ function TeachingTools() {
 
 function App() {
   const [mode, setMode] = useState<Mode>('board');
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => inWorkspace && matchMedia('(prefers-color-scheme: dark)').matches);
   const [tools, setTools] = useState(true);
   const [focus, setFocus] = useState(false);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
@@ -146,10 +151,18 @@ function App() {
     setFocus(value => !value); setControlsOpen(false);
   }
   useEffect(() => {
+    if (!inWorkspace) return;
+    const mode = matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setDark(mode.matches);
+    mode.addEventListener('change', update);
+    return () => mode.removeEventListener('change', update);
+  }, []);
+  useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }, [dark]);
   useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
   useEffect(() => {
+    if (inWorkspace) return;
     const warn = (event: BeforeUnloadEvent) => {
       if (dirty.current || pdf) { event.preventDefault(); event.returnValue = ''; }
     };
@@ -188,7 +201,10 @@ function App() {
     try { localStorage.setItem(pinStorageKey, barPinned ? 'true' : 'false'); } catch { /* ignore storage errors */ }
   }, [barPinned]);
 
+  useEffect(() => { markWorkspaceWork(dirty.current || !!pdf); }, [pdf, status]);
+
   function scheduleDraftSave() {
+    markWorkspaceWork(true);
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       if (!api.current) return;
@@ -329,14 +345,14 @@ function App() {
     setPdf({ name: file.name, url: URL.createObjectURL(file) }); setMode('pdf');
     setStatus('Use the PDF editor’s pen, highlighter and text tools. Download from its toolbar to save your annotated copy.');
   }
-  return <div className={`studio ${focus ? 'focus-mode' : ''} ${controlsOpen ? 'controls-open' : ''}`}>
+  return <div className={`studio ${inWorkspace ? 'inside-workspace' : ''} ${focus ? 'focus-mode' : ''} ${controlsOpen ? 'controls-open' : ''}`}>
     <div id="studio-controls" className="studio-controls" ref={node => { node?.toggleAttribute('inert', focus && !controlsOpen); }}>
     <header className="studio-header">
       <div className="brand"><span className="brand-mark">G</span><div><h1>Teaching Studio</h1><p>GradeFlow · Teaching Studio</p></div></div>
       <div className="header-actions">
         <button onClick={() => setTools(!tools)} aria-pressed={tools}>Teaching tools</button>
         <button onClick={() => setBarPinned(v => !v)} aria-pressed={barPinned} title="Keep top bar anchored or auto-hide when drawing">{barPinned ? 'Bar pinned' : 'Auto-hide bar'}</button>
-        <button onClick={() => setDark(!dark)}>{dark ? 'Light theme' : 'Dark theme'}</button>
+        {!inWorkspace && <button onClick={() => setDark(!dark)}>{dark ? 'Light theme' : 'Dark theme'}</button>}
         <button onClick={toggleFocus}>{focus ? 'Leave focus mode' : 'Hide controls'}</button>
         <button onClick={() => { void fullscreen(); }} aria-pressed={nativeFullscreen}>{nativeFullscreen ? 'Exit full screen' : 'Full screen'}</button>
       </div>
@@ -413,7 +429,7 @@ function App() {
           <div className="empty-pdf"><span className="document-symbol">PDF</span><h2>Open a worksheet. Teach straight onto it.</h2><p>Write with your pen, highlight passages, add notes and save an annotated copy.</p><button className="primary" onClick={() => pdfInput.current?.click()}>Choose a PDF</button><small>For Word or PowerPoint, save as PDF first.</small></div>}
       </section>
     </main>
-    <AppNavigation />
+    {!inWorkspace && <AppNavigation />}
     <footer className="status" role="status" aria-label="Save and file status">{status}</footer>
   </div>;
 }
