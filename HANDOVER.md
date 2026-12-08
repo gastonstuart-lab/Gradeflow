@@ -1,5 +1,24 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Auth recovery check receipt — PASS (`2026-12-08`)
+
+- **Status:** **PASS** — fresh encrypted production Firebase Auth backup (`20261208`), isolated staging restore + synthetic `SCRYPT` sign-in verification, and cleanup completed on the original Windows profile.
+- **Target projects:** `gradeflow-20260113` (`851087972500`, read-only source) → `gradeflow-staging-20261204` (`77921732172`, isolated staging target; confirmed `0` pre-existing Auth accounts before restore).
+- **Timestamps (UTC):**
+  - Backup exported & encrypted: `2026-12-08T06:56:43.3508113+00:00`
+  - Staging restore verified: `2026-12-08T06:57:49.1153034+00:00`
+  - Staging cleanup verified: `2026-12-08T06:57:55.8958909+00:00`
+- **Counts & verification:**
+  - Live `gradeflow-20260113` Auth coverage: **`8/8` accounts** (`google.com:1`, `password:7`; `0` missing, `0` extra, `0` metadata mismatches, `7/7` 64-byte `SCRYPT` password hashes and salts verified; `SCRYPT` `rounds=8`, `memoryCost=14` hash config confirmed unchanged from Dec 4).
+  - Isolated staging restore (`gradeflow-staging-20261204`): **`8/8` accounts restored** (`0` missing, `0` unexpected, `0` metadata/hash mismatches, `7/7` 64-byte password hashes verified) + **`1/1` synthetic `SCRYPT` sign-in probe verified** (`accounts:signInWithPassword` passed).
+  - Cleanup: **`9/9` rehearsal accounts removed** from `gradeflow-staging-20261204` (`0` accounts remaining in staging; `8` accounts untouched in `gradeflow-20260113`).
+- **Off-repo encrypted files (`%USERPROFILE%\GradeFlow-Recovery\20261208\`, non-synced, `0` plaintext temp files remaining):**
+  - `auth-users-20261208.json.dpapi` (`3,430` bytes, SHA-256 `EC6A171BE497AD566B0CA54DDA33F7F6B0837530B5A919B877175148EB5EE400`)
+  - `auth-hash-config-20261208.json.dpapi` (`534` bytes, SHA-256 `865F0F249541483D906397F25F4FD77235FC7B5E19872256CA863F527D072B62`)
+  - Dec 4 backup copies in `%USERPROFILE%\GradeFlow-Recovery\20261204\` preserved untouched (SHA-256 hashes unchanged).
+- **Non-mutation confirmation:** Live `gradeflow-20260113` Auth accounts, Firestore, rules, Functions, billing, IAM permissions, workflow checkboxes, and deployments were **not** modified.
+- **Next owner step:** Ready for Stuart to review this Auth recovery receipt alongside current Firestore PITR/backup status before deciding whether to dispatch the protected Hosting cutover (`d9a711f`).
+
 ## Next action for Antigravity — owner-approved Auth recovery check only (8 December 2026)
 
 Stuart approved **one fresh encrypted production Firebase Auth backup and one isolated staging restore verification**, including cleanup. The Dec 4 backup was verified on the original Windows profile but covers only 3 of 8 accounts. Firestore protection and the prior isolated Firestore restore are already evidenced; do not repeat them or rebuild the app for this task.
