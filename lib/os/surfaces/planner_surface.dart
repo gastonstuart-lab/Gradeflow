@@ -1340,55 +1340,77 @@ class _PlannerDashboardView extends StatelessWidget {
                         if (loading)
                           const LinearProgressIndicator(minHeight: 2),
                         const SizedBox(height: 16),
-                        _PlannerDisplaySwitch(
-                          mode: displayMode,
-                          onChange: onChangeDisplayMode,
-                          onGoToday: onGoToday,
-                          onImport: phone ? onImportCalendar : null,
-                          onOpenAcademicCalendar:
-                              phone ? onOpenAcademicCalendar : null,
-                        ),
-                        const SizedBox(height: 8),
-                        if (!phone && displayMode == _PlannerDisplayMode.week) Text('Selected: ${_formatDate(chosenDay)}'),
-                        if (!phone)
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                        _PlannerCard(
+                          padding: 14,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              TextButton.icon(
-                                  onPressed: onImportCalendar,
-                                  icon:
-                                      const Icon(Icons.calendar_month_outlined),
-                                  label: const Text('Import calendar')),
-                              if (onOpenAcademicCalendar != null)
-                                TextButton.icon(
-                                  key: const ValueKey(
-                                      'planner-academic-calendar-btn'),
-                                  onPressed: onOpenAcademicCalendar,
-                                  icon: const Icon(Icons.date_range_outlined),
-                                  label: Text(academicCalendar == null
-                                      ? 'Academic calendar'
-                                      : '${academicCalendar!.yearLabel} · ${academicCalendar!.resolveForDate(chosenDay).label}'),
+                              _PlannerDisplaySwitch(
+                                mode: displayMode,
+                                onChange: onChangeDisplayMode,
+                                onGoToday: onGoToday,
+                                onImport: phone ? onImportCalendar : null,
+                                onOpenAcademicCalendar:
+                                    phone ? onOpenAcademicCalendar : null,
+                              ),
+                              if (!phone &&
+                                  displayMode == _PlannerDisplayMode.week) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Selected: ${_formatDate(chosenDay)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: OSColors.text(dark),
+                                  ),
                                 ),
-                              if (syntheticPreview == null &&
-                                  EquipmentSurface.demoRouteAvailable)
-                                TextButton.icon(
-                                  key: const ValueKey('planner-equipment-btn'),
-                                  onPressed: () {
-                                    final dayKey =
-                                        '${chosenDay.year.toString().padLeft(4, '0')}-${chosenDay.month.toString().padLeft(2, '0')}-${chosenDay.day.toString().padLeft(2, '0')}';
-                                    context.go(
-                                      '${AppRoutes.osEquipment}?date=$dayKey',
-                                    );
-                                  },
-                                  icon:
-                                      const Icon(Icons.devices_other_outlined),
-                                  label: const Text('Equipment'),
+                              ],
+                              if (!phone) ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
+                                  children: [
+                                    TextButton.icon(
+                                        onPressed: onImportCalendar,
+                                        icon: const Icon(
+                                            Icons.calendar_month_outlined),
+                                        label: const Text('Import calendar')),
+                                    if (onOpenAcademicCalendar != null)
+                                      TextButton.icon(
+                                        key: const ValueKey(
+                                            'planner-academic-calendar-btn'),
+                                        onPressed: onOpenAcademicCalendar,
+                                        icon:
+                                            const Icon(Icons.date_range_outlined),
+                                        label: Text(academicCalendar == null
+                                            ? 'Academic calendar'
+                                            : '${academicCalendar!.yearLabel} · ${academicCalendar!.resolveForDate(chosenDay).label}'),
+                                      ),
+                                    if (syntheticPreview == null &&
+                                        EquipmentSurface.demoRouteAvailable)
+                                      TextButton.icon(
+                                        key: const ValueKey(
+                                            'planner-equipment-btn'),
+                                        onPressed: () {
+                                          final dayKey =
+                                              '${chosenDay.year.toString().padLeft(4, '0')}-${chosenDay.month.toString().padLeft(2, '0')}-${chosenDay.day.toString().padLeft(2, '0')}';
+                                          context.go(
+                                            '${AppRoutes.osEquipment}?date=$dayKey',
+                                          );
+                                        },
+                                        icon: const Icon(
+                                            Icons.devices_other_outlined),
+                                        label: const Text('Equipment'),
+                                      ),
+                                  ],
                                 ),
+                              ],
                             ],
                           ),
-                        if (!phone) const SizedBox(height: 16),
+                        ),
+                        const SizedBox(height: 16),
                         if (phone && displayMode == _PlannerDisplayMode.week) ...[
                           calendar,
                           const SizedBox(height: 12),
@@ -1409,12 +1431,20 @@ class _PlannerDashboardView extends StatelessWidget {
                           // If no timetable is imported, the calendar is still
                           // immediately usable. Once lessons exist, this is
                           // secondary to the full-width teaching grid.
-                          ExpansionTile(
-                            key: ValueKey('planner-week-calendar-${lessons.isEmpty ? 'empty' : 'loaded'}'),
-                            initiallyExpanded: lessons.isEmpty,
-                            title: const Text('Week dates & school events'),
-                            subtitle: const Text('Open the week calendar'),
-                            children: [calendar],
+                          _PlannerCard(
+                            padding: 8,
+                            child: Theme(
+                              data: Theme.of(context).copyWith(
+                                  dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                key: ValueKey(
+                                    'planner-week-calendar-${lessons.isEmpty ? 'empty' : 'loaded'}'),
+                                initiallyExpanded: lessons.isEmpty,
+                                title: const Text('Week dates & school events'),
+                                subtitle: const Text('Open the week calendar'),
+                                children: [calendar],
+                              ),
+                            ),
                           ),
                         ]
                         else LayoutBuilder(
@@ -2150,13 +2180,13 @@ class _PlannerCard extends StatelessWidget {
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
         color: dark
-            ? const Color(0xFF111827).withValues(alpha: 0.88)
-            : Colors.white.withValues(alpha: 0.92),
+            ? const Color(0xFF111827).withValues(alpha: 0.94)
+            : Colors.white.withValues(alpha: 0.96),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: dark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.white.withValues(alpha: 0.86),
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFFDCE6ED),
         ),
         boxShadow: [
           BoxShadow(

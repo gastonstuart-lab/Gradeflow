@@ -844,6 +844,22 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
     final seatedStudent = students.where((s) => s.studentId == seat?.studentId).firstOrNull;
     final selectedTable = layout?.tables
         .where((t) => t.tableId == _selectedTableId).firstOrNull;
+    final seatSelected = seat != null && table != null;
+    final tableSelected = !seatSelected && _setupMode && selectedTable != null;
+    final panelTitle = seatSelected
+        ? (_setupMode ? 'Seat placement' : 'Student tools')
+        : tableSelected
+            ? 'Table tools'
+            : 'Classroom tools';
+    final panelSubtitle = seatSelected
+        ? (seatedStudent != null
+            ? '${seatedStudent.chineseName.isNotEmpty ? seatedStudent.chineseName : seatedStudent.englishFullName} · ${table.label}'
+            : '${table.label} · Unassigned seat')
+        : tableSelected
+            ? (selectedTable.label.isEmpty
+                ? 'Selected table'
+                : selectedTable.label)
+            : null;
     Widget action(IconData icon, String title, VoidCallback onTap) => ListTile(
         leading: Icon(icon),
         title: Text(title),
@@ -858,13 +874,32 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
         Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
             child: Row(children: [
-              const Expanded(
-                  child: Text('Classroom tools',
-                      style: TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.w800))),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                    Text(panelTitle,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w800)),
+                    if (panelSubtitle != null)
+                      Text(
+                        panelSubtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ])),
               IconButton(
                   tooltip: 'Close tools',
-                  onPressed: () => setState(() => _toolsOpen = false),
+                  onPressed: () => setState(() {
+                        _toolsOpen = false;
+                        _selectedSeat = null;
+                        _selectedTableId = null;
+                      }),
                   icon: const Icon(Icons.close))
             ])),
         Expanded(
@@ -1557,9 +1592,21 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                         roomName: roomName,
                         setupMode: _setupMode,
                         toolsOpen: _toolsOpen,
+                        selectedToolOpen: _toolsOpen &&
+                            (_selectedSeat != null ||
+                                (_setupMode && _selectedTableId != null)),
                         onBack: _backToHome,
-                        onToggleTools: () =>
-                            setState(() => _toolsOpen = !_toolsOpen),
+                        onToggleTools: () => setState(() {
+                              final hasToolSelection = _selectedSeat != null ||
+                                  (_setupMode && _selectedTableId != null);
+                              if (!_toolsOpen || hasToolSelection) {
+                                _selectedSeat = null;
+                                _selectedTableId = null;
+                                _toolsOpen = true;
+                              } else {
+                                _toolsOpen = false;
+                              }
+                            }),
                         onPresent: () => _openPresentation(
                             className: classItem.className,
                             subject: classItem.subject)),
@@ -1902,6 +1949,7 @@ class _ClassroomHeader extends StatelessWidget {
     required this.roomName,
     required this.setupMode,
     required this.toolsOpen,
+    this.selectedToolOpen = false,
     required this.onBack,
     required this.onToggleTools,
     required this.onPresent,
@@ -1913,6 +1961,7 @@ class _ClassroomHeader extends StatelessWidget {
   final String? roomName;
   final bool setupMode;
   final bool toolsOpen;
+  final bool selectedToolOpen;
   final VoidCallback onBack;
   final VoidCallback onToggleTools;
   final VoidCallback onPresent;
@@ -1997,10 +2046,16 @@ class _ClassroomHeader extends StatelessWidget {
                 foregroundColor: Colors.white,
                 side: const BorderSide(color: Colors.white54)),
             icon: Icon(
-              toolsOpen ? Icons.chevron_right_rounded : Icons.tune_rounded,
+              toolsOpen && !selectedToolOpen
+                  ? Icons.chevron_right_rounded
+                  : Icons.tune_rounded,
               size: 18,
             ),
-            label: Text(toolsOpen ? 'Hide tools' : 'Show tools'),
+            label: Text(!toolsOpen
+                ? 'Show tools'
+                : selectedToolOpen
+                    ? 'Class tools'
+                    : 'Hide tools'),
           ),
           const SizedBox(width: 8),
           FilledButton.icon(

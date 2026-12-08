@@ -15,6 +15,7 @@ import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/theme.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class CommunicationHubScreen extends StatefulWidget {
   const CommunicationHubScreen({
@@ -255,33 +256,39 @@ class _CommunicationHubScreenState extends State<CommunicationHubScreen> {
 
     if (hasProvisionedCommunication) {
       final dark = InstructOSDesign.dark(context);
-      return Scaffold(
-        backgroundColor: Colors.transparent,
-        body: DecoratedBox(
-          decoration: BoxDecoration(gradient: InstructOSDesign.backdrop(dark)),
-          child: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1400),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  child: CommunicationCentreView(
-                    initialTab: _activeTab,
-                    initialNoticeId: widget.initialNoticeId,
-                    initialThreadId: widget.initialThreadId,
-                    initialClassId: widget.initialClassId,
-                    leadingAction: IconButton(
-                      key: const ValueKey('comm-back-to-home-btn'),
-                      tooltip: 'Back to Home',
-                      onPressed: () => context.go(AppRoutes.osHome),
-                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                    ),
-                  ),
+      final showWallpaper =
+          TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+      final content = SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1400),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: CommunicationCentreView(
+                initialTab: _activeTab,
+                initialNoticeId: widget.initialNoticeId,
+                initialThreadId: widget.initialThreadId,
+                initialClassId: widget.initialClassId,
+                leadingAction: IconButton(
+                  key: const ValueKey('comm-back-to-home-btn'),
+                  tooltip: 'Back to Home',
+                  onPressed: () => context.go(AppRoutes.osHome),
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
                 ),
               ),
             ),
           ),
         ),
+      );
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: showWallpaper
+            ? content
+            : DecoratedBox(
+                decoration:
+                    BoxDecoration(gradient: InstructOSDesign.backdrop(dark)),
+                child: content,
+              ),
       );
     }
 

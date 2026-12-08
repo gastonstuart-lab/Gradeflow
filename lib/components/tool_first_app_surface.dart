@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gradeflow/components/animated_page_background.dart';
 import 'package:gradeflow/components/command_surface.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class ToolFirstAppSurface extends StatelessWidget {
   const ToolFirstAppSurface({
@@ -31,56 +32,56 @@ class ToolFirstAppSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: AnimatedPageBackground(
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1680),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                child: WorkspaceShellFrame(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-                  radius: WorkspaceRadius.shellCompact,
-                  child: Column(
-                    children: [
-                      header ??
-                          WorkspaceSurfaceCard(
-                            radius: WorkspaceRadius.context,
-                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                            child: _CompactAppBar(
-                              eyebrow: eyebrow,
-                              title: title,
-                              subtitle: subtitle,
-                              leading: leading,
-                              trailing: trailing,
-                            ),
-                          ),
-                      if (contextStrip != null) ...[
-                        const SizedBox(height: WorkspaceSpacing.xs),
-                        _SurfaceBand(child: contextStrip!),
-                      ],
-                      if (toolbar != null) ...[
-                        const SizedBox(height: WorkspaceSpacing.xs),
-                        _SurfaceBand(child: toolbar!),
-                      ],
-                      const SizedBox(height: WorkspaceSpacing.xs),
-                      Expanded(
-                        child: Padding(
-                          padding:
-                              EdgeInsets.only(bottom: bottomWorkspacePadding),
-                          child: workspace,
+    final showWallpaper =
+        TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+    final frame = SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1680),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: WorkspaceShellFrame(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+              radius: WorkspaceRadius.shellCompact,
+              child: Column(
+                children: [
+                  header ??
+                      WorkspaceSurfaceCard(
+                        radius: WorkspaceRadius.context,
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                        child: _CompactAppBar(
+                          eyebrow: eyebrow,
+                          title: title,
+                          subtitle: subtitle,
+                          leading: leading,
+                          trailing: trailing,
                         ),
                       ),
-                    ],
+                  if (contextStrip != null) ...[
+                    const SizedBox(height: WorkspaceSpacing.xs),
+                    _SurfaceBand(child: contextStrip!),
+                  ],
+                  if (toolbar != null) ...[
+                    const SizedBox(height: WorkspaceSpacing.xs),
+                    _SurfaceBand(child: toolbar!),
+                  ],
+                  const SizedBox(height: WorkspaceSpacing.xs),
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: bottomWorkspacePadding),
+                      child: workspace,
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
         ),
       ),
+    );
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: showWallpaper ? frame : AnimatedPageBackground(child: frame),
     );
   }
 }

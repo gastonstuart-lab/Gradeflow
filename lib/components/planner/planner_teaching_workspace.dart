@@ -128,6 +128,12 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
     final color = _color(lesson);
     final active = selected?.first == lesson;
     final cover = _coverFor(lessonDate, block);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final blockBase = dark ? const Color(0xFF151E2E) : Colors.white;
+    final blockColor = Color.alphaBlend(
+      color.withValues(alpha: dark ? 0.28 : 0.14),
+      blockBase,
+    );
     final tight = compact || (!widget.todayView && MediaQuery.sizeOf(context).height <= 1000 && block.length == 1);
     final coverTone = cover?.status == CoverStatus.agreed
         ? const Color(0xff1e7a52)
@@ -141,14 +147,11 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
             child: Material(
                 key: ValueKey(
                     'planner-lesson-${lesson.dayOfWeek}-${lesson.startMinutes}'),
-                color: color.withValues(
-                    alpha: Theme.of(context).brightness == Brightness.dark
-                        ? .25
-                        : .10),
+                color: blockColor,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
-                        color: active ? color : color.withValues(alpha: .35),
+                        color: active ? color : color.withValues(alpha: .42),
                         width: active ? 2 : 1)),
                 child: InkWell(
                     borderRadius: BorderRadius.circular(12),
@@ -554,21 +557,31 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
               child: SizedBox(
                   width: width,
                   child: Column(children: [
-                    Row(children: [
-                      const SizedBox(width: 70),
-                      for (var day = 0; day < 5; day++)
-                        Expanded(
-                            child: TextButton(
-                                onPressed: () => widget.onSelectDate(
-                                    monday.add(Duration(days: day))),
-                                child: Text('${const [
-                                  'Mon',
-                                  'Tue',
-                                  'Wed',
-                                  'Thu',
-                                  'Fri'
-                                ][day]} ${monday.add(Duration(days: day)).day}')))
-                    ]),
+                    Container(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF172133)
+                              : const Color(0xFFF6F9FC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Theme.of(context).dividerColor.withValues(alpha: .35),
+                          ),
+                        ),
+                        child: Row(children: [
+                          const SizedBox(width: 70),
+                          for (var day = 0; day < 5; day++)
+                            Expanded(
+                                child: TextButton(
+                                    onPressed: () => widget.onSelectDate(
+                                        monday.add(Duration(days: day))),
+                                    child: Text('${const [
+                                      'Mon',
+                                      'Tue',
+                                      'Wed',
+                                      'Thu',
+                                      'Fri'
+                                    ][day]} ${monday.add(Duration(days: day)).day}')))
+                        ])),
                     SizedBox(
                         height: height,
                         child: Row(
@@ -645,8 +658,30 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                   ])));
         }),
     ];
+    final dark = Theme.of(context).brightness == Brightness.dark;
     // Details use an overlay sheet so the teaching grid never jumps or shrinks.
-    return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: content);
+    return Container(
+        key: const ValueKey('planner-teaching-workspace-surface'),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: dark
+              ? const Color(0xFF111827).withValues(alpha: 0.94)
+              : Colors.white.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: dark
+                ? Colors.white.withValues(alpha: 0.10)
+                : const Color(0xFFDCE6ED),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.20 : 0.06),
+              blurRadius: 24,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: content));
   }
 }

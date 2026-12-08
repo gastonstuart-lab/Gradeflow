@@ -399,13 +399,27 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.whiteboard,
         name: 'whiteboard',
-        pageBuilder: (context, state) => _fadePage(
-          TeacherWhiteboardScreen(
-            controller: state.extra is TeacherWhiteboardController
-                ? state.extra as TeacherWhiteboardController
-                : null,
-          ),
-        ),
+        pageBuilder: (context, state) {
+          final os = Provider.of<GradeFlowOSController?>(context, listen: false);
+          final requestedClassId = state.uri.queryParameters['classId']?.trim();
+          final effectiveClassId =
+              (requestedClassId != null && requestedClassId.isNotEmpty)
+                  ? requestedClassId
+                  : os?.activeClassId;
+          return _osPage(
+            state,
+            surface: OSSurface.other,
+            classId: effectiveClassId,
+            child: TeacherWhiteboardScreen(
+              classId: effectiveClassId,
+              returnRoute:
+                  _validatedInternalAppLocation(state.uri.queryParameters['from']),
+              controller: state.extra is TeacherWhiteboardController
+                  ? state.extra as TeacherWhiteboardController
+                  : null,
+            ),
+          );
+        },
       ),
       if (kDebugMode)
         GoRoute(
