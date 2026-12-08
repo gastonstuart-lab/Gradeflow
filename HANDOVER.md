@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Protected Hosting gate — verify the existing recovery setup before dispatch
+
+Candidate check `48001156193` succeeded and produced the exact merged build; its Hosting publication job was skipped. Existing real production backup and isolated restore receipts are recorded in [the Dec 4 pre-cutover checkpoint](https://github.com/gastonstuart-lab/Gradeflow/commit/75fc09ce3f7f3ce5e610dc3b74f8187ac44420b5), including Firestore PITR, scheduled backups, encrypted Auth recovery and successful isolated Firestore/Auth restore. Do not ask the owner to tick `database_backup_verified` on the basis of a green build, an emulator test, or those historical receipts alone. Have an already-authorized project operator verify current PITR and the latest successful Firestore backup, confirm the Auth recovery backup still covers the current accounts and the restore evidence is acceptable for this cutover, and record only non-sensitive receipts. If access or current evidence is missing, report exactly what is missing; do not copy real records or rotate billing, permissions, rules or backups without separate authorization. No deployment dispatch without the verified backup gate and exact user approval; the GitHub production environment approval still follows.
+
 ## Checkpoint — PR #219 Merged to `main` (`d9a711f`); Hosting Cutover Ready for Owner Backup & `production` Environment Approval (8 December 2026)
 
 - **Merged commit on `main`:** `d9a711f1b1841189b74f2045454e18bfca133fbf` (from [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219), marked Ready and merged cleanly).
