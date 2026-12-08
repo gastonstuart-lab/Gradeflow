@@ -1,5 +1,17 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — PR #219 Merged to `main` (`d9a711f`); Hosting Cutover Ready for Owner Backup & `production` Environment Approval (8 December 2026)
+
+- **Merged commit on `main`:** `d9a711f1b1841189b74f2045454e18bfca133fbf` (from [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219), marked Ready and merged cleanly).
+- **`main` candidate verification (`Publish verified InstructOS / GradeFlow candidate` · `48001156193`, `action=check`):** **SUCCESS** (`Read-only Flutter + Studio + Functions CI, SHA manifest and Hosting-only check` in `3m5s`; artifact `instructos-hosting-candidate-48001156193` built & SHA-pinned to `d9a711f1b1841189b74f2045454e18bfca133fbf`).
+- **Live Hosting (`https://gradeflow-20260113.web.app/review-manifest.json`):** Still serving previous baseline `93020e50d809c79e31134b13e3e2ad328c32ee93` (`47610351125`) untouched.
+- **Final gate before Hosting cutover (`deploy-with-human-approval`):**
+  1. Owner must confirm REAL production Firestore + Auth backup/PITR & restore verification (`database_backup_verified=true` — emulator checks do NOT satisfy this check; `gcloud` was unavailable locally to verify).
+  2. Dispatch `publish-instructos-live-candidate-20261203.yml` on `main` with `action: deploy`, `confirmation: REPLACE`, `database_backup_verified: true`, `expected_commit: d9a711f1b1841189b74f2045454e18bfca133fbf`, then approve the `production` environment gate (`required_reviewers: gastonstuart-lab`).
+  3. **Post-rollout checks:** Re-fetch `https://gradeflow-20260113.web.app/review-manifest.json` (`commit` must match `d9a711f1b1841189b74f2045454e18bfca133fbf`) and run non-mutating live smoke check; keep rollback channel & `93020e5` (`47610351125`) intact.
+
+---
+
 ## Checkpoint — Shared Workspace Wallpaper & Unboxed Classroom/Present Verified on PR #219 (8 December 2026 · `46fec69`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) -> `main`)
 
 **Status: final wallpaper & Classroom/Present layout fixes (`7924191`, `fc5830d`, `6f5e747`) completed on `feat/workspace-phase2-presenter-mode` (`46fec693435601d94c4ab0d7ab6368ccc18990ab`); wide Chromium (`1440x900`) screenshots verified across Dark/Light Classroom + Present, `121/121` focused regression + synthetic fake-pupil tests passed, production release web build passed, all 3 GitHub Actions CI workflows & Vercel preview (`AYucXkvgE1DJNya2dKcJxcX7bzsk`) are GREEN/Ready. Held strictly for owner approval to mark PR #219 Ready, merge to `main`, and run the single protected Hosting rollout (`93020e5` remains untouched rollback target).**
