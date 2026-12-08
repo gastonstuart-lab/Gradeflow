@@ -191,15 +191,15 @@ class _PersonalLinkEditorState extends State<PersonalLinkEditor> {
                                 controller: address,
                                 decoration: const InputDecoration(
                                     labelText: 'Website address',
-                                    hintText: 'https://…'),
+                                    hintText: 'www.example.com'),
                                 keyboardType: TextInputType.url,
                                 maxLength: 2048,
                                 validator: (value) {
                                   try {
-                                    PersonalLinkLibrary.website(value ?? '');
+                                    PersonalLinkLibrary.websiteInput(value ?? '');
                                     return null;
                                   } catch (_) {
-                                    return 'Enter a valid http:// or https:// address.';
+                                    return 'Enter a valid website address, such as www.example.com.';
                                   }
                                 }),
                             TextFormField(
@@ -355,7 +355,8 @@ class _PersonalLinkEditorState extends State<PersonalLinkEditor> {
                     ? null
                     : () {
                         if (!form.currentState!.validate()) return;
-                        final key = PersonalLinkLibrary.urlKey(address.text);
+                        final url = PersonalLinkLibrary.websiteInput(address.text).toString();
+                        final key = PersonalLinkLibrary.urlKey(url);
                         final existing = widget.existingLinks
                             .where((x) =>
                                 x.id != widget.link?.id &&
@@ -375,8 +376,7 @@ class _PersonalLinkEditorState extends State<PersonalLinkEditor> {
                             PersonalLink(
                                 id: widget.link?.id ?? const Uuid().v4(),
                                 name: name.text.trim(),
-                                url: PersonalLinkLibrary.website(address.text)
-                                    .toString(),
+                                url: url,
                                 category: category,
                                 icon: selectedIcon,
                                 image: image,

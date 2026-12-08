@@ -124,6 +124,24 @@ void personalLinkRegressionTests() {
       ]) {
         expect(() => PersonalLinkLibrary.website(bad), throwsFormatException);
       }
+      expect(PersonalLinkLibrary.websiteInput(' www.google.com '),
+          Uri.parse('https://www.google.com'));
+      expect(PersonalLinkLibrary.websiteInput('example.invalid/lessons?q=1'),
+          Uri.parse('https://example.invalid/lessons?q=1'));
+      expect(PersonalLinkLibrary.websiteInput('http://example.invalid'),
+          Uri.parse('http://example.invalid'));
+      for (final rejected in [
+        'ftp://example.invalid',
+        '//example.invalid',
+        'javascript:alert(1)',
+        'example.invalid:bad',
+        'example.invalid:123@another.invalid',
+        'example.invalid/has space',
+      ]) {
+        expect(() => PersonalLinkLibrary.websiteInput(rejected),
+            throwsFormatException);
+      }
+
       final b = PersonalLinkLibrary.initial().copy();
       b.links.add(_link);
       b.links.add(const PersonalLink(
@@ -279,7 +297,7 @@ void personalLinkRegressionTests() {
       await tester.pumpAndSettle();
       await tester.enterText(
           find.widgetWithText(TextFormField, 'Website address'),
-          'https://example.invalid/lessons#chapter');
+          'example.invalid/lessons#chapter');
       await tester.enterText(
           find.widgetWithText(TextFormField, 'Name'), 'Second name');
       await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add link'));
@@ -386,6 +404,19 @@ void personalLinkRegressionTests() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('All links'));
         await tester.pumpAndSettle();
+        final filter = find.byKey(const ValueKey('link-library-filter'));
+        expect(filter, findsOneWidget);
+        expect(find.byType(ChoiceChip), findsNothing);
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pinned').last);
+        await tester.pumpAndSettle();
+        expect(tester.widget<DropdownButton<String>>(filter).value, 'Pinned');
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('All categories').last);
+        await tester.pumpAndSettle();
+
         expect(find.text('Unpin from shelf'), findsNothing);
         await tester.tap(find.text('Manage'));
         await tester.pumpAndSettle();
@@ -403,7 +434,7 @@ void personalLinkRegressionTests() {
         await tester.pumpAndSettle();
         await tester.enterText(
             find.widgetWithText(TextFormField, 'Website address'),
-            'https://example.invalid/lesson');
+            'example.invalid/lesson');
         await tester.enterText(
             find.widgetWithText(TextFormField, 'Name'), 'My lesson');
         await tester
@@ -411,9 +442,11 @@ void personalLinkRegressionTests() {
         await tester.tap(find.widgetWithText(FilledButton, 'Add link'));
         await tester.pumpAndSettle();
         expect(c.book.links.first.name, 'My lesson');
+        expect(c.book.links.first.url, 'https://example.invalid/lesson');
         await c.load();
         await tester.pumpAndSettle();
         expect(c.book.links.first.name, 'My lesson');
+        expect(c.book.links.first.url, 'https://example.invalid/lesson');
         expect(tester.takeException(), isNull);
       });
     }

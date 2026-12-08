@@ -32,12 +32,7 @@ class TeacherWhiteboardScreen extends StatefulWidget {
 }
 
 class _TeacherWhiteboardScreenState extends State<TeacherWhiteboardScreen> {
-  bool _useQuickInk = false;
-
-  void _closeWhiteboard(
-    BuildContext context, {
-    String? resolvedClassId,
-  }) {
+  void _closeWhiteboard(BuildContext context, {String? resolvedClassId}) {
     final targetReturn = widget.returnRoute?.trim();
     if (targetReturn != null && targetReturn.isNotEmpty) {
       context.go(targetReturn);
@@ -84,8 +79,9 @@ class _TeacherWhiteboardScreenState extends State<TeacherWhiteboardScreen> {
     final os = Provider.of<GradeFlowOSController?>(context);
     final classes = Provider.of<ClassService?>(context);
     final presenterMode = os?.presenterMode ?? false;
-    final showWallpaper =
-        TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+    final showWallpaper = TeacherAppearanceOverlay.showsWorkspaceWallpaper(
+      context,
+    );
     final dark = Theme.of(context).brightness == Brightness.dark;
     final rawClassId = widget.classId?.trim();
     final resolvedClassId = (rawClassId != null && rawClassId.isNotEmpty)
@@ -104,14 +100,25 @@ class _TeacherWhiteboardScreenState extends State<TeacherWhiteboardScreen> {
     }
 
     final studioUri = Uri.base.resolve('/teaching-studio/').replace(
-          queryParameters: (resolvedClassId == null || resolvedClassId.isEmpty)
-              ? null
-              : {'classId': resolvedClassId},
-        );
-    final embeddedStudio = kIsWeb && !_useQuickInk
+      queryParameters: {
+        'workspace': '1',
+        if (resolvedClassId != null && resolvedClassId.isNotEmpty)
+          'classId': resolvedClassId,
+      },
+    );
+    final covered = presenterMode ||
+        (os?.navigatorOpen == true && os?.navigatorPinned != true) ||
+        os?.launcherOpen == true ||
+        os?.shadeOpen == true ||
+        os?.assistantOpen == true ||
+        os?.idleActive == true ||
+        !(ModalRoute.isCurrentOf(context) ?? true);
+    final embeddedStudio = kIsWeb
         ? buildEmbeddedTeachingStudioFrame(
             key: ValueKey('embedded-studio:${studioUri.toString()}'),
             uri: studioUri,
+            visible: !covered,
+            dark: dark,
           )
         : null;
 
@@ -124,41 +131,24 @@ class _TeacherWhiteboardScreenState extends State<TeacherWhiteboardScreen> {
               dark: dark,
               showBack: widget.showCloseButton && !presenterMode,
               className: presenterMode ? null : activeClass?.className,
-              showStudioToggle: kIsWeb,
-              usingQuickInk: _useQuickInk || embeddedStudio == null,
-              onBack: () => _closeWhiteboard(
-                context,
-                resolvedClassId: resolvedClassId,
-              ),
-              onToggleMode: kIsWeb
-                  ? () => setState(() => _useQuickInk = !_useQuickInk)
-                  : null,
-              onOpenStandalone: kIsWeb && !presenterMode
-                  ? () => openTeachingStudio(studioUri)
-                  : null,
+              onBack: () =>
+                  _closeWhiteboard(context, resolvedClassId: resolvedClassId),
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: embeddedStudio != null
-                  ? Material(
-                      color: dark ? const Color(0xFF0F172A) : Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      clipBehavior: Clip.antiAlias,
-                      elevation: 6,
-                      child: embeddedStudio,
-                    )
-                  : TeacherWhiteboardWorkspace(
-                      controller: widget.controller,
-                      title: 'Teacher whiteboard',
-                      showStatusChips: false,
-                      fillAvailableHeight: true,
-                      onClose: widget.showCloseButton && !presenterMode
-                          ? () => _closeWhiteboard(
-                                context,
-                                resolvedClassId: resolvedClassId,
-                              )
-                          : null,
-                    ),
+              child: embeddedStudio ??
+                  TeacherWhiteboardWorkspace(
+                    controller: widget.controller,
+                    title: 'Teacher whiteboard',
+                    showStatusChips: false,
+                    fillAvailableHeight: true,
+                    onClose: widget.showCloseButton && !presenterMode
+                        ? () => _closeWhiteboard(
+                              context,
+                              resolvedClassId: resolvedClassId,
+                            )
+                        : null,
+                  ),
             ),
           ],
         ),
@@ -178,31 +168,22 @@ class _WhiteboardWorkspaceHeader extends StatelessWidget {
   const _WhiteboardWorkspaceHeader({
     required this.dark,
     required this.showBack,
-    required this.showStudioToggle,
-    required this.usingQuickInk,
     required this.onBack,
     this.className,
-    this.onToggleMode,
-    this.onOpenStandalone,
   });
 
   final bool dark;
   final bool showBack;
   final String? className;
-  final bool showStudioToggle;
-  final bool usingQuickInk;
   final VoidCallback onBack;
-  final VoidCallback? onToggleMode;
-  final VoidCallback? onOpenStandalone;
 
   @override
   Widget build(BuildContext context) {
     final surface = dark
         ? const Color(0xFF111827).withValues(alpha: 0.94)
         : Colors.white.withValues(alpha: 0.96);
-    final border = dark
-        ? Colors.white.withValues(alpha: 0.12)
-        : const Color(0xFFDCE6ED);
+    final border =
+        dark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFDCE6ED);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -237,27 +218,6 @@ class _WhiteboardWorkspaceHeader extends StatelessWidget {
               ),
             ),
           ),
-          if (showStudioToggle && onToggleMode != null) ...[
-            OutlinedButton.icon(
-              key: const ValueKey('whiteboard-mode-toggle-btn'),
-              onPressed: onToggleMode,
-              icon: Icon(
-                usingQuickInk
-                    ? Icons.picture_as_pdf_outlined
-                    : Icons.brush_outlined,
-                size: 16,
-              ),
-              label: Text(usingQuickInk ? 'PDF Studio' : 'Quick ink'),
-            ),
-            const SizedBox(width: 8),
-          ],
-          if (onOpenStandalone != null)
-            FilledButton.tonalIcon(
-              key: const ValueKey('whiteboard-standalone-btn'),
-              onPressed: onOpenStandalone,
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('Standalone projection'),
-            ),
         ],
       ),
     );
