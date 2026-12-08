@@ -1,5 +1,26 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — Full Production Reconciliation & Consolidated Surface Pro Preview (8 December 2026 · `3c74fbf`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) -> `main`)
+
+**Status: feature development paused (Phase 3 NOT started); full branch/PR reconciliation completed; [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) (`feat/workspace-phase2-presenter-mode` @ `3c74fbf86b39b103fea49618030c2246c4c3ad68`) re-targeted to `main` as the single consolidated release-candidate preview; Draft [PR #216](https://github.com/gastonstuart-lab/Gradeflow/pull/216) (`07d3513`) preserved as pilot-only fallback.**
+
+- **Production baseline (`main` @ `93020e5`, deployed 6 Dec 2026 via workflow run `47610351125`):**
+  - Already live on Firebase Hosting: Home/Planner/Classroom V2 (`#200`), Native Grading Periods + Participation Ledger + Cloud Sync bootstrap (`#203`/`#206`), Teaching Studio PDF pen/eraser/fullscreen controls (`#191`/`e7d62a7`), mobile phone layouts (`#177`/`acb5769`), Personal Link Shelf (`#209`/`#210`), Home planning scroll & windowed fit (`#211`/`#212`), and unprovisioned Communication/Admin containment.
+- **Completed, consolidated into PR #219 (`3c74fbf`) for Surface Pro preview (not yet in live production):**
+  - **`#213` / `#214` (`#208`) / `#215` / `#217` / `#216` (`07d3513`):** Home Chrome dock alignment, unified active grading-period entry/Undo/historical Excel exports, compact weekly planner + per-block dated A4 Cover Handovers, 4-period Academic Calendar modal/sync, auto-bound scheduled Classroom participation, native `2/6/6/6` provisioning fix, Gradebook inline focus stability, Knowledge Hub fixes, and `Current period`/custom-period rollover review guards.
+  - **`#218` (`eae5d06`):** Phase 1 Global Quick Navigator rail, `Alt+N`, pin mode, per-user favourites, narrow `OSNotificationShade` overflow fix.
+  - **`#219` (`d9ace07` + `3c74fbf`):** Phase 2 Presenter Mode (`Alt+P`, Quick Navigator toggle, `ClassSurface` header button, `?presenter=1` inline Classroom presentation, overlay/wallpaper/dock suppression, deep-link guard, atomic per-user session state) + **`fix(preview)` (`3c74fbf`)**: Fixed `GradeFlowExistingProjectPreview.mayStart` rejecting Vercel's shortened team-scoped hostnames (`gradeflow-pr173-full-rev-git-*-gastonstuart-4233s-projects.vercel.app`) during `syntheticOnly` previews.
+- **Reconciled as partially implemented / parked / superseded (excluded from consolidated release candidate):**
+  - `origin/feat/classroom-display-phase1a-poc` (`1f1b602`): standalone `/display/:sessionId` receiver POC only (no Classroom broadcaster UI yet); parked/deferred behind Phase 2 Presenter Mode.
+  - `origin/feature/editable-one-page-substitute-handover-20261029` (`3387cf0`): legacy `ClassSeatingScreen` substitute handover, superseded by Planner/Classroom `CoverHandover` in `#215`/`#216`.
+  - Phase 3 Settings-only appearance sync & Phase 4 Equipment Centre (`design/2026-12-07-workspace-upgrade.md`): approved designs not yet implemented (paused per owner instruction).
+  - Unimplemented OS registry stubs (`Files`, `Reports`, `Attendance` standalone app, `Connected`, `Settings`), external visual mockup binary bundle (`InstructOS_Design_Handover.zip`), and live backend provisioning (Firestore backups/PITR, staging Firebase project, `/communicationAccess/{uid}` provisioning).
+- **Consolidated Surface Pro Preview:**
+  - URL: `https://gradeflow-pr173-full-rev-git-91551d-gastonstuart-4233s-projects.vercel.app` (isolated synthetic demo data, click **Open demo workspace** on login — zero live school data touched).
+  - Verification on `3c74fbf`: `flutter analyze --no-pub --no-fatal-infos lib test` (`No issues found!`, `17.0s`), `66/66` tests passed across 11 preview/presenter/timer/screensaver/shell/participation/period suites; `+125` across 20 regression suites + `live_classroom_release_mode_test.dart` (`GRADEFLOW_LIVE_CLASSROOM_V2=true`) & `flutter build web --release --no-wasm-dry-run` verified on parent `d9ace07`.
+
+---
+
 ## Checkpoint — Phase 2 Presenter Mode (8 December 2026 · `d9ace07`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219))
 
 **Status: Phase 2 Presenter Mode implemented, verified, pushed to `origin/feat/workspace-phase2-presenter-mode` (`d9ace07dd8144845ca9defa1ad6c6cabba29eac6`), and opened as Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) targeting `feat/workspace-phase1-quick-navigator` (stacked on [#218](https://github.com/gastonstuart-lab/Gradeflow/pull/218)). Zero merges to `main`, zero force-pushes, zero deployments, and `#216` / `#218` untouched.**
