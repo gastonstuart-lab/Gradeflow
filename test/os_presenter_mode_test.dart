@@ -262,9 +262,9 @@ void main() {
           QuickNavigatorId.home,
           QuickNavigatorId.classroom,
           QuickNavigatorId.whiteboard,
-          QuickNavigatorId.teach,
         },
       );
+      expect(ids, isNot(contains(QuickNavigatorId.teach)));
       expect(ids, isNot(contains(QuickNavigatorId.planner)));
       expect(ids, isNot(contains(QuickNavigatorId.classes)));
       expect(ids, isNot(contains(QuickNavigatorId.gradebook)));
@@ -466,7 +466,7 @@ void main() {
       );
       expect(
         find.byKey(ValueKey('quick-nav-item-${QuickNavigatorId.teach}')),
-        findsOneWidget,
+        findsNothing,
       );
 
       // Close navigator with Escape.
@@ -480,19 +480,12 @@ void main() {
       expect(router.routeInformationProvider.value.uri.path, AppRoutes.osHome);
       expect(find.text('Private Staff Messages'), findsNothing);
 
-      // Navigator to Teach tools opens Timer/Seating without legacy whiteboard.
+      // Navigator to Classroom opens ClassroomPresentationView safely without legacy whiteboard.
       await tester.tap(find.byKey(const ValueKey('quick-nav-edge-trigger')));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(ValueKey('quick-nav-item-${QuickNavigatorId.teach}')),
+        find.byKey(ValueKey('quick-nav-item-${QuickNavigatorId.classroom}')),
       );
-      await tester.pumpAndSettle();
-      expect(find.text('PRESENTER'), findsOneWidget);
-
-      // Seating inside TeachSurface opens ClassroomPresentationView safely.
-      await tester.tap(find.text('Seating'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Open seating planner'));
       await tester.pumpAndSettle();
       expect(find.byType(ClassroomPresentationView), findsOneWidget);
       expect(find.text('Show tools'), findsNothing);

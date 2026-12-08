@@ -87,6 +87,7 @@ class _SeatingCanvasState extends State<SeatingCanvas> {
   Widget build(BuildContext context) {
     final boundary =
         Size(widget.layout.canvasWidth, widget.layout.canvasHeight);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return RepaintBoundary(
       child: InteractiveViewer(
         transformationController: widget.transformationController,
@@ -108,30 +109,30 @@ class _SeatingCanvasState extends State<SeatingCanvas> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              if (widget.plannerV2)
-                const Positioned.fill(child: IgnorePointer(child: ColoredBox(color: Color(0xffe7eee9)))),
-              if (widget.premiumAppearance && !widget.simplifiedArrange)
+              if (widget.premiumAppearance)
                 Positioned.fromRect(
-                    rect: ClassroomMapFraming.roomBounds(widget.layout),
+                    rect: ClassroomMapFraming.roomBounds(
+                      widget.layout,
+                      compact: widget.simplifiedArrange,
+                    ),
                     child: IgnorePointer(
                         child: DecoratedBox(
-                            decoration: ClassroomMaterials.floor(
-                                Theme.of(context).brightness ==
-                                    Brightness.dark),
+                            decoration: ClassroomMaterials.floor(isDark),
                             child: CustomPaint(
-                                painter: ClassroomFloorPainter(
-                                    Theme.of(context).brightness ==
-                                        Brightness.dark))))),
+                                painter: ClassroomFloorPainter(isDark))))),
               if (widget.showFrontMarker && !widget.premiumAppearance)
                 _FrontMarker(width: boundary.width),
               if (widget.showFrontMarker && widget.premiumAppearance)
                 Positioned(
-                    left:
-                        ClassroomMapFraming.roomBounds(widget.layout, compact: widget.simplifiedArrange)
-                                .center
-                                .dx -
-                            90,
-                    top: ClassroomMapFraming.roomBounds(widget.layout, compact: widget.simplifiedArrange).top +
+                    left: ClassroomMapFraming.roomBounds(
+                          widget.layout,
+                          compact: widget.simplifiedArrange,
+                        ).center.dx -
+                        90,
+                    top: ClassroomMapFraming.roomBounds(
+                          widget.layout,
+                          compact: widget.simplifiedArrange,
+                        ).top +
                         20,
                     width: 180,
                     height: 32,
@@ -139,13 +140,18 @@ class _SeatingCanvasState extends State<SeatingCanvas> {
                         child: Container(
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                                color: const Color(0xff244747),
+                                color: isDark
+                                    ? const Color(0xff18383c)
+                                    : const Color(0xff244747),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
-                                    color: const Color(0xff9cae9f), width: 3)),
+                                    color: isDark
+                                        ? const Color(0xff5b8783)
+                                        : const Color(0xff9cae9f),
+                                    width: 3)),
                             child: const Text('FRONT OF ROOM',
                                 style: TextStyle(
-                                    color: Color(0xffe7eee3),
+                                    color: Color(0xffeaf4ef),
                                     fontSize: 11,
                                     letterSpacing: 1.4,
                                     fontWeight: FontWeight.w700))))),
@@ -436,7 +442,9 @@ class TableWidget extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: premiumAppearance
-                          ? const Color(0xff493c2b)
+                          ? (Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xff1e160d)
+                              : const Color(0xff493c2b))
                           : table.type == SeatingTableType.teacherDesk
                               ? scheme.onPrimaryContainer
                               : scheme.onSurface,
@@ -739,11 +747,12 @@ class SeatWidget extends StatelessWidget {
                               fontSize: 11,
                               height: 1.1,
                               color: dark
-                                  ? const Color(0xffe4efea)
-                                  : const Color(0xff23483f),
+                                  ? const Color(0xffeaf4ef)
+                                  : const Color(0xff1d3d35),
                               fontWeight: FontWeight.w700))),
                 ])));
       }
+      final fallbackDark = Theme.of(context).brightness == Brightness.dark;
       return AnimatedContainer(
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
@@ -752,8 +761,10 @@ class SeatWidget extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           gradient: premiumAppearance && student != null && !isDropTarget
-              ? const LinearGradient(
-                  colors: [Color(0xff317e79), Color(0xff205e5b)],
+              ? LinearGradient(
+                  colors: fallbackDark
+                      ? const [Color(0xff326a70), Color(0xff234c53)]
+                      : const [Color(0xff317e79), Color(0xff205e5b)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight)
               : null,
@@ -761,7 +772,9 @@ class SeatWidget extends StatelessWidget {
               ? scheme.primaryContainer
               : premiumAppearance
                   ? (student == null
-                      ? const Color(0xffdce5df)
+                      ? (fallbackDark
+                          ? const Color(0xff1a2d35)
+                          : const Color(0xffdce5df))
                       : const Color(0xff2d7771))
                   : statusColor.withValues(
                       alpha: (presentationMode ||
@@ -778,7 +791,9 @@ class SeatWidget extends StatelessWidget {
                     : (premiumAppearance &&
                             (presentationMode ||
                                 seat.statusColor == SeatStatusColor.none))
-                        ? const Color(0xff397570)
+                        ? (fallbackDark
+                            ? const Color(0xff517b7b)
+                            : const Color(0xff397570))
                         : (presentationMode
                             ? scheme.outlineVariant
                             : statusColor.withValues(alpha: 0.65)),

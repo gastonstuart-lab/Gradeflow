@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/components/classroom/classroom_materials.dart';
+import 'package:gradeflow/components/seating/seating_canvas.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/seating_layout.dart';
 import 'package:gradeflow/models/student.dart';
@@ -242,5 +244,134 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'Dark mode Classroom pairs floor/labels without pale slab or offset gutter and preserves Fit to screen centering',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final now = DateTime(2026, 9, 1);
+    final auth = _FakeClassroomPrivacyAuth();
+    final classService = ClassService();
+    await classService.addClass(
+      Class(
+        classId: 'cls-dark',
+        className: 'J2 Science',
+        subject: 'Science',
+        schoolYear: '2026',
+        term: 'Cycle 1',
+        teacherId: 'pres-teacher',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final studentService = StudentService();
+    for (int i = 1; i <= 4; i++) {
+      await studentService.addStudent(
+        Student(
+          studentId: 'stu-$i',
+          chineseName: '學生$i',
+          englishFirstName: 'Pupil',
+          englishLastName: '$i',
+          seatNo: '0$i',
+          classId: 'cls-dark',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+    final seatingService = SeatingService();
+    await seatingService.loadLayouts('cls-dark', studentCount: 4);
+    await seatingService.addTable('cls-dark', SeatingTableType.round,
+        seatCount: 4);
+    final activeDark = seatingService.activeLayout('cls-dark')!;
+    await seatingService.assignStudentToSeat(
+      'cls-dark',
+      activeDark.seats.first.seatId,
+      'stu-1',
+    );
+
+    addTearDown(() {
+      auth.dispose();
+      classService.dispose();
+      studentService.dispose();
+      seatingService.dispose();
+    });
+
+    Widget buildClassroom(ThemeData theme) => MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthService>.value(value: auth),
+            ChangeNotifierProvider<ClassService>.value(value: classService),
+            ChangeNotifierProvider<StudentService>.value(value: studentService),
+            ChangeNotifierProvider<SeatingService>.value(value: seatingService),
+          ],
+          child: MaterialApp(
+            theme: theme,
+            home: const ClassroomSurface(
+              classId: 'cls-dark',
+              plannerV2: true,
+              cleanCanvas: true,
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(buildClassroom(darkTheme));
+    await tester.pumpAndSettle();
+
+    // Must NEVER paint pale sage ColoredBox(0xffe7eee9) over Dark Mode Classroom.
+    final paleBoxes = tester
+        .widgetList<ColoredBox>(find.byType(ColoredBox))
+        .where((box) => box.color == const Color(0xffe7eee9));
+    expect(paleBoxes, isEmpty);
+
+    // Must paint dark architectural ClassroomFloorPainter & dark backdrop.
+    final painters = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((p) => p.painter)
+        .whereType<ClassroomFloorPainter>()
+        .toList();
+    expect(painters, isNotEmpty);
+    expect(painters.first.dark, isTrue);
+
+    // Pupil label on the room floor uses crisp light mint-white, never low contrast.
+    final pupilLabel = tester.widget<Text>(
+      find
+          .descendant(
+            of: find.byType(SeatingCanvas),
+            matching: find.textContaining('Pupil'),
+          )
+          .first,
+    );
+    expect(pupilLabel.style?.color, const Color(0xffeaf4ef));
+
+    // Room floor sits centered cleanly inside InteractiveViewer.
+    final viewer =
+        tester.widget<InteractiveViewer>(find.byType(InteractiveViewer).first);
+    final initialMatrix = Matrix4.copy(viewer.transformationController!.value);
+    expect(initialMatrix.getMaxScaleOnAxis(), greaterThan(0.1));
+
+    // Toggling Light <-> Dark keeps centering and updates floor theme cleanly.
+    await tester.pumpWidget(buildClassroom(lightTheme));
+    await tester.pumpAndSettle();
+    final lightPainters = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((p) => p.painter)
+        .whereType<ClassroomFloorPainter>()
+        .toList();
+    expect(lightPainters.first.dark, isFalse);
+
+    await tester.pumpWidget(buildClassroom(darkTheme));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fit to screen'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer).first)
+          .transformationController!
+          .value,
+      initialMatrix,
+    );
   });
 }

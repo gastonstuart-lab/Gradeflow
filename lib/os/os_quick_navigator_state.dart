@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
 
@@ -107,15 +108,16 @@ class QuickNavigatorRegistry {
       icon: Icons.move_to_inbox_rounded,
       route: AppRoutes.osInbox,
     ),
-    QuickNavigatorDestination(
-      id: QuickNavigatorId.equipment,
-      label: 'Equipment',
-      subtitle: 'iPads, laptops & QR custody',
-      icon: Icons.devices_other_rounded,
-      route: AppRoutes.osEquipment,
-      hideInTeachMode: true,
-      presenterSafe: false,
-    ),
+    if (GradeFlowExistingProjectPreview.enabled)
+      QuickNavigatorDestination(
+        id: QuickNavigatorId.equipment,
+        label: 'Equipment',
+        subtitle: 'iPads, laptops & QR custody',
+        icon: Icons.devices_other_rounded,
+        route: AppRoutes.osEquipment,
+        hideInTeachMode: true,
+        presenterSafe: false,
+      ),
     QuickNavigatorDestination(
       id: QuickNavigatorId.communication,
       label: 'Communication',
@@ -123,14 +125,6 @@ class QuickNavigatorRegistry {
       icon: Icons.forum_rounded,
       route: AppRoutes.communication,
       hideInTeachMode: true,
-    ),
-    QuickNavigatorDestination(
-      id: QuickNavigatorId.teach,
-      label: 'Teach stage',
-      subtitle: 'Whiteboard, timer, groups & poll',
-      icon: Icons.cast_for_education_rounded,
-      route: AppRoutes.osTeach,
-      presenterSafe: true,
     ),
   ];
 

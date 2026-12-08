@@ -49,7 +49,13 @@ class AppRouter {
   }
 
   static String postAuthDestination(String? rawLocation) {
-    return _validatedInternalAppLocation(rawLocation) ?? AppRoutes.osHome;
+    final dest = _validatedInternalAppLocation(rawLocation);
+    if (dest == null) return AppRoutes.osHome;
+    if (!EquipmentSurface.demoRouteAvailable &&
+        Uri.tryParse(dest)?.path == AppRoutes.osEquipment) {
+      return AppRoutes.osHome;
+    }
+    return dest;
   }
 
   // The synthetic-only staging build must respect deep links on full page
@@ -89,6 +95,10 @@ class AppRouter {
         }
         if (!auth.isAuthenticated && !loggingIn && !previewing)
           return AppRouter.loginRedirectLocationFor(state);
+        if (!EquipmentSurface.demoRouteAvailable &&
+            state.matchedLocation == AppRoutes.osEquipment) {
+          return AppRoutes.osHome;
+        }
         final os = Provider.of<GradeFlowOSController?>(context, listen: false);
         if (auth.isAuthenticated && loggingIn) {
           final dest = AppRouter.postAuthDestination(

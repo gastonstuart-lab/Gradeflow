@@ -291,6 +291,7 @@ void main() {
               home: EquipmentSurface(
                 initialDate: DateTime(2026, 12, 8),
                 initialPeriod: 7,
+                allowPreviewForTest: true,
               ),
             ),
           ),
@@ -376,5 +377,50 @@ void main() {
         expect(equipmentService.functionalCapacityForType(EquipmentType.ipad), 48);
       });
     }
+
+    testWidgets(
+        'Production build blocks EquipmentSurface direct access, Planner shortcut, and QuickNavigator entry',
+        (tester) async {
+      final auth = _FakeEquipmentAuth(_makeUser('teacher-prod', 'Prod Teacher'));
+      final classService = ClassService();
+      final studentService = StudentService();
+      final equipmentService = EquipmentService();
+
+      addTearDown(() {
+        auth.dispose();
+        classService.dispose();
+        studentService.dispose();
+        equipmentService.dispose();
+      });
+
+      if (!EquipmentSurface.demoRouteAvailable) {
+        expect(
+          QuickNavigatorRegistry.all.map((d) => d.id),
+          isNot(contains(QuickNavigatorId.equipment)),
+        );
+        expect(AppRouter.postAuthDestination(AppRoutes.osEquipment), AppRoutes.osHome);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthService>.value(value: auth),
+              ChangeNotifierProvider<ClassService>.value(value: classService),
+              ChangeNotifierProvider<StudentService>.value(
+                  value: studentService),
+              ChangeNotifierProvider<EquipmentService>.value(
+                  value: equipmentService),
+            ],
+            child: MaterialApp(
+              theme: darkTheme,
+              home: const EquipmentSurface(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('equipment-production-blocked')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey('equipment-reserve-btn')), findsNothing);
+      }
+    });
   });
 }

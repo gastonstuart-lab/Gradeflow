@@ -248,14 +248,23 @@ void main() {
           );
         }
 
-        // 1. PlannerSurface exposes Equipment quick button alongside calendar.
+        // 1. PlannerSurface exposes Equipment quick button ONLY in preview mode.
         await tester.pumpWidget(wrap(const Scaffold(body: PlannerSurface())));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('planner-equipment-btn')),
-            findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('planner-equipment-btn')),
+          EquipmentSurface.demoRouteAvailable ? findsOneWidget : findsNothing,
+        );
 
-        // 2. EquipmentSurface renders cleanly & blocks admin repairs for normal teachers.
-        await tester.pumpWidget(wrap(const EquipmentSurface()));
+        // 2. EquipmentSurface fails closed without preview access and renders cleanly when preview-enabled.
+        if (!EquipmentSurface.demoRouteAvailable) {
+          await tester.pumpWidget(wrap(const EquipmentSurface()));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('equipment-production-blocked')),
+              findsOneWidget);
+        }
+        await tester.pumpWidget(
+            wrap(const EquipmentSurface(allowPreviewForTest: true)));
         await tester.pumpAndSettle();
         expect(find.text('Equipment Centre'), findsOneWidget);
         expect(equipmentService.itemsByType(EquipmentType.ipad), hasLength(48));

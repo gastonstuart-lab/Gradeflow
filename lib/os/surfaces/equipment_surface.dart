@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/equipment.dart';
 import 'package:gradeflow/models/student.dart';
@@ -14,16 +15,24 @@ import 'package:provider/provider.dart';
 enum _TeacherFlowStep { reserve, collect, returnDevices }
 
 class EquipmentSurface extends StatefulWidget {
+  /// Demo/local-only Equipment prototype gate. Production builds fail closed
+  /// until multi-teacher backend rules, custom-claim roles and device checks
+  /// are explicitly provisioned.
+  static const bool demoRouteAvailable = GradeFlowExistingProjectPreview.enabled;
+
   const EquipmentSurface({
     super.key,
     this.initialDate,
     this.initialPeriod,
     this.initialClassId,
+    this.allowPreviewForTest = false,
   });
 
   final DateTime? initialDate;
   final int? initialPeriod;
   final String? initialClassId;
+  @visibleForTesting
+  final bool allowPreviewForTest;
 
   @override
   State<EquipmentSurface> createState() => _EquipmentSurfaceState();
@@ -50,6 +59,9 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
   String? _feedbackBanner;
   bool _feedbackOk = true;
 
+  bool get _accessAllowed =>
+      widget.allowPreviewForTest || EquipmentSurface.demoRouteAvailable;
+
   @override
   void initState() {
     super.initState();
@@ -58,10 +70,12 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     final p = widget.initialPeriod ?? 1;
     _selectedPeriod = p.clamp(1, EquipmentService.periodsPerDay);
     _selectedClassId = widget.initialClassId;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<EquipmentService>().initialize();
-    });
+    if (_accessAllowed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.read<EquipmentService>().initialize();
+      });
+    }
   }
 
   @override
@@ -187,6 +201,53 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
+    if (!_accessAllowed) {
+      return Scaffold(
+        backgroundColor: OSColors.bg(dark),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Card(
+              key: const ValueKey('equipment-production-blocked'),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.lock_outline_rounded, size: 36),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Equipment Centre unavailable in live production',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Equipment booking and QR custody are held in preview mode until school backend rules, staff roles, and device checkout acceptance are approved for live rollout.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () {
+                        final router = GoRouter.maybeOf(context);
+                        if (router != null) {
+                          router.go(AppRoutes.osHome);
+                        } else {
+                          Navigator.of(context).maybePop();
+                        }
+                      },
+                      child: const Text('Back to Home'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final phone = MediaQuery.sizeOf(context).width < 680;
     final auth = context.watch<AuthService>();
     final classService = context.watch<ClassService>();

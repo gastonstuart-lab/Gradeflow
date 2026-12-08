@@ -26,6 +26,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/nav.dart';
@@ -1372,7 +1373,8 @@ class _PlannerDashboardView extends StatelessWidget {
                                       ? 'Academic calendar'
                                       : '${academicCalendar!.yearLabel} · ${academicCalendar!.resolveForDate(chosenDay).label}'),
                                 ),
-                              if (syntheticPreview == null)
+                              if (syntheticPreview == null &&
+                                  EquipmentSurface.demoRouteAvailable)
                                 TextButton.icon(
                                   key: const ValueKey('planner-equipment-btn'),
                                   onPressed: () {

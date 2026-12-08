@@ -75,10 +75,12 @@ void main() {
           QuickNavigatorRegistry.all.map((d) => d.route).whereType<String>();
 
       expect(ids, contains(QuickNavigatorId.knowledgeHub));
+      expect(ids, isNot(contains(QuickNavigatorId.teach)));
       expect(routes, contains(AppRoutes.osInbox));
       expect(routes.any((r) => r.startsWith('${AppRoutes.classDetail}/')),
           isFalse);
       expect(routes, isNot(contains(AppRoutes.admin)));
+      expect(labels, isNot(contains('Teach stage')));
       expect(labels, isNot(contains('Files')));
       expect(labels, isNot(contains('Reports')));
       expect(labels, isNot(contains('Settings')));
@@ -87,10 +89,22 @@ void main() {
     test('sanitizes unknown IDs, toggles favourites, reorders within bounds',
         () {
       final dirty = QuickNavigatorPreferences(
-        order: const ['ghost', QuickNavigatorId.planner, QuickNavigatorId.home],
-        favourites: const {'ghost', QuickNavigatorId.gradebook},
+        order: const [
+          'ghost',
+          QuickNavigatorId.teach,
+          QuickNavigatorId.planner,
+          QuickNavigatorId.home,
+        ],
+        favourites: const {
+          'ghost',
+          QuickNavigatorId.teach,
+          QuickNavigatorId.gradebook,
+        },
         pinned: true,
       ).sanitized();
+
+      expect(dirty.order, isNot(contains(QuickNavigatorId.teach)));
+      expect(dirty.favourites, isNot(contains(QuickNavigatorId.teach)));
 
       expect(dirty.order.first, QuickNavigatorId.planner);
       expect(dirty.order[1], QuickNavigatorId.home);

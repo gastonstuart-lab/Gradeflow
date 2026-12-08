@@ -294,7 +294,11 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     return Container(
       decoration: widget.premiumAppearance
           ? widget.simplifiedArrange
-              ? BoxDecoration(color: isDark ? const Color(0xff102a30) : const Color(0xffe7eee9))
+              ? BoxDecoration(
+                  color: isDark
+                      ? const Color(0xff0f2329)
+                      : const Color(0xffe1ebe4),
+                )
               : ClassroomMaterials.floor(isDark)
           : BoxDecoration(
               color: theme.colorScheme.surface.withValues(

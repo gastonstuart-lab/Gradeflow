@@ -219,7 +219,7 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
       if (router == null) return;
       if (targetClass == null) {
         router.go(
-          widget.presenterMode ? AppRoutes.osTeach : AppRoutes.osClasses,
+          widget.presenterMode ? AppRoutes.osHome : AppRoutes.osClasses,
         );
       } else {
         final tool = dest.classTool ?? 'classroom';
