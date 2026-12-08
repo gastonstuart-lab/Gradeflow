@@ -104,6 +104,14 @@ class AppProviders extends StatelessWidget {
         ChangeNotifierProvider<EquipmentService>(
           create: (_) => EquipmentService(),
         ),
+        ChangeNotifierProxyProvider<AuthService, TeacherAppearanceController>(
+          create: (_) => TeacherAppearanceController(),
+          update: (_, auth, appearance) {
+            appearance ??= TeacherAppearanceController();
+            appearance.syncAuth(auth);
+            return appearance;
+          },
+        ),
         ChangeNotifierProxyProvider2<AuthService, TeacherAppearanceController,
             GradeFlowOSController>(
           create: (_) => GradeFlowOSController(),
@@ -146,14 +154,6 @@ class AppProviders extends StatelessWidget {
             mode ??= ThemeModeNotifier();
             mode.syncAuth(auth);
             return mode;
-          },
-        ),
-        ChangeNotifierProxyProvider<AuthService, TeacherAppearanceController>(
-          create: (_) => TeacherAppearanceController(),
-          update: (_, auth, appearance) {
-            appearance ??= TeacherAppearanceController();
-            appearance.syncAuth(auth);
-            return appearance;
           },
         ),
       ],
