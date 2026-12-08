@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner visual feedback — Custom background on Home (8 December 2026)
+
+On preview `ba55d4a`, the same uploaded image is vivid on Planner but looks washed out on Teacher Home. It is applied; Home adds a separate decorative gradient at 0.78 opacity over the shared appearance layer. For custom photos, reduce that extra tint so the photo strength responds consistently to Settings > Appearance, without making cards, grades or headings transparent. Check the same bright image at the same settings on Home and Planner in light and dark at desktop size; keep local contrast protection where text needs it. Do not change Home layout or Presenter privacy. Keep the fix in #219, no new review branch.
+
 ## Acceptance gaps to keep in the consolidated release
 
 - **Demo entry:** Provider-ordering fix `ba55d4a` is pushed with a full-app widget regression and all three CI workflows green. Keep the browser blocker open until the exact deployed preview opens Home from **Open demo workspace** in fresh Chrome. Do not use the branch alias as proof of the deployed revision.
