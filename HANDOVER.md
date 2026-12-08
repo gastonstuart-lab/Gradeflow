@@ -1,5 +1,13 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner feedback — Equipment must follow the mockups, not the admin tabs
+
+The current Equipment page is much harder to understand and use than the reviewed mockups. This is a workflow revision, not just a visual polish pass. Use the Equipment visual references already indexed in `design/2026-12-07-workspace-upgrade.md` (`InstructOS_Design_Handover.zip`); do not claim visual parity without comparing them. Keep this on #219.
+
+- First screen: selected day, eight periods with iPad/laptop availability, and the teacher’s next booking with one obvious next action. Start from the selected lesson when coming from Planner.
+- Make the teacher path **Pick a period → Reserve → Collect → Return**. After reserving, take the teacher straight to the booking; carry that booking/class into checkout, then scan a device, pick one lead pupil, and move to the next device. For returns show the required charging slot and progress (e.g. 7 of 8 returned). Use plain labels; keep repair, custody audit and admin permissions out of the everyday booking flow.
+- In the existing synthetic walkthrough, include one phone-sized and one desktop-sized pass where a teacher can see availability, book and pick up/return from the same flow without digging through tabs. This is in addition to the existing shared-reservation, real camera and privacy gates; never advertise local demo capacity as live availability.
+
 ## Release blocker — Classroom Present opens the old private seat menu
 
 Owner screenshot on `ba55d4a`: Classroom → Present → click occupied seat opens the legacy actions sheet, including Add score / Gradebook, the pupil’s saved reminder, status controls and note editing. Source confirms `ClassroomPresentationView` sets `interactive: false` and `showStudentPanel: false` but supplies no safe tap handler, so `SeatingDesignerView.onSeatTap` falls back to `_showSeatActions`. Keep the current teacher-side panel and participation controls in regular Classroom. In projector mode disable private seat actions; if seat taps remain useful for highlighting, give them an explicit projector-safe action. Verify in demo browser and focused regression that notes/reminders, grading and private controls do not appear for seat click/touch, while picker, timer and exit still work. Same #219; no production action.
