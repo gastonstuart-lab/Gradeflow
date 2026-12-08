@@ -1,5 +1,32 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — Owner Preview Feedback Implemented on PR #219 (8 December 2026 · `ef3d829`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) -> `main`)
+
+**Status: all "Consolidated owner preview feedback" fixes implemented directly on `feat/workspace-phase2-presenter-mode` (`3d40c80` code/tests + `ef3d829` Playwright E2E selector alignment, commit SHA `ef3d829d201fccb9ceba3f389cfae332c3298aaa`); all local checks, Chromium E2E, all 3 GitHub Actions workflows, release web build, and Vercel preview are GREEN/Ready. Zero merges to `main`, zero live deploys, zero Firebase rule/storage/access/billing mutations.**
+
+- **What changed since `ba55d4a`:**
+  1. **Classroom Present Privacy (`lib/components/seating/seating_designer_view.dart`, `seating_canvas.dart`, `lib/os/surfaces/classroom_presentation_view.dart`):** Blocked `_showSeatActions` fallback whenever `widget.presentationMode || !widget.interactive`; added explicit projector-safe `_handleProjectorSeatTap` highlighting only public seat names on pointer, touch, and keyboard activation (`test/classroom_present_privacy_test.dart`); suppressed status colour fills/rings on projector canvas while keeping Pick student, Pick table, Timer, Exit working and keeping regular Classroom teacher controls intact.
+  2. **Appearance Studio, Home Custom Background Clarity & Connected Screensaver (`lib/widgets/teacher_account_menu.dart`, `teacher_appearance_studio.dart`, `teacher_appearance_controller.dart`, `lib/components/home/teacher_home_presentation.dart`, `approved_teacher_home.dart`, `lib/os/gradeflow_os_shell.dart`, `lib/os/os_idle_screen.dart`):** Unified `Appearance & colours` to open `showTeacherAppearanceStudio(host)` directly (leading with `Live Home preview`, `Theme`, visible preset thumbnails including `Sky`/`Meadow` painters, own-photo upload + framing/crop, `Background glow colour`, and `ExpansionTile('Advanced options')`); removed `TeacherHomePresentation`'s `.78` milky washout gradient when `custom` photo is active + softened `ApprovedTeacherHome` hero navy scrim to match Planner clarity; added `'Custom photo'` screensaver theme (`screensaverCustomImageBase64`/`Bytes`, cloud sync) + `Settings` button (`Key('idle-screensaver-settings-btn')`) on active `OSIdleScreen` and custom saver upload/`Use Home photo` inside `showScreensaverSettings` (suppressed in Presenter Mode).
+  3. **Equipment Teacher-First Workflow (`lib/os/surfaces/equipment_surface.dart`, `lib/nav.dart`, `lib/os/surfaces/planner_surface.dart`):** Rebuilt around `Pick a period -> Reserve -> Collect -> Return`, starting on selected day (`?date=...` from Planner), showing Periods 1–8 iPad/laptop availability + active booking hero CTA, direct progression from Reserve to Collect (camera scan dialog + 1 lead pupil per unit), Return slot + `X of Y returned` progress, moving `Repairs & custody log` into a secondary role-gated sheet (`equipment-open-repairs-btn` / `equipment-admin-restricted`), and surfacing an explicit local-demo isolation notice. Checked cleanly at phone (`390x844`) and desktop (`1280x860`).
+  4. **Knowledge Hub & Classroom Consolidation (`lib/screens/school_data_inbox_screen.dart`, `lib/os/surfaces/classroom_surface.dart`):** Added data-type/destination `ActionChip`s (`kh-dest-timetable`, `kh-dest-events`, `kh-dest-pupils`, `kh-dest-marks`) on `SchoolDataInboxScreen`; added `Random groups` & `Quick poll` directly inside the regular `ClassroomSurface` Tools drawer using the active class's loaded roster while leaving legacy `/os/teach` intact.
+  5. **E2E Alignment (`e2e/teacher_appearance_native_preview.spec.ts`, `e2e/staging_authenticated.spec.ts`):** Updated Playwright selectors for unified `TeacherAppearanceStudio` (verified locally `1 passed` in headless Chromium against sealed `teacher_appearance_review_main.dart`).
+- **Verification receipts on `ef3d829` (with Flutter `3.38.0` locally & `3.38.9` on CI):**
+  - `flutter analyze --no-pub --no-fatal-infos lib test`: **No issues found!**.
+  - Local widget & integration suites after final source edit: **`103/103 passed`** across 14 consolidated suites + **`1/1 passed`** `test/demo_boot_app_providers_test.dart` (`GRADEFLOW_EXISTING_PROJECT_PREVIEW=true` + `GRADEFLOW_SYNTHETIC_REVIEW_ONLY=true`) + **`24/24 passed`** (`live_classroom_release_mode_test.dart`, `classroom_surface_test.dart` with `GRADEFLOW_LIVE_CLASSROOM_V2=true`) = **`128/128 passed, 0 failures`**.
+  - Local `flutter build web --release --no-wasm-dry-run --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true`: **passed** (`√ Built build\web`).
+  - Local Chromium Playwright (`e2e/teacher_appearance_native_preview.spec.ts`): **`1 passed (22.8s)`**.
+  - GitHub Actions CI (`ef3d829d201fccb9ceba3f389cfae332c3298aaa`):
+    - `Publish verified InstructOS / GradeFlow candidate` (`47984386589`) — **SUCCESS**.
+    - `Teacher appearance PR checks` (`47984386458`) — **SUCCESS** (native preview desktop + phone Chromium screenshots green).
+    - `Publish Stage 2 grading and participation candidate` (`47984386422`, CI + Firestore Emulator rules) — **SUCCESS**.
+  - **Vercel Surface Pro Preview (`2LyWCxpfDPasR4nxDWzxZfkcsUTE`):** **Ready / SUCCESS** at `https://gradeflow-pr173-full-rev-git-91551d-gastonstuart-4233s-projects.vercel.app`.
+- **Remaining human/browser/ops gates (held for Stuart's approval):**
+  1. Interactive Surface Pro / Chrome visual verification on the live Vercel preview (`Open demo workspace` -> Home custom background clarity vs Planner, `Appearance & colours` modal, `OSIdleScreen` custom photo & Settings button, Classroom `Present` seat click privacy, Equipment `Pick a period -> Reserve -> Collect (with physical camera) -> Return` on phone + desktop).
+  2. Explicit owner approval to mark PR #219 Ready, merge to `main`, and cut over Hosting (rollback target remains `93020e5`, CI run `47610351125`).
+  3. Production backend provisioning still gated: Firestore/Storage rule updates, live Equipment backend/custom-claims, live `/communicationAccess/{uid}` grants, Blaze/backups.
+
+---
+
 ## Consolidated owner preview feedback — one fix pass on #219
 
 Stop the owner walkthrough here. Use the existing draft and the design references indexed in [workspace direction](design/2026-12-07-workspace-upgrade.md), especially `appearance_personalisation_on_instructos_home.png` in the existing design handover. Do not take a green CI run as visual acceptance.
