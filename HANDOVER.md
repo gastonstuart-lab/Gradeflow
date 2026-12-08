@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Review blocker — Open demo workspace stalls on grey screen (8 December 2026)
+
+On the #219 Vercel preview for `28949f0`, the owner on Windows Chrome and an independent Cloud Chrome session both reached the welcome screen from `/os/home`. Clicking **Open demo workspace** cleared the welcome controls and left a blank grey screen at `/?from=/os/home`, without opening the workspace or showing an actionable error. This blocks demo acceptance despite green checks; no evidence that a hard refresh or account sign-in is an appropriate fix. Root cause unconfirmed. Trace the demo login/seed, routing and provider initialization in the actual web preview; add a focused regression that opens the demo from a fresh browser and reaches usable Home, with an actionable error instead of a blank screen on failure. Keep the fix on #219. Do not request another full review or merge until this entry point works.
+
 ## Current owner direction — 8 December 2026: finish the agreed plan in one release
 
 Stuart wants the remaining agreed InstructOS work completed together, including backgrounds, then brought to the existing live app and refined from real use. Stop asking him to review partial builds. This supersedes the earlier Phase 3 pause and the earlier plan to split these workspace features into separate owner reviews. It is permission to implement and test in isolation, not to merge, deploy, change live data, or incur costs.
