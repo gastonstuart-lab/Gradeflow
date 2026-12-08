@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner visual regression — Classroom in Dark Mode
+
+On preview `ef3d829`, regular Classroom in Dark Mode draws a very pale room floor inside a dark workspace; pupil names are nearly white on that pale floor, and a large empty dark gutter leaves the floor offset. Reproduce in the demo using Dark, the sample classroom, and a normal Windows Chrome window. Pair floor/labels with the same contrast-aware theme (including chairs, pupil names, table labels and front-of-room marker), and check default camera fit/centering on entry and after toggling theme or using Fit to screen. Preserve furniture positions, stored layouts and zoom controls, and keep the Present privacy fix. Verify Light/Dark and regular/Present on this same #219, not a layout redesign.
+
 ## Remaining navigation fix — Teach Stage sidebar points into the legacy workspace
 
 Owner reproduced this on the `ef3d829` preview: left Quick Navigator → **Teach stage** → `/os/teach` → **No class selected**. Groups and Quick Poll were added to current Classroom, but QuickNavigatorRegistry still promotes the duplicate legacy entry. Remove the duplicate from the default sidebar (including stored favourites), or redirect it to current Classroom with the active or scheduled class; if none, go to the current Classes chooser, not the legacy dead end. Keep the existing Classroom and Teaching Studio shortcuts, preserve legacy saved boards and existing direct links until parity is verified, and don't reroute Presenter Mode into any private view. Test from Home with and without an active class in the same #219 preview; no new PR or production changes.
