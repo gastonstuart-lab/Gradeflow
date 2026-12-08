@@ -1,5 +1,12 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Acceptance gaps to keep in the consolidated release
+
+- **Demo entry:** Provider-ordering fix `ba55d4a` is pushed with a full-app widget regression and all three CI workflows green. Keep the browser blocker open until the exact deployed preview opens Home from **Open demo workspace** in fresh Chrome. Do not use the branch alias as proof of the deployed revision.
+- **Screensaver:** Settings > Appearance and a custom Home photo are not the requested active-screensaver experience. Add Settings on the active overlay and let the teacher choose and preview a custom saver background safely, preserving current preferences, readability and Presenter Mode exclusions.
+- **Equipment:** Still incomplete for real use; no owner deferral recorded. Validate two fictional teachers on separate sessions against shared reservations in periods 7 and 8; the confirmed booking must not be displaced. Test phone-camera checkout and one lead pupil per device, require the correct return slot, and verify a locked return is quarantined until cleared. Keep the local simulated prototype isolated from production and real pupil data. Do not change production data, rules, permissions or costs without existing approval.
+
+
 ## Review blocker — Open demo workspace stalls on grey screen (8 December 2026)
 
 On the #219 Vercel preview for `28949f0`, the owner on Windows Chrome and an independent Cloud Chrome session both reached the welcome screen from `/os/home`. Clicking **Open demo workspace** cleared the welcome controls and left a blank grey screen at `/?from=/os/home`, without opening the workspace or showing an actionable error. This blocks demo acceptance despite green checks; no evidence that a hard refresh or account sign-in is an appropriate fix. Root cause unconfirmed. Trace the demo login/seed, routing and provider initialization in the actual web preview; add a focused regression that opens the demo from a fresh browser and reaches usable Home, with an actionable error instead of a blank screen on failure. Keep the fix on #219. Do not request another full review or merge until this entry point works.
