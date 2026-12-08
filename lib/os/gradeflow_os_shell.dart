@@ -3,6 +3,7 @@
 /// [GradeFlowOSShell] wraps OS surfaces and legacy routed pages with the
 /// shared dock and overlay chrome.
 
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,9 @@ import 'package:gradeflow/os/os_launcher.dart';
 import 'package:gradeflow/os/os_notification_shade.dart';
 import 'package:gradeflow/os/os_assistant.dart';
 import 'package:gradeflow/os/os_idle_screen.dart';
+import 'package:gradeflow/os/os_quick_navigator.dart';
+import 'package:gradeflow/os/os_quick_navigator_state.dart';
+import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class GradeFlowOSShell extends StatefulWidget {
@@ -36,11 +40,92 @@ class GradeFlowOSShell extends StatefulWidget {
 
 class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
   final ValueNotifier<Offset?> _ambientPointer = ValueNotifier<Offset?>(null);
+  final QuickNavigatorPreferencesStore _navigatorStore =
+      const QuickNavigatorPreferencesStore();
+  QuickNavigatorPreferences _navigatorPrefs =
+      QuickNavigatorPreferences.defaults();
+  String? _loadedNavigatorUid;
+  bool _navigatorPrefsLoaded = false;
+  bool _openedByHover = false;
+  Timer? _hoverCollapseTimer;
+  int _prefsGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final auth = Provider.of<AuthService?>(context);
+    final userId = auth?.currentUser?.userId;
+    if (!_navigatorPrefsLoaded || _loadedNavigatorUid != userId) {
+      _loadNavigatorPrefsFor(userId);
+    }
+  }
+
+  void _loadNavigatorPrefsFor(String? userId) {
+    final gen = ++_prefsGeneration;
+    _loadedNavigatorUid = userId;
+    _navigatorPrefsLoaded = true;
+    _openedByHover = false;
+    _hoverCollapseTimer?.cancel();
+    if ((userId ?? '').trim().isEmpty) {
+      final defaults = QuickNavigatorPreferences.defaults();
+      _navigatorPrefs = defaults;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || gen != _prefsGeneration) return;
+        context.read<GradeFlowOSController>().setNavigatorPinned(defaults.pinned);
+      });
+      return;
+    }
+    unawaited(() async {
+      final loaded = await _navigatorStore.loadForUser(userId);
+      if (!mounted || gen != _prefsGeneration) return;
+      setState(() => _navigatorPrefs = loaded);
+      context.read<GradeFlowOSController>().setNavigatorPinned(loaded.pinned);
+    }());
+  }
+
+  void _updateNavigatorPrefs(QuickNavigatorPreferences next) {
+    final sanitized = next.sanitized();
+    setState(() => _navigatorPrefs = sanitized);
+    context.read<GradeFlowOSController>().setNavigatorPinned(sanitized.pinned);
+    unawaited(_navigatorStore.saveForUser(_loadedNavigatorUid, sanitized));
+  }
+
+  void _handleHoverOpen() {
+    _hoverCollapseTimer?.cancel();
+    final controller = context.read<GradeFlowOSController>();
+    if (!controller.navigatorOpen && !controller.navigatorPinned) {
+      _openedByHover = true;
+      controller.openNavigator();
+    }
+  }
+
+  void _handleTapOpen() {
+    _hoverCollapseTimer?.cancel();
+    _openedByHover = false;
+    context.read<GradeFlowOSController>().openNavigator();
+  }
+
+  void _handlePointerEnterRail() {
+    _hoverCollapseTimer?.cancel();
+  }
+
+  void _handlePointerExitRail() {
+    if (!_openedByHover) return;
+    _hoverCollapseTimer?.cancel();
+    _hoverCollapseTimer = Timer(const Duration(milliseconds: 180), () {
+      if (!mounted || !_openedByHover) return;
+      final controller = context.read<GradeFlowOSController>();
+      if (controller.navigatorOpen && !controller.navigatorPinned) {
+        _openedByHover = false;
+        controller.closeNavigator();
+      }
+    });
   }
 
   bool _onKey(KeyEvent event) {
@@ -51,11 +136,43 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
       return true;
     }
     controller.registerActivity();
+    if (event is! KeyDownEvent) return false;
+
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (controller.navigatorOpen) {
+        _hoverCollapseTimer?.cancel();
+        _openedByHover = false;
+        controller.closeNavigator();
+        return true;
+      }
+      if (controller.launcherOpen) {
+        controller.closeLauncher();
+        return true;
+      }
+      if (controller.shadeOpen) {
+        controller.closeShade();
+        return true;
+      }
+      if (controller.assistantOpen) {
+        controller.closeAssistant();
+        return true;
+      }
+    }
+
+    if (!widget.teachMode &&
+        HardwareKeyboard.instance.isAltPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyN) {
+      _hoverCollapseTimer?.cancel();
+      _openedByHover = false;
+      controller.toggleNavigator();
+      return true;
+    }
     return false;
   }
 
   @override
   void dispose() {
+    _hoverCollapseTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onKey);
     _ambientPointer.dispose();
     super.dispose();
@@ -67,7 +184,8 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
   bool _dragging = false;
 
   bool _canSwipeNavigate(GradeFlowOSController controller) {
-    return !controller.launcherOpen &&
+    return !controller.navigatorOpen &&
+        !controller.launcherOpen &&
         !controller.shadeOpen &&
         !controller.assistantOpen &&
         !controller.idleActive;
@@ -177,6 +295,11 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
     // Other screens preserve their own controls and full working area; users
     // return Home via the dock to change personalisation or sign out.
 
+    final canPin = !widget.teachMode &&
+        !isPhone &&
+        mq.size.width >= kQuickNavigatorPinBreakpoint;
+    final effectivePinned = canPin && controller.navigatorPinned;
+
     final adjustedMQ = mq.copyWith(
       padding: mq.padding.copyWith(
         bottom: mq.padding.bottom,
@@ -208,6 +331,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
           ),
         ),
         Positioned.fill(
+          left: effectivePinned ? kQuickNavigatorWidth : 0,
           top: 0,
           bottom: homeBehindFloatingDock ? 0 : dockReserve,
           child: Transform.translate(
@@ -227,7 +351,7 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
         ),
         if (!widget.teachMode)
           Positioned(
-            left: 0,
+            left: effectivePinned ? kQuickNavigatorWidth : 0,
             right: 0,
             bottom: 0,
             child: Padding(
@@ -242,6 +366,102 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
                   excludeFromSemantics: true,
                   onTap: () {},
                   child: OSDock(teachMode: widget.teachMode),
+                ),
+              ),
+            ),
+          ),
+        if (effectivePinned)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: kQuickNavigatorWidth,
+            child: OSQuickNavigatorRail(
+              teachMode: widget.teachMode,
+              canPin: canPin,
+              pinned: true,
+              preferences: _navigatorPrefs,
+              onTogglePin: () => _updateNavigatorPrefs(
+                _navigatorPrefs.setPinned(false),
+              ),
+              onClose: controller.closeNavigator,
+              onPreferencesChanged: _updateNavigatorPrefs,
+            ),
+          ),
+        if (!widget.teachMode && !effectivePinned && !controller.navigatorOpen)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: SafeArea(
+              right: false,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OSQuickNavigatorEdgeHandle(
+                  onTapOpen: _handleTapOpen,
+                  onHoverOpen: _handleHoverOpen,
+                ),
+              ),
+            ),
+          ),
+        if (!widget.teachMode && !effectivePinned && controller.navigatorOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              key: const ValueKey('quick-nav-scrim'),
+              onTap: () {
+                _hoverCollapseTimer?.cancel();
+                _openedByHover = false;
+                controller.closeNavigator();
+              },
+              onHorizontalDragEnd: (details) {
+                if ((details.primaryVelocity ?? 0) < -320) {
+                  _hoverCollapseTimer?.cancel();
+                  _openedByHover = false;
+                  controller.closeNavigator();
+                }
+              },
+              behavior: HitTestBehavior.opaque,
+              child: AnimatedContainer(
+                duration: OSMotion.fast,
+                color: Colors.black.withValues(alpha: 0.32),
+              ),
+            ),
+          ),
+        if (!widget.teachMode && !effectivePinned)
+          IgnorePointer(
+            ignoring: !controller.navigatorOpen,
+            child: AnimatedSlide(
+              duration: OSMotion.overlayIn,
+              curve: OSMotion.ease,
+              offset: controller.navigatorOpen
+                  ? Offset.zero
+                  : const Offset(-1.05, 0.0),
+              child: AnimatedOpacity(
+                duration: OSMotion.fast,
+                opacity: controller.navigatorOpen ? 1.0 : 0.0,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OSQuickNavigatorRail(
+                    teachMode: widget.teachMode,
+                    canPin: canPin,
+                    pinned: false,
+                    preferences: _navigatorPrefs,
+                    onTogglePin: () {
+                      _hoverCollapseTimer?.cancel();
+                      _openedByHover = false;
+                      _updateNavigatorPrefs(
+                        _navigatorPrefs.setPinned(true),
+                      );
+                    },
+                    onClose: () {
+                      _hoverCollapseTimer?.cancel();
+                      _openedByHover = false;
+                      controller.closeNavigator();
+                    },
+                    onPreferencesChanged: _updateNavigatorPrefs,
+                    onPointerEnter: _handlePointerEnterRail,
+                    onPointerExit: _handlePointerExitRail,
+                  ),
                 ),
               ),
             ),
