@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Release blocker — Classroom Present opens the old private seat menu
+
+Owner screenshot on `ba55d4a`: Classroom → Present → click occupied seat opens the legacy actions sheet, including Add score / Gradebook, the pupil’s saved reminder, status controls and note editing. Source confirms `ClassroomPresentationView` sets `interactive: false` and `showStudentPanel: false` but supplies no safe tap handler, so `SeatingDesignerView.onSeatTap` falls back to `_showSeatActions`. Keep the current teacher-side panel and participation controls in regular Classroom. In projector mode disable private seat actions; if seat taps remain useful for highlighting, give them an explicit projector-safe action. Verify in demo browser and focused regression that notes/reminders, grading and private controls do not appear for seat click/touch, while picker, timer and exit still work. Same #219; no production action.
+
 ## Owner visual feedback — Custom background on Home (8 December 2026)
 
 On preview `ba55d4a`, the same uploaded image is vivid on Planner but looks washed out on Teacher Home. It is applied; Home adds a separate decorative gradient at 0.78 opacity over the shared appearance layer. For custom photos, reduce that extra tint so the photo strength responds consistently to Settings > Appearance, without making cards, grades or headings transparent. Check the same bright image at the same settings on Home and Planner in light and dark at desktop size; keep local contrast protection where text needs it. Do not change Home layout or Presenter privacy. Keep the fix in #219, no new review branch.
