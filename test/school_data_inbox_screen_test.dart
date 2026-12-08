@@ -337,6 +337,10 @@ void main() {
     );
     expect(find.text('Choose file'), findsOneWidget);
     expect(find.text('What are you importing?'), findsNothing);
+    expect(find.byKey(const ValueKey('kh-dest-timetable')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kh-dest-events')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kh-dest-pupils')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kh-dest-marks')), findsOneWidget);
   });
 
   test('Knowledge Hub weekly timetable inspection detects periods cleanly and class route helpers match', () {

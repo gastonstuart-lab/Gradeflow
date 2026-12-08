@@ -390,6 +390,11 @@ void main() {
       expect(calBtn, findsOneWidget);
       final learnBtn =
           find.byKey(const ValueKey('knowledge-hub-learn-more-btn'));
+      await tester.scrollUntilVisible(
+        learnBtn,
+        260,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(learnBtn);
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(learnBtn);

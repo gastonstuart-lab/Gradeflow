@@ -119,6 +119,39 @@ class _ClassroomPresentationViewState extends State<ClassroomPresentationView> {
     });
   }
 
+  /// Projector-safe seat interaction: highlights only the occupied seat's
+  /// public display name on the board, never opening private notes or grades.
+  void _handleProjectorSeatTap(String seatId) {
+    final layout = context.read<SeatingService>().activeLayout(widget.classId);
+    if (layout == null) return;
+    final seat = layout.seats.where((s) => s.seatId == seatId).firstOrNull;
+    final studentId = seat?.studentId;
+    if (studentId == null) {
+      _clearSelection();
+      return;
+    }
+    if (_highlightedStudent == studentId) {
+      _clearSelection();
+      return;
+    }
+    final student = context
+        .read<StudentService>()
+        .students
+        .where((s) => s.studentId == studentId)
+        .firstOrNull;
+    if (student == null) {
+      _clearSelection();
+      return;
+    }
+    _picker.cancel();
+    setState(() {
+      _highlightedStudent = student.studentId;
+      _highlightedTable = null;
+      _selectedLabel =
+          '${student.englishFirstName} ${student.englishLastName}'.trim();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final students = context.watch<StudentService>().students;
@@ -254,6 +287,7 @@ class _ClassroomPresentationViewState extends State<ClassroomPresentationView> {
                     editRoomMode: false,
                     highlightedStudentId: _highlightedStudent,
                     highlightedTableId: _highlightedTable,
+                    onSeatSelected: _handleProjectorSeatTap,
                     showToolbar: false,
                     showStudentPanel: false,
                     showFullScreenButton: false,

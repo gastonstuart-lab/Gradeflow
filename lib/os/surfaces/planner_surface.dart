@@ -1375,8 +1375,13 @@ class _PlannerDashboardView extends StatelessWidget {
                               if (syntheticPreview == null)
                                 TextButton.icon(
                                   key: const ValueKey('planner-equipment-btn'),
-                                  onPressed: () =>
-                                      context.go(AppRoutes.osEquipment),
+                                  onPressed: () {
+                                    final dayKey =
+                                        '${chosenDay.year.toString().padLeft(4, '0')}-${chosenDay.month.toString().padLeft(2, '0')}-${chosenDay.day.toString().padLeft(2, '0')}';
+                                    context.go(
+                                      '${AppRoutes.osEquipment}?date=$dayKey',
+                                    );
+                                  },
                                   icon:
                                       const Icon(Icons.devices_other_outlined),
                                   label: const Text('Equipment'),

@@ -11,26 +11,34 @@ import 'package:gradeflow/services/equipment_service.dart';
 import 'package:gradeflow/services/student_service.dart';
 import 'package:provider/provider.dart';
 
-enum _EquipmentTab { reserve, scan, custody, admin }
+enum _TeacherFlowStep { reserve, collect, returnDevices }
 
 class EquipmentSurface extends StatefulWidget {
-  const EquipmentSurface({super.key});
+  const EquipmentSurface({
+    super.key,
+    this.initialDate,
+    this.initialPeriod,
+    this.initialClassId,
+  });
+
+  final DateTime? initialDate;
+  final int? initialPeriod;
+  final String? initialClassId;
 
   @override
   State<EquipmentSurface> createState() => _EquipmentSurfaceState();
 }
 
 class _EquipmentSurfaceState extends State<EquipmentSurface> {
-  _EquipmentTab _tab = _EquipmentTab.reserve;
+  _TeacherFlowStep _step = _TeacherFlowStep.reserve;
   late DateTime _selectedDate;
-  int _selectedPeriod = 1;
+  late int _selectedPeriod;
   EquipmentType _selectedType = EquipmentType.ipad;
   int _quantity = 10;
   String? _selectedClassId;
   String? _activeBookingId;
   String? _selectedLeadStudentId;
   EquipmentReturnCondition _returnCondition = EquipmentReturnCondition.good;
-  EquipmentType? _inventoryFilter;
 
   final TextEditingController _notesCtrl = TextEditingController();
   final TextEditingController _checkoutQrCtrl = TextEditingController();
@@ -45,8 +53,11 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _selectedDate = DateTime(now.year, now.month, now.day);
+    final base = widget.initialDate ?? DateTime.now();
+    _selectedDate = DateTime(base.year, base.month, base.day);
+    final p = widget.initialPeriod ?? 1;
+    _selectedPeriod = p.clamp(1, EquipmentService.periodsPerDay);
+    _selectedClassId = widget.initialClassId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<EquipmentService>().initialize();
@@ -80,13 +91,112 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     await context.read<StudentService>().loadStudents(classId);
   }
 
+  Future<void> _openCameraScanner({
+    required EquipmentBooking? booking,
+    required List<EquipmentItem> candidates,
+    required TextEditingController targetController,
+  }) async {
+    final scanned = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Scan device QR code'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+            const Text(
+              'Camera QR scanning uses device labels only (GF-EQ:<deviceId>) — zero student PII is ever stored in QR codes.',
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: OSColors.blue.withValues(alpha: 0.4)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.qr_code_scanner_rounded, size: 28),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Browser / headless preview camera permission unavailable — choose a nearby cart label below or type the label manually.',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (candidates.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                booking != null
+                    ? 'Quick scan from ${booking.resourceType.pluralLabel} cart:'
+                    : 'Quick scan returned unit:',
+                style: Theme.of(dialogContext).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final item in candidates.take(6))
+                    ActionChip(
+                      key: ValueKey('camera-sim-chip-${item.deviceId}'),
+                      label: Text('${item.label} (${item.slotLabel})'),
+                      onPressed: () =>
+                          Navigator.pop(dialogContext, item.qrPayload),
+                    ),
+                ],
+              ),
+            ],
+          ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+    if (scanned != null && mounted) {
+      setState(() => targetController.text = scanned);
+    }
+  }
+
+  Future<void> _openRepairsAndAuditSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetCtx) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: _RepairsAndCustodySheet(
+          onFeedback: (res) {
+            if (mounted) _setFeedback(res);
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
+    final phone = MediaQuery.sizeOf(context).width < 680;
     final auth = context.watch<AuthService>();
     final classService = context.watch<ClassService>();
     final studentService = context.watch<StudentService>();
     final equipment = context.watch<EquipmentService>();
+
+    final user = auth.currentUser;
+    final teacherId = user?.userId ?? 'fictional-teacher';
+    final teacherName =
+        (user?.fullName.trim().isNotEmpty ?? false) ? user!.fullName : 'Teacher';
 
     final classes = classService.activeClasses;
     final Class? selectedClass = classes
@@ -99,11 +209,18 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
       });
     }
 
-    final bookings = equipment.bookings;
-    final activeBooking = bookings
+    final dayBookings = equipment.bookings
+        .where((b) =>
+            b.dateKey == _dateKey &&
+            b.status != EquipmentBookingStatus.cancelled &&
+            b.status != EquipmentBookingStatus.completed)
+        .toList(growable: false);
+
+    final activeBooking = equipment.bookings
             .where((b) => b.bookingId == _activeBookingId)
             .firstOrNull ??
-        bookings
+        dayBookings.firstOrNull ??
+        equipment.bookings
             .where(
               (b) =>
                   b.status == EquipmentBookingStatus.reserved ||
@@ -118,50 +235,39 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     }
 
     final roster = studentService.students;
-    final Student? leadStudent =
+    final Student leadStudent =
         roster.where((s) => s.studentId == _selectedLeadStudentId).firstOrNull ??
-            roster.firstOrNull;
-
-    final ipadAvail = equipment.availableCountForSlot(
-      dateKey: _dateKey,
-      period: _selectedPeriod,
-      type: EquipmentType.ipad,
-    );
-    final laptopAvail = equipment.availableCountForSlot(
-      dateKey: _dateKey,
-      period: _selectedPeriod,
-      type: EquipmentType.laptop,
-    );
-    final ipadTotalFunc = equipment.functionalCapacityForType(EquipmentType.ipad);
-    final laptopTotalFunc =
-        equipment.functionalCapacityForType(EquipmentType.laptop);
-    final quarantinedCount = equipment.quarantinedOrBrokenItems.length;
-    final overdueBookings = bookings
-        .where((b) => b.status == EquipmentBookingStatus.overdue)
-        .toList(growable: false);
+            roster.firstOrNull ??
+            Student(
+              studentId: 'fictional-stu-01',
+              chineseName: '林子軒',
+              englishFirstName: 'Ethan',
+              englishLastName: 'Lin',
+              seatNo: '01',
+              classId: activeBooking?.classId ?? 'fictional-j2a',
+              createdAt: DateTime(2026, 9, 1),
+              updatedAt: DateTime(2026, 9, 1),
+            );
 
     return Scaffold(
       backgroundColor: OSColors.bg(dark),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 96),
+          padding: EdgeInsets.fromLTRB(
+            phone ? 14 : 24,
+            16,
+            phone ? 14 : 24,
+            96,
+          ),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1180),
+              constraints: const BoxConstraints(maxWidth: 1120),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(context, dark),
-                  const SizedBox(height: 16),
-                  _buildCapacityStrip(
-                    dark: dark,
-                    ipadAvail: ipadAvail,
-                    ipadPool: ipadTotalFunc,
-                    laptopAvail: laptopAvail,
-                    laptopPool: laptopTotalFunc,
-                    quarantinedCount: quarantinedCount,
-                    overdueCount: overdueBookings.length,
-                  ),
+                  const SizedBox(height: 12),
+                  _DemoIsolationNotice(dark: dark),
                   if (_feedbackBanner != null) ...[
                     const SizedBox(height: 12),
                     _FeedbackCallout(
@@ -171,38 +277,70 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  _buildTabBar(dark),
+                  // Teacher's next booking card with one obvious next action.
+                  if (activeBooking != null) ...[
+                    _NextBookingHero(
+                      dark: dark,
+                      booking: activeBooking,
+                      onCollect: () {
+                        setState(() {
+                          _activeBookingId = activeBooking.bookingId;
+                          _step = _TeacherFlowStep.collect;
+                        });
+                        _ensureRosterLoaded(activeBooking.classId);
+                      },
+                      onReturn: () {
+                        setState(() {
+                          _activeBookingId = activeBooking.bookingId;
+                          _step = _TeacherFlowStep.returnDevices;
+                        });
+                      },
+                      onCancel: activeBooking.outstandingCount == 0 &&
+                              activeBooking.status == EquipmentBookingStatus.reserved
+                          ? () => _setFeedback(
+                                equipment.cancelBooking(
+                                  bookingId: activeBooking.bookingId,
+                                  actorTeacherId: teacherId,
+                                  actorTeacherName: teacherName,
+                                ),
+                              )
+                          : null,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  // Day selector + 8-period overview grid (iPads & Laptops).
+                  _buildDayAndPeriodBoard(context, dark, equipment),
                   const SizedBox(height: 16),
-                  switch (_tab) {
-                    _EquipmentTab.reserve => _buildReserveTab(
+                  // Guided teacher workflow bar: Pick a period -> Reserve -> Collect -> Return.
+                  _buildFlowStepper(dark, activeBooking),
+                  const SizedBox(height: 16),
+                  switch (_step) {
+                    _TeacherFlowStep.reserve => _buildReserveStep(
                         context: context,
                         dark: dark,
-                        auth: auth,
                         equipment: equipment,
                         classes: classes,
                         selectedClass: selectedClass,
+                        teacherId: teacherId,
+                        teacherName: teacherName,
                       ),
-                    _EquipmentTab.scan => _buildScanTab(
+                    _TeacherFlowStep.collect => _buildCollectStep(
                         context: context,
                         dark: dark,
-                        auth: auth,
                         equipment: equipment,
-                        bookings: bookings,
-                        activeBooking: activeBooking,
+                        booking: activeBooking,
                         roster: roster,
                         leadStudent: leadStudent,
+                        teacherId: teacherId,
+                        teacherName: teacherName,
                       ),
-                    _EquipmentTab.custody => _buildCustodyTab(
+                    _TeacherFlowStep.returnDevices => _buildReturnStep(
                         context: context,
                         dark: dark,
                         equipment: equipment,
-                        overdueBookings: overdueBookings,
-                      ),
-                    _EquipmentTab.admin => _buildAdminTab(
-                        context: context,
-                        dark: dark,
-                        auth: auth,
-                        equipment: equipment,
+                        booking: activeBooking,
+                        teacherId: teacherId,
+                        teacherName: teacherName,
                       ),
                   },
                 ],
@@ -219,7 +357,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 12,
-      runSpacing: 12,
+      runSpacing: 10,
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -231,9 +369,9 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     color: OSColors.text(dark),
                   ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Text(
-              'Fictional school device carts (48 iPads · 15 Laptops · Periods 1–8 · QR custody without student PII)',
+              'Pick a period → Reserve → Collect → Return',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: OSColors.textSecondary(dark),
                   ),
@@ -242,6 +380,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
         ),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: [
             OutlinedButton.icon(
               key: const ValueKey('equipment-open-planner-btn'),
@@ -255,379 +394,289 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
               icon: const Icon(Icons.home_outlined, size: 18),
               label: const Text('Home'),
             ),
+            TextButton.icon(
+              key: const ValueKey('equipment-open-repairs-btn'),
+              onPressed: () => _openRepairsAndAuditSheet(context),
+              icon: const Icon(Icons.build_outlined, size: 17),
+              label: const Text('Repairs & custody log'),
+            ),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildCapacityStrip({
-    required bool dark,
-    required int ipadAvail,
-    required int ipadPool,
-    required int laptopAvail,
-    required int laptopPool,
-    required int quarantinedCount,
-    required int overdueCount,
-  }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cards = [
-          _StatTile(
-            dark: dark,
-            title: 'iPads · $_dateKey P$_selectedPeriod',
-            value: '$ipadAvail / $ipadPool free',
-            subtitle: '${EquipmentService.totalIpads} total fleet (Cart A & B)',
-            icon: Icons.tablet_mac_rounded,
-            accent: OSColors.blue,
-          ),
-          _StatTile(
-            dark: dark,
-            title: 'Laptops · $_dateKey P$_selectedPeriod',
-            value: '$laptopAvail / $laptopPool free',
-            subtitle: '${EquipmentService.totalLaptops} total fleet (Cabinet)',
-            icon: Icons.laptop_mac_rounded,
-            accent: OSColors.teachAccent,
-          ),
-          _StatTile(
-            dark: dark,
-            title: 'Quarantine & Overdue',
-            value: '$quarantinedCount quarantined · $overdueCount overdue',
-            subtitle: 'Blocked until returned or repaired',
-            icon: Icons.build_circle_outlined,
-            accent: (quarantinedCount > 0 || overdueCount > 0)
-                ? OSColors.amber
-                : OSColors.green,
-          ),
-        ];
-
-        if (constraints.maxWidth < 820) {
-          return Column(
+  Widget _buildDayAndPeriodBoard(
+    BuildContext context,
+    bool dark,
+    EquipmentService equipment,
+  ) {
+    final phone = MediaQuery.sizeOf(context).width < 680;
+    return _SectionCard(
+      dark: dark,
+      title: 'Periods 1–8 availability · $_dateKey',
+      subtitle: 'Tap any period to reserve iPads or laptops for your class.',
+      trailing: OutlinedButton.icon(
+        key: const ValueKey('equipment-date-btn'),
+        onPressed: () async {
+          final picked = await showDatePicker(
+            context: context,
+            initialDate: _selectedDate,
+            firstDate: DateTime(2025),
+            lastDate: DateTime(2030),
+          );
+          if (picked != null && mounted) {
+            setState(() => _selectedDate = picked);
+          }
+        },
+        icon: const Icon(Icons.today_rounded, size: 18),
+        label: Text(_dateKey),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final cols = phone ? 2 : (constraints.maxWidth >= 900 ? 4 : 2);
+          final tileWidth = (constraints.maxWidth - (cols - 1) * 10) / cols;
+          return Wrap(
+            spacing: 10,
+            runSpacing: 10,
             children: [
-              for (int i = 0; i < cards.length; i++) ...[
-                cards[i],
-                if (i < cards.length - 1) const SizedBox(height: 10),
-              ],
+              for (int p = 1; p <= EquipmentService.periodsPerDay; p++)
+                SizedBox(
+                  width: tileWidth,
+                  child: _PeriodSlotCard(
+                    key: ValueKey('equipment-period-$p'),
+                    dark: dark,
+                    period: p,
+                    selected: _selectedPeriod == p,
+                    ipadAvail: equipment.availableCountForSlot(
+                      dateKey: _dateKey,
+                      period: p,
+                      type: EquipmentType.ipad,
+                    ),
+                    laptopAvail: equipment.availableCountForSlot(
+                      dateKey: _dateKey,
+                      period: p,
+                      type: EquipmentType.laptop,
+                    ),
+                    onTap: () => setState(() {
+                      _selectedPeriod = p;
+                      _step = _TeacherFlowStep.reserve;
+                    }),
+                  ),
+                ),
             ],
           );
-        }
-        return Row(
-          children: [
-            for (int i = 0; i < cards.length; i++) ...[
-              Expanded(child: cards[i]),
-              if (i < cards.length - 1) const SizedBox(width: 12),
-            ],
-          ],
-        );
-      },
+        },
+      ),
     );
   }
 
-  Widget _buildTabBar(bool dark) {
+  Widget _buildFlowStepper(bool dark, EquipmentBooking? activeBooking) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
-        for (final entry in const [
-          (_EquipmentTab.reserve, 'Reserve & Bookings', Icons.event_available_rounded),
-          (_EquipmentTab.scan, 'QR Checkout & Return', Icons.qr_code_scanner_rounded),
-          (_EquipmentTab.custody, 'Custody & Overdue', Icons.fact_check_outlined),
-          (_EquipmentTab.admin, 'Admin Repair', Icons.admin_panel_settings_outlined),
-        ])
-          ChoiceChip(
-            key: ValueKey('equipment-tab-${entry.$1.name}'),
-            avatar: Icon(entry.$3, size: 17),
-            label: Text(entry.$2),
-            selected: _tab == entry.$1,
-            onSelected: (_) => setState(() => _tab = entry.$1),
+        ChoiceChip(
+          key: const ValueKey('equipment-step-reserve'),
+          avatar: const Icon(Icons.event_available_rounded, size: 17),
+          label: const Text('1. Reserve'),
+          selected: _step == _TeacherFlowStep.reserve,
+          onSelected: (_) => setState(() => _step = _TeacherFlowStep.reserve),
+        ),
+        ChoiceChip(
+          key: const ValueKey('equipment-step-collect'),
+          avatar: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+          label: Text(
+            activeBooking == null
+                ? '2. Collect'
+                : '2. Collect (${activeBooking.checkedOutDeviceIds.length}/${activeBooking.requestedQuantity})',
           ),
+          selected: _step == _TeacherFlowStep.collect,
+          onSelected: (_) => setState(() => _step = _TeacherFlowStep.collect),
+        ),
+        ChoiceChip(
+          key: const ValueKey('equipment-step-return'),
+          avatar: const Icon(Icons.assignment_returned_outlined, size: 17),
+          label: Text(
+            activeBooking == null
+                ? '3. Return'
+                : '3. Return (${activeBooking.returnedDeviceIds.length} of ${activeBooking.checkedOutDeviceIds.length})',
+          ),
+          selected: _step == _TeacherFlowStep.returnDevices,
+          onSelected: (_) =>
+              setState(() => _step = _TeacherFlowStep.returnDevices),
+        ),
       ],
     );
   }
 
-  Widget _buildReserveTab({
+  Widget _buildReserveStep({
     required BuildContext context,
     required bool dark,
-    required AuthService auth,
     required EquipmentService equipment,
     required List<Class> classes,
     required Class? selectedClass,
+    required String teacherId,
+    required String teacherName,
   }) {
     final availableForChoice = equipment.availableCountForSlot(
       dateKey: _dateKey,
       period: _selectedPeriod,
       type: _selectedType,
     );
-    final user = auth.currentUser;
-    final teacherId = user?.userId ?? 'fictional-teacher';
-    final teacherName =
-        (user?.fullName.trim().isNotEmpty ?? false) ? user!.fullName : 'Teacher';
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final formCard = _SurfaceCard(
-          dark: dark,
-          title: 'Book shared devices',
-          subtitle:
-              'Reservations check live slot capacity across Periods 1–8 and protect confirmed bookings.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return _SectionCard(
+      dark: dark,
+      title: 'Step 1 · Book devices for Period $_selectedPeriod ($_dateKey)',
+      subtitle:
+          'Pick your class and quantity. After booking, you go straight to device collection.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            key: const ValueKey('equipment-class-dropdown'),
+            initialValue: selectedClass?.classId ?? '__fictional_j2a__',
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Class',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: classes.isEmpty
+                ? const [
+                    DropdownMenuItem(
+                      value: '__fictional_j2a__',
+                      child: Text('J2A Sample Class (fictional)'),
+                    ),
+                  ]
+                : [
+                    for (final cls in classes)
+                      DropdownMenuItem(
+                        value: cls.classId,
+                        child: Text('${cls.className} (${cls.subject})'),
+                      ),
+                  ],
+            onChanged: (val) {
+              setState(() => _selectedClassId = val);
+              _ensureRosterLoaded(val);
+            },
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              ChoiceChip(
+                key: const ValueKey('equipment-type-ipad'),
+                label: const Text('iPads'),
+                selected: _selectedType == EquipmentType.ipad,
+                onSelected: (_) =>
+                    setState(() => _selectedType = EquipmentType.ipad),
+              ),
+              ChoiceChip(
+                key: const ValueKey('equipment-type-laptop'),
+                label: const Text('Laptops'),
+                selected: _selectedType == EquipmentType.laptop,
+                onSelected: (_) =>
+                    setState(() => _selectedType = EquipmentType.laptop),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('equipment-date-btn'),
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _selectedDate,
-                        firstDate: DateTime(2025),
-                        lastDate: DateTime(2030),
-                      );
-                      if (picked != null && mounted) {
-                        setState(() => _selectedDate = picked);
-                      }
-                    },
-                    icon: const Icon(Icons.today_rounded, size: 18),
-                    label: Text('Date: $_dateKey'),
+                  Text('How many: $_quantity',
+                      style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    key: const ValueKey('equipment-qty-minus'),
+                    onPressed: _quantity > 1
+                        ? () => setState(() => _quantity--)
+                        : null,
+                    icon: const Icon(Icons.remove_circle_outline),
                   ),
-                  DropdownButton<String>(
-                    key: const ValueKey('equipment-class-dropdown'),
-                    value: selectedClass?.classId ?? '__fictional_j2a__',
-                    items: classes.isEmpty
-                        ? const [
-                            DropdownMenuItem(
-                              value: '__fictional_j2a__',
-                              child: Text('J2A Sample Class (fictional)'),
-                            ),
-                          ]
-                        : [
-                            for (final cls in classes)
-                              DropdownMenuItem(
-                                value: cls.classId,
-                                child: Text('${cls.className} (${cls.subject})'),
-                              ),
-                          ],
-                    onChanged: (val) {
-                      setState(() => _selectedClassId = val);
-                      _ensureRosterLoaded(val);
-                    },
+                  IconButton(
+                    key: const ValueKey('equipment-qty-plus'),
+                    onPressed: _quantity < EquipmentService.totalIpads
+                        ? () => setState(() => _quantity++)
+                        : null,
+                    icon: const Icon(Icons.add_circle_outline),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
               Text(
-                'Period (1–8)',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (int p = 1; p <= EquipmentService.periodsPerDay; p++)
-                    ChoiceChip(
-                      key: ValueKey('equipment-period-$p'),
-                      label: Text('P$p'),
-                      selected: _selectedPeriod == p,
-                      onSelected: (_) => setState(() => _selectedPeriod = p),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ChoiceChip(
-                    key: const ValueKey('equipment-type-ipad'),
-                    label: const Text('iPads (48 cart)'),
-                    selected: _selectedType == EquipmentType.ipad,
-                    onSelected: (_) =>
-                        setState(() => _selectedType = EquipmentType.ipad),
-                  ),
-                  ChoiceChip(
-                    key: const ValueKey('equipment-type-laptop'),
-                    label: const Text('Laptops (15 cabinet)'),
-                    selected: _selectedType == EquipmentType.laptop,
-                    onSelected: (_) =>
-                        setState(() => _selectedType = EquipmentType.laptop),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Quantity: $_quantity',
-                          style: Theme.of(context).textTheme.titleSmall),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        key: const ValueKey('equipment-qty-minus'),
-                        onPressed: _quantity > 1
-                            ? () => setState(() => _quantity--)
-                            : null,
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                      IconButton(
-                        key: const ValueKey('equipment-qty-plus'),
-                        onPressed: _quantity < EquipmentService.totalIpads
-                            ? () => setState(() => _quantity++)
-                            : null,
-                        icon: const Icon(Icons.add_circle_outline),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '$availableForChoice available',
-                    style: TextStyle(
-                      color: availableForChoice >= _quantity
-                          ? OSColors.green
-                          : Colors.redAccent,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _notesCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Lesson note (optional, e.g. Listening Quiz)',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                key: const ValueKey('equipment-reserve-btn'),
-                onPressed: () {
-                  final res = equipment.reserveEquipment(
-                    teacherId: teacherId,
-                    teacherName: teacherName,
-                    classId: selectedClass?.classId ?? 'fictional-j2a',
-                    className: selectedClass?.className ?? 'J2A Sample',
-                    dateKey: _dateKey,
-                    period: _selectedPeriod,
-                    type: _selectedType,
-                    quantity: _quantity,
-                    notes: _notesCtrl.text,
-                  );
-                  if (res.ok && res.booking != null) {
-                    setState(() => _activeBookingId = res.booking!.bookingId);
-                    _notesCtrl.clear();
-                  }
-                  _setFeedback(res);
-                },
-                icon: const Icon(Icons.check_circle_outline),
-                label: Text(
-                  'Confirm $_quantity ${_selectedType.pluralLabel} · P$_selectedPeriod',
+                '$availableForChoice available in demo pool',
+                style: TextStyle(
+                  color: availableForChoice >= _quantity
+                      ? OSColors.green
+                      : Colors.redAccent,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
-        );
-
-        final bookingsCard = _SurfaceCard(
-          dark: dark,
-          title: 'Confirmed & recent bookings (${equipment.bookings.length})',
-          subtitle: 'Select a booking to scan QR codes out to students.',
-          child: equipment.bookings.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text('No equipment bookings yet.'),
-                )
-              : Column(
-                  children: [
-                    for (final b in equipment.bookings.take(12))
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          title: Text(
-                            '${b.className} · ${b.requestedQuantity} ${b.resourceType.pluralLabel} · ${b.dateKey} P${b.period}',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            '${b.teacherName} · ${b.status.label} · ${b.checkedOutDeviceIds.length}/${b.requestedQuantity} checked out, ${b.outstandingCount} out',
-                          ),
-                          trailing: Wrap(
-                            spacing: 6,
-                            children: [
-                              if (b.status == EquipmentBookingStatus.reserved ||
-                                  b.status == EquipmentBookingStatus.active ||
-                                  b.status == EquipmentBookingStatus.overdue)
-                                TextButton(
-                                  onPressed: () {
-                                    setState(() {
-                                      _activeBookingId = b.bookingId;
-                                      _tab = _EquipmentTab.scan;
-                                    });
-                                    _ensureRosterLoaded(b.classId);
-                                  },
-                                  child: const Text('Scan QR'),
-                                ),
-                              if (b.status == EquipmentBookingStatus.reserved &&
-                                  b.outstandingCount == 0)
-                                TextButton(
-                                  onPressed: () => _setFeedback(
-                                    equipment.cancelBooking(
-                                      bookingId: b.bookingId,
-                                      actorTeacherId: teacherId,
-                                      actorTeacherName: teacherName,
-                                    ),
-                                  ),
-                                  child: const Text('Cancel'),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        );
-
-        if (constraints.maxWidth < 900) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [formCard, const SizedBox(height: 16), bookingsCard],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 5, child: formCard),
-            const SizedBox(width: 16),
-            Expanded(flex: 6, child: bookingsCard),
-          ],
-        );
-      },
+          const SizedBox(height: 10),
+          TextField(
+            controller: _notesCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Lesson note (optional)',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            key: const ValueKey('equipment-reserve-btn'),
+            onPressed: () {
+              final res = equipment.reserveEquipment(
+                teacherId: teacherId,
+                teacherName: teacherName,
+                classId: selectedClass?.classId ?? 'fictional-j2a',
+                className: selectedClass?.className ?? 'J2A Sample',
+                dateKey: _dateKey,
+                period: _selectedPeriod,
+                type: _selectedType,
+                quantity: _quantity,
+                notes: _notesCtrl.text,
+              );
+              if (res.ok && res.booking != null) {
+                setState(() {
+                  _activeBookingId = res.booking!.bookingId;
+                  // Teacher path: Reserve -> straight to Collect for that booking!
+                  _step = _TeacherFlowStep.collect;
+                });
+                _ensureRosterLoaded(res.booking!.classId);
+                _notesCtrl.clear();
+              }
+              _setFeedback(res);
+            },
+            icon: const Icon(Icons.check_circle_outline),
+            label: Text(
+              'Reserve $_quantity ${_selectedType.pluralLabel} · P$_selectedPeriod',
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildScanTab({
+  Widget _buildCollectStep({
     required BuildContext context,
     required bool dark,
-    required AuthService auth,
     required EquipmentService equipment,
-    required List<EquipmentBooking> bookings,
-    required EquipmentBooking? activeBooking,
+    required EquipmentBooking? booking,
     required List<Student> roster,
-    required Student? leadStudent,
+    required Student leadStudent,
+    required String teacherId,
+    required String teacherName,
   }) {
-    final user = auth.currentUser;
-    final teacherId = user?.userId ?? 'fictional-teacher';
-    final teacherName =
-        (user?.fullName.trim().isNotEmpty ?? false) ? user!.fullName : 'Teacher';
-    final openBookings = bookings
+    final openBookings = equipment.bookings
         .where(
           (b) =>
               b.status == EquipmentBookingStatus.reserved ||
@@ -635,73 +684,83 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
               b.status == EquipmentBookingStatus.overdue,
         )
         .toList(growable: false);
+    final availableCandidates = booking == null
+        ? const <EquipmentItem>[]
+        : equipment
+            .itemsByType(booking.resourceType)
+            .where((i) => i.status == EquipmentStatus.available)
+            .toList(growable: false);
 
-    final fallbackStudent = leadStudent ??
-        Student(
-          studentId: 'fictional-stu-01',
-          chineseName: '林子軒',
-          englishFirstName: 'Ethan',
-          englishLastName: 'Lin',
-          seatNo: '01',
-          classId: activeBooking?.classId ?? 'fictional-j2a',
-          createdAt: DateTime(2026, 9, 1),
-          updatedAt: DateTime(2026, 9, 1),
-        );
-
-    final checkoutCard = _SurfaceCard(
+    return _SectionCard(
       dark: dark,
-      title: 'QR Checkout · Assign 1 lead student',
-      subtitle:
-          'QR payloads store only the hardware code (e.g. GF-EQ:IPAD-01) with zero student PII.',
+      title: booking == null
+          ? 'Step 2 · Collect devices'
+          : 'Step 2 · Collect for ${booking.className} (P${booking.period})',
+      subtitle: booking == null
+          ? 'Reserve devices in Step 1 first to begin collecting.'
+          : '${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity} collected · Scan hardware QR, assign 1 lead pupil, repeat.',
+      trailing: booking != null && booking.checkedOutDeviceIds.isNotEmpty
+          ? FilledButton.tonalIcon(
+              key: const ValueKey('equipment-go-return-btn'),
+              onPressed: () =>
+                  setState(() => _step = _TeacherFlowStep.returnDevices),
+              icon: const Icon(Icons.assignment_returned_outlined, size: 18),
+              label: const Text('Ready to return'),
+            )
+          : null,
       child: openBookings.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text('Reserve devices first to unlock QR checkout.'),
+          ? OutlinedButton.icon(
+              onPressed: () =>
+                  setState(() => _step = _TeacherFlowStep.reserve),
+              icon: const Icon(Icons.arrow_back_rounded, size: 18),
+              label: const Text('Go to Step 1 · Pick a period & reserve'),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('equipment-active-booking-select'),
-                  initialValue: activeBooking?.bookingId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Active booking',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: [
-                    for (final b in openBookings)
-                      DropdownMenuItem(
-                        value: b.bookingId,
-                        child: Text(
-                          '${b.className} · ${b.dateKey} P${b.period} (${b.checkedOutDeviceIds.length}/${b.requestedQuantity} ${b.resourceType.pluralLabel})',
+                if (openBookings.length > 1) ...[
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('equipment-active-booking-select'),
+                    initialValue: booking?.bookingId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Selected booking',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final b in openBookings)
+                        DropdownMenuItem(
+                          value: b.bookingId,
+                          child: Text(
+                            '${b.className} · ${b.dateKey} P${b.period} (${b.checkedOutDeviceIds.length}/${b.requestedQuantity} ${b.resourceType.pluralLabel})',
+                          ),
                         ),
-                      ),
-                  ],
-                  onChanged: (id) {
-                    setState(() => _activeBookingId = id);
-                    final found =
-                        openBookings.where((b) => b.bookingId == id).firstOrNull;
-                    if (found != null) _ensureRosterLoaded(found.classId);
-                  },
-                ),
-                const SizedBox(height: 12),
+                    ],
+                    onChanged: (id) {
+                      setState(() => _activeBookingId = id);
+                      final found =
+                          openBookings.where((b) => b.bookingId == id).firstOrNull;
+                      if (found != null) _ensureRosterLoaded(found.classId);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 DropdownButtonFormField<String>(
                   key: const ValueKey('equipment-lead-student-select'),
-                  initialValue: fallbackStudent.studentId,
+                  initialValue: leadStudent.studentId,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Lead student responsible for device',
+                    labelText: 'Lead pupil for next device',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: roster.isEmpty
                       ? [
                           DropdownMenuItem(
-                            value: fallbackStudent.studentId,
+                            value: leadStudent.studentId,
                             child: Text(
-                              '${fallbackStudent.englishFullName} (${fallbackStudent.chineseName})',
+                              '${leadStudent.englishFullName} (${leadStudent.chineseName})',
                             ),
                           ),
                         ]
@@ -719,44 +778,42 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                   onChanged: (id) => setState(() => _selectedLeadStudentId = id),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('equipment-checkout-qr-input'),
-                  controller: _checkoutQrCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Scan QR or enter Device ID (e.g. GF-EQ:IPAD-01 or iPad 01)',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                Row(
                   children: [
-                    for (final sample in equipment
-                        .itemsByType(
-                          activeBooking?.resourceType ?? EquipmentType.ipad,
-                        )
-                        .where((i) => i.status == EquipmentStatus.available)
-                        .take(4))
-                      ActionChip(
-                        label: Text('Sim scan ${sample.label}'),
-                        onPressed: () {
-                          _checkoutQrCtrl.text = sample.qrPayload;
-                        },
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('equipment-checkout-qr-input'),
+                        controller: _checkoutQrCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Scan or enter device label (e.g. GF-EQ:IPAD-01)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      key: const ValueKey('equipment-camera-scan-btn'),
+                      onPressed: () => _openCameraScanner(
+                        booking: booking,
+                        candidates: availableCandidates,
+                        targetController: _checkoutQrCtrl,
+                      ),
+                      icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                      label: const Text('Camera'),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   key: const ValueKey('equipment-checkout-btn'),
-                  onPressed: activeBooking == null
+                  onPressed: booking == null
                       ? null
                       : () {
                           final res = equipment.checkoutWithStudent(
-                            bookingId: activeBooking.bookingId,
+                            bookingId: booking.bookingId,
                             qrOrDeviceInput: _checkoutQrCtrl.text,
-                            leadStudent: fallbackStudent,
+                            leadStudent: leadStudent,
                             actorTeacherId: teacherId,
                             actorTeacherName: teacherName,
                           );
@@ -764,35 +821,130 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                           _setFeedback(res);
                         },
                   icon: const Icon(Icons.qr_code_2_rounded),
-                  label: const Text('Check out device'),
+                  label: const Text('Collect & assign to lead pupil'),
                 ),
+                if (booking != null && booking.checkedOutDeviceIds.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    'Collected in this booking (${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity}):',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final devId in booking.checkedOutDeviceIds)
+                        Chip(
+                          label: Text(
+                            '$devId · ${booking.studentAssignments[devId]?.studentName ?? ''}',
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
     );
+  }
 
-    final returnCard = _SurfaceCard(
+  Widget _buildReturnStep({
+    required BuildContext context,
+    required bool dark,
+    required EquipmentService equipment,
+    required EquipmentBooking? booking,
+    required String teacherId,
+    required String teacherName,
+  }) {
+    final checkedOut = booking == null
+        ? const <EquipmentItem>[]
+        : equipment.items
+            .where((i) =>
+                i.assignedBookingId == booking.bookingId &&
+                (i.status == EquipmentStatus.checkedOut ||
+                    i.status == EquipmentStatus.overdue))
+            .toList(growable: false);
+    final totalOut = booking?.checkedOutDeviceIds.length ?? 0;
+    final returnedCount = booking?.returnedDeviceIds.length ?? 0;
+
+    return _SectionCard(
       dark: dark,
-      title: 'Scan-to-Return · Slot & Condition Check',
+      title: booking == null
+          ? 'Step 3 · Return devices'
+          : 'Step 3 · Return · $returnedCount of $totalOut returned',
       subtitle:
-          'Locked, Damaged, or Missing devices are automatically quarantined until IT clears them.',
+          'Confirm each device is placed into its exact charging slot. Locked or damaged units are quarantined automatically.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            key: const ValueKey('equipment-return-qr-input'),
-            controller: _returnQrCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Scan returned QR or enter Device ID (e.g. GF-EQ:IPAD-01)',
-              border: OutlineInputBorder(),
-              isDense: true,
+          if (booking != null && totalOut > 0) ...[
+            LinearProgressIndicator(
+              value: returnedCount / totalOut,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(8),
             ),
+            const SizedBox(height: 12),
+          ],
+          if (checkedOut.isNotEmpty) ...[
+            Text(
+              'Still out (${checkedOut.length}) — tap a device to fill its required charging slot:',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 8),
+            for (final item in checkedOut)
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: Text(
+                    '${item.label} → Required slot: ${item.cartName} · ${item.slotLabel}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text('Lead pupil: ${item.leadStudentName ?? 'Assigned'}'),
+                  trailing: TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _returnQrCtrl.text = item.qrPayload;
+                        _returnSlotCtrl.text = item.slotLabel;
+                      });
+                    },
+                    child: const Text('Select'),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('equipment-return-qr-input'),
+                  controller: _returnQrCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Scan returned device QR (e.g. GF-EQ:IPAD-01)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: const ValueKey('equipment-return-camera-btn'),
+                onPressed: () => _openCameraScanner(
+                  booking: null,
+                  candidates: checkedOut,
+                  targetController: _returnQrCtrl,
+                ),
+                icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                label: const Text('Camera'),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           TextField(
             key: const ValueKey('equipment-return-slot-input'),
             controller: _returnSlotCtrl,
             decoration: const InputDecoration(
-              labelText: 'Confirm charging slot (optional, e.g. Slot A-01)',
+              labelText: 'Required charging slot (e.g. Slot A-01)',
               border: OutlineInputBorder(),
               isDense: true,
             ),
@@ -817,7 +969,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
               key: const ValueKey('equipment-return-issue-input'),
               controller: _returnIssueCtrl,
               decoration: const InputDecoration(
-                labelText: 'Fault / passcode / missing location note',
+                labelText: 'Passcode lock / damage / missing note',
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -830,6 +982,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
               final res = equipment.returnDevice(
                 qrOrDeviceInput: _returnQrCtrl.text,
                 condition: _returnCondition,
+                expectedBookingId: booking?.bookingId,
                 confirmedSlotLabel: _returnSlotCtrl.text,
                 issueNote: _returnIssueCtrl.text,
                 actorTeacherId: teacherId,
@@ -843,345 +996,143 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
               }
               _setFeedback(res);
             },
-            icon: const Icon(Icons.assignment_returned_outlined),
-            label: const Text('Confirm return'),
+            icon: const Icon(Icons.assignment_turned_in_outlined),
+            label: const Text('Confirm return to slot'),
           ),
         ],
       ),
     );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 900) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [checkoutCard, const SizedBox(height: 16), returnCard],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: checkoutCard),
-            const SizedBox(width: 16),
-            Expanded(child: returnCard),
-          ],
-        );
-      },
-    );
   }
+}
 
-  Widget _buildCustodyTab({
-    required BuildContext context,
-    required bool dark,
-    required EquipmentService equipment,
-    required List<EquipmentBooking> overdueBookings,
-  }) {
-    final checkedOutItems = equipment.items
-        .where(
-          (i) =>
-              i.status == EquipmentStatus.checkedOut ||
-              i.status == EquipmentStatus.overdue,
-        )
-        .toList(growable: false);
+class _RepairsAndCustodySheet extends StatelessWidget {
+  const _RepairsAndCustodySheet({required this.onFeedback});
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SurfaceCard(
-          dark: dark,
-          title: 'Active custody (${checkedOutItems.length}) & overdue (${overdueBookings.length})',
-          subtitle: 'Live teacher + lead student accountability and slot map.',
-          trailing: OutlinedButton.icon(
-            key: const ValueKey('equipment-check-overdue-btn'),
-            onPressed: () {
-              final marked = equipment.refreshOverdue();
-              setState(() {
-                _feedbackBanner = marked == 0
-                    ? 'No newly overdue device checkouts.'
-                    : 'Flagged $marked overdue booking(s).';
-                _feedbackOk = marked == 0;
-              });
-            },
-            icon: const Icon(Icons.schedule_outlined, size: 18),
-            label: const Text('Check overdue'),
-          ),
-          child: checkedOutItems.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('All devices are currently accounted for in carts.'),
-                )
-              : Column(
-                  children: [
-                    for (final item in checkedOutItems)
-                      ListTile(
-                        leading: Icon(
-                          item.status == EquipmentStatus.overdue
-                              ? Icons.warning_amber_rounded
-                              : Icons.devices_other_rounded,
-                          color: item.status == EquipmentStatus.overdue
-                              ? Colors.redAccent
-                              : OSColors.blue,
-                        ),
-                        title: Text('${item.label} · ${item.cartName} (${item.slotLabel})'),
-                        subtitle: Text(
-                          '${item.assignedClassName ?? ''} · Lead student: ${item.leadStudentName ?? 'Unassigned'} · Teacher: ${item.assignedTeacherName ?? ''}',
-                        ),
-                        trailing: Chip(label: Text(item.status.label)),
-                      ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 16),
-        _SurfaceCard(
-          dark: dark,
-          title: 'Custody & Maintenance Audit Log (${equipment.history.length})',
-          subtitle: 'Immutable log of bookings, QR checkouts, returns, and IT repairs.',
-          child: equipment.history.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('No custody events recorded yet.'),
-                )
-              : Column(
-                  children: [
-                    for (final ev in equipment.history.take(25))
-                      ListTile(
-                        dense: true,
-                        title: Text(ev.detail),
-                        subtitle: Text(
-                          '${ev.actorTeacherName} · ${ev.action.toUpperCase()} · ${ev.timestamp.toLocal().toString().substring(0, 16)}',
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-      ],
-    );
-  }
+  final ValueChanged<EquipmentActionResult> onFeedback;
 
-  Widget _buildAdminTab({
-    required BuildContext context,
-    required bool dark,
-    required AuthService auth,
-    required EquipmentService equipment,
-  }) {
+  @override
+  Widget build(BuildContext context) {
+    final equipment = context.watch<EquipmentService>();
+    final auth = context.watch<AuthService>();
     final user = auth.currentUser;
     final canManage = equipment.canManageMaintenance(user);
     final quarantined = equipment.quarantinedOrBrokenItems;
-    final filteredItems = _inventoryFilter == null
-        ? equipment.items
-        : equipment.itemsByType(_inventoryFilter!);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!canManage)
-          _SurfaceCard(
-            dark: dark,
-            title: 'Admin repair & fleet override',
-            subtitle: 'Role-gated equipment control panel.',
-            child: Padding(
-              key: const ValueKey('equipment-admin-restricted'),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Icon(Icons.lock_outline_rounded, color: OSColors.amber),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      'Access restricted: standard teacher accounts can reserve and scan out devices, but only authorized equipment administrators may clear quarantine or change device availability.',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          _SurfaceCard(
-            dark: dark,
-            title: 'Quarantine & Repair Queue (${quarantined.length})',
-            subtitle: 'Restore repaired iPads/Laptops back into bookable cart pools.',
-            child: quarantined.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Text('No devices are quarantined or in maintenance.'),
-                  )
-                : Column(
-                    children: [
-                      for (final item in quarantined)
-                        ListTile(
-                          title: Text('${item.label} · ${item.cartName} (${item.slotLabel})'),
-                          subtitle: Text(
-                            '${item.status.label} · ${item.condition.label} · ${item.issueNote ?? ''}',
-                          ),
-                          trailing: FilledButton.icon(
-                            key: ValueKey('equipment-admin-repair-${item.deviceId}'),
-                            onPressed: () => _setFeedback(
-                              equipment.adminSetDeviceStatus(
-                                actor: user,
-                                deviceId: item.deviceId,
-                                targetStatus: EquipmentStatus.available,
-                                resolutionNote: 'Cleared after inspection',
-                              ),
-                            ),
-                            icon: const Icon(Icons.verified_outlined, size: 18),
-                            label: const Text('Mark repaired'),
-                          ),
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: ListView(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Repairs & Custody Log',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
-                    ],
                   ),
-          ),
-        const SizedBox(height: 16),
-        _SurfaceCard(
-          dark: dark,
-          title: 'School Device Directory (${filteredItems.length} units)',
-          subtitle: 'Each unit carries a device-only QR ID (GF-EQ:<DEVICE-ID>).',
-          trailing: Wrap(
-            spacing: 6,
-            children: [
-              ChoiceChip(
-                label: const Text('All (63)'),
-                selected: _inventoryFilter == null,
-                onSelected: (_) => setState(() => _inventoryFilter = null),
-              ),
-              ChoiceChip(
-                label: const Text('iPads (48)'),
-                selected: _inventoryFilter == EquipmentType.ipad,
-                onSelected: (_) =>
-                    setState(() => _inventoryFilter = EquipmentType.ipad),
-              ),
-              ChoiceChip(
-                label: const Text('Laptops (15)'),
-                selected: _inventoryFilter == EquipmentType.laptop,
-                onSelected: (_) =>
-                    setState(() => _inventoryFilter = EquipmentType.laptop),
-              ),
-            ],
-          ),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final item in filteredItems)
-                Container(
-                  width: 190,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: OSColors.surface(dark),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: OSColors.border(dark)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('equipment-check-overdue-btn'),
+                  onPressed: () => equipment.refreshOverdue(),
+                  icon: const Icon(Icons.schedule_outlined, size: 17),
+                  label: const Text('Refresh overdue'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (!canManage)
+              Card(
+                key: const ValueKey('equipment-admin-restricted'),
+                child: const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          Icon(
-                            item.type == EquipmentType.ipad
-                                ? Icons.tablet_mac_rounded
-                                : Icons.laptop_mac_rounded,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              item.label,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${item.cartName} · ${item.slotLabel}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      Text(
-                        item.qrPayload,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: OSColors.textSecondary(dark),
-                            ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        item.status.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: item.status == EquipmentStatus.available
-                              ? OSColors.green
-                              : item.status == EquipmentStatus.quarantined ||
-                                      item.status == EquipmentStatus.overdue
-                                  ? Colors.redAccent
-                                  : OSColors.blue,
+                      Icon(Icons.lock_outline_rounded, color: OSColors.amber),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Access restricted: standard teacher accounts cannot clear quarantined hardware or override device status.',
                         ),
                       ),
                     ],
                   ),
                 ),
+              )
+            else ...[
+              Text(
+                'Quarantined units (${quarantined.length})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              if (quarantined.isEmpty)
+                const Text('No quarantined or maintenance devices.')
+              else
+                for (final item in quarantined)
+                  Card(
+                    child: ListTile(
+                      title: Text('${item.label} · ${item.slotLabel}'),
+                      subtitle: Text(
+                        '${item.condition.label} · ${item.issueNote ?? ''}',
+                      ),
+                      trailing: FilledButton(
+                        key: ValueKey('equipment-admin-repair-${item.deviceId}'),
+                        onPressed: () {
+                          final res = equipment.adminSetDeviceStatus(
+                            actor: user,
+                            deviceId: item.deviceId,
+                            targetStatus: EquipmentStatus.available,
+                            resolutionNote: 'Cleared after inspection',
+                          );
+                          onFeedback(res);
+                        },
+                        child: const Text('Mark repaired'),
+                      ),
+                    ),
+                  ),
             ],
-          ),
+            const SizedBox(height: 16),
+            Text(
+              'Recent custody history (${equipment.history.length})',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            for (final ev in equipment.history.take(20))
+              ListTile(
+                dense: true,
+                title: Text(ev.detail),
+                subtitle: Text('${ev.actorTeacherName} · ${ev.action.toUpperCase()}'),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    required this.dark,
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.icon,
-    required this.accent,
-  });
+class _DemoIsolationNotice extends StatelessWidget {
+  const _DemoIsolationNotice({required this.dark});
 
   final bool dark;
-  final String title;
-  final String value;
-  final String subtitle;
-  final IconData icon;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: OSColors.surface(dark),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: OSColors.border(dark)),
+        color: OSColors.blue.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: OSColors.blue.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: accent, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.labelMedium),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                Text(
-                  subtitle,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: OSColors.textSecondary(dark),
-                      ),
-                ),
-              ],
+          Icon(Icons.info_outline_rounded, size: 17, color: OSColors.blue),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Simulated demo equipment pool (48 iPads, 15 Laptops, Periods 1–8) saved locally in this session — not live school cart availability.',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
             ),
           ),
         ],
@@ -1190,8 +1141,141 @@ class _StatTile extends StatelessWidget {
   }
 }
 
-class _SurfaceCard extends StatelessWidget {
-  const _SurfaceCard({
+class _NextBookingHero extends StatelessWidget {
+  const _NextBookingHero({
+    required this.dark,
+    required this.booking,
+    required this.onCollect,
+    required this.onReturn,
+    this.onCancel,
+  });
+
+  final bool dark;
+  final EquipmentBooking booking;
+  final VoidCallback onCollect;
+  final VoidCallback onReturn;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasCollected = booking.checkedOutDeviceIds.isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: OSColors.surface(dark),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: OSColors.blue.withValues(alpha: 0.45)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Your active booking · ${booking.className}',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${booking.dateKey} · Period ${booking.period} · ${booking.requestedQuantity} ${booking.resourceType.pluralLabel} · ${booking.checkedOutDeviceIds.length} collected, ${booking.returnedDeviceIds.length} returned',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: OSColors.textSecondary(dark),
+                    ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('equipment-hero-next-action'),
+                onPressed: hasCollected ? onReturn : onCollect,
+                icon: Icon(
+                  hasCollected
+                      ? Icons.assignment_returned_outlined
+                      : Icons.qr_code_scanner_rounded,
+                  size: 18,
+                ),
+                label: Text(hasCollected ? 'Return devices' : 'Collect devices'),
+              ),
+              if (onCancel != null)
+                TextButton(
+                  onPressed: onCancel,
+                  child: const Text('Cancel'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PeriodSlotCard extends StatelessWidget {
+  const _PeriodSlotCard({
+    super.key,
+    required this.dark,
+    required this.period,
+    required this.selected,
+    required this.ipadAvail,
+    required this.laptopAvail,
+    required this.onTap,
+  });
+
+  final bool dark;
+  final int period;
+  final bool selected;
+  final int ipadAvail;
+  final int laptopAvail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected
+          ? OSColors.blue.withValues(alpha: 0.14)
+          : OSColors.surface(dark),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? OSColors.blue : OSColors.border(dark),
+              width: selected ? 1.8 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Period $period',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 4),
+              Text('$ipadAvail iPads · $laptopAvail Laptops',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
     required this.dark,
     required this.title,
     required this.subtitle,

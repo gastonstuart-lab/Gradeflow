@@ -1229,7 +1229,38 @@ class _AddSchoolDataCard extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(height: 34),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ActionChip(
+                key: const ValueKey('kh-dest-timetable'),
+                avatar: const Icon(Icons.schedule_rounded, size: 16),
+                label: const Text('Weekly teaching schedule → Home & Planner'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+              ActionChip(
+                key: const ValueKey('kh-dest-events'),
+                avatar: const Icon(Icons.event_note_rounded, size: 16),
+                label: const Text('Term dates & events → Planner'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+              ActionChip(
+                key: const ValueKey('kh-dest-pupils'),
+                avatar: const Icon(Icons.people_outline_rounded, size: 16),
+                label: const Text('Class list file → Students'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+              ActionChip(
+                key: const ValueKey('kh-dest-marks'),
+                avatar: const Icon(Icons.grading_rounded, size: 16),
+                label: const Text('Assessment sheet → Gradebook'),
+                onPressed: busy ? null : onUploadFromComputer,
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
           _SourceCardsGrid(
             busy: busy,
             onUploadFromComputer: onUploadFromComputer,

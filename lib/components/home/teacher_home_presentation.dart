@@ -149,29 +149,34 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
     final subtle = dark ? const Color(0xff9fb4c7) : const Color(0xff60758c);
     final line = dark ? const Color(0xff29445e) : const Color(0xffdce8f3);
     final appearance = context.watch<TeacherAppearanceController?>();
+    final isCustomPhoto = appearance != null &&
+        appearance.enabled &&
+        appearance.background == 'custom' &&
+        appearance.customImageBytes != null;
     final ambient = appearance != null &&
         appearance.enabled &&
         appearance.background != 'minimal' &&
-        appearance.intensity > 0;
+        (isCustomPhoto || appearance.intensity > 0);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          // The teacher's neon colour belongs exclusively to the backdrop.
-          // Preserve the approved gradient, with slight transparency only
-          // when an ambient background is intentionally selected.
-          colors: (dark
-                  ? const [
-                      Color(0xff07131f),
-                      Color(0xff0a1724),
-                      Color(0xff0c1d29)
-                    ]
-                  : const [
-                      Color(0xffe5eff9),
-                      Color(0xfff6f9fc),
-                      Color(0xffeaf5f3)
-                    ])
-              .map((colour) => ambient ? colour.withValues(alpha: .78) : colour)
-              .toList(),
+          // For custom uploaded photos, let the shared background + user's chosen
+          // contrast overlay control clarity uniformly across Home and Planner.
+          colors: isCustomPhoto
+              ? const [Colors.transparent, Colors.transparent]
+              : (dark
+                      ? const [
+                          Color(0xff07131f),
+                          Color(0xff0a1724),
+                          Color(0xff0c1d29)
+                        ]
+                      : const [
+                          Color(0xffe5eff9),
+                          Color(0xfff6f9fc),
+                          Color(0xffeaf5f3)
+                        ])
+                  .map((colour) => ambient ? colour.withValues(alpha: .62) : colour)
+                  .toList(),
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

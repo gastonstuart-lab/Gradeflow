@@ -87,19 +87,21 @@ class TeacherAppearanceController extends ChangeNotifier {
   bool _screensaverShowDate = true;
   String _screensaverMessage = '';
   double _screensaverSpeed = 1.0;
+  String? _screensaverCustomImageBase64;
+  Uint8List? _screensaverCustomImageBytes;
 
   DateTime? _updatedAt;
   int _loadGeneration = 0;
 
   static const backgrounds = <String, String>{
     'minimal': 'Minimal',
-    'boxes': 'Interactive boxes',
+    'boxes': 'Neon boxes',
     'aurora': 'Aurora',
     'dots': 'Soft dots',
   };
   static const allBackgrounds = <String, String>{
     'minimal': 'Minimal',
-    'boxes': 'Interactive boxes',
+    'boxes': 'Neon boxes',
     'aurora': 'Aurora',
     'dots': 'Soft dots',
     'sky': 'Soft sky',
@@ -113,6 +115,7 @@ class TeacherAppearanceController extends ChangeNotifier {
     'Sunset',
     'Minimal',
     'Grid',
+    'Custom photo',
   ];
   static const accents = <String, Color>{
     'indigo': Color(0xFF818CF8),
@@ -177,6 +180,10 @@ class TeacherAppearanceController extends ChangeNotifier {
   bool get screensaverShowDate => _screensaverShowDate;
   String get screensaverMessage => _screensaverMessage;
   double get screensaverSpeed => _screensaverSpeed;
+  Uint8List? get screensaverCustomImageBytes => _screensaverCustomImageBytes;
+  bool get hasCustomScreensaverImage => _screensaverCustomImageBytes != null;
+  Uint8List? get effectiveScreensaverImageBytes =>
+      _screensaverCustomImageBytes ?? _customImageBytes;
   DateTime? get updatedAt => _updatedAt;
 
   String _payloadKey(String uid) => 'teacher_appearance_payload_v2_$uid';
@@ -246,6 +253,8 @@ class TeacherAppearanceController extends ChangeNotifier {
     _screensaverShowDate = true;
     _screensaverMessage = '';
     _screensaverSpeed = 1.0;
+    _screensaverCustomImageBase64 = null;
+    _screensaverCustomImageBytes = null;
     _updatedAt = null;
   }
 
@@ -272,6 +281,7 @@ class TeacherAppearanceController extends ChangeNotifier {
         'screensaverShowDate': _screensaverShowDate,
         'screensaverMessage': _screensaverMessage,
         'screensaverSpeed': _screensaverSpeed,
+        'screensaverCustomImageBase64': _screensaverCustomImageBase64,
         'updatedAt': (_updatedAt ?? DateTime.now().toUtc()).toIso8601String(),
       };
 
@@ -324,6 +334,10 @@ class TeacherAppearanceController extends ChangeNotifier {
         ((map['screensaverMessage'] as String?) ?? '').trim();
     _screensaverSpeed =
         ((map['screensaverSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 2.0);
+    final rawSaverImg = map['screensaverCustomImageBase64'] as String?;
+    final decodedSaverImg = _decodeImage(rawSaverImg);
+    _screensaverCustomImageBase64 = decodedSaverImg != null ? rawSaverImg : null;
+    _screensaverCustomImageBytes = decodedSaverImg;
     _updatedAt = DateTime.tryParse('${map['updatedAt'] ?? ''}')?.toUtc();
   }
 
@@ -542,6 +556,40 @@ class TeacherAppearanceController extends ChangeNotifier {
     _imageAlignmentY = 0.0;
     _imageZoom = 1.0;
     _imageBlur = 0.0;
+    _commitMutation();
+  }
+
+  void setScreensaverBackgroundBytes(Uint8List bytes) {
+    if (bytes.isEmpty) {
+      throw const FormatException('The selected image file was empty.');
+    }
+    if (bytes.length > maxCustomImageBytes) {
+      throw const FormatException(
+        'Choose an image under 600 KB so your screensaver photo syncs cleanly across devices.',
+      );
+    }
+    if (!looksLikeSupportedImage(bytes)) {
+      throw const FormatException(
+        'Unsupported image format. Choose a PNG, JPG, GIF, or WEBP file.',
+      );
+    }
+    _screensaverCustomImageBytes = Uint8List.fromList(bytes);
+    _screensaverCustomImageBase64 = base64Encode(_screensaverCustomImageBytes!);
+    _screensaverStyle = 'Custom photo';
+    _screensaverEnabled = true;
+    _commitMutation();
+  }
+
+  void clearScreensaverBackground() {
+    if (_screensaverCustomImageBytes == null &&
+        _screensaverStyle != 'Custom photo') {
+      return;
+    }
+    _screensaverCustomImageBase64 = null;
+    _screensaverCustomImageBytes = null;
+    if (_screensaverStyle == 'Custom photo' && _customImageBytes == null) {
+      _screensaverStyle = 'Aurora';
+    }
     _commitMutation();
   }
 

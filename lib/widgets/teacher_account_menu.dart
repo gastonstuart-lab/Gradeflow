@@ -280,8 +280,16 @@ class _TeacherAccountMenuState extends State<TeacherAccountMenu> {
             key: const Key('account-appearance-option'),
             icon: Icons.palette_outlined,
             title: 'Appearance & colours',
-            subtitle: 'Background glow, pattern and display mode',
-            onTap: () => _updatePanel(() => _showAppearance = true),
+            subtitle: 'Presets, custom background, framing & screensaver',
+            onTap: () {
+              final host = this.context;
+              _closeMenu();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (host.mounted) {
+                  showTeacherAppearanceStudio(host);
+                }
+              });
+            },
           ),
           if (display.browserFullscreenAvailable) ...[
             _menuAction(
@@ -450,21 +458,6 @@ class _TeacherAccountMenuState extends State<TeacherAccountMenu> {
               label: const Text('Restore appearance defaults'),
             ),
           ],
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            key: const Key('account-full-settings-option'),
-            onPressed: () {
-              final host = this.context;
-              _closeMenu();
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (host.mounted) {
-                  showTeacherAppearanceStudio(host);
-                }
-              });
-            },
-            icon: const Icon(Icons.wallpaper_outlined),
-            label: const Text('Custom photo, crop & screensaver'),
-          ),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,

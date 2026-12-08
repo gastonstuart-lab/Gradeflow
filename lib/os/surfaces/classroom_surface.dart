@@ -975,6 +975,10 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   Icons.person_search_outlined, 'Pick student', () => _pick()),
               action(Icons.table_restaurant_outlined, 'Pick table',
                   () => _pick(table: true)),
+              action(Icons.groups_2_outlined, 'Random groups',
+                  () => _openClassroomGroupsDialog(students)),
+              action(Icons.poll_outlined, 'Quick poll',
+                  _openClassroomPollDialog),
               action(Icons.grid_on_outlined, 'Full gradebook',
                   () => context.go(AppRoutes.osClassGradebook(widget.classId))),
               action(Icons.date_range_outlined, 'Academic calendar & cycle',
@@ -1069,6 +1073,196 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
           ],
         ])),
       ]),
+    );
+  }
+
+  void _openClassroomGroupsDialog(List<Student> students) {
+    if (students.isEmpty) {
+      _roomMessage('Add students to this class before forming groups.');
+      return;
+    }
+    var groupCount = students.length >= 4 ? 2 : 1;
+    var seed = DateTime.now().microsecondsSinceEpoch;
+    List<List<Student>> buildGroups() {
+      final pool = List<Student>.from(students)..shuffle(Random(seed));
+      final count = groupCount.clamp(1, pool.length);
+      final groups = List.generate(count, (_) => <Student>[]);
+      for (int i = 0; i < pool.length; i++) {
+        groups[i % count].add(pool[i]);
+      }
+      return groups;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final groups = buildGroups();
+          return AlertDialog(
+            title: const Text('Random groups'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text('Groups:'),
+                        for (final n in [2, 3, 4, 5, 6])
+                          ChoiceChip(
+                            label: Text('$n'),
+                            selected: groupCount == n,
+                            onSelected: (_) =>
+                                setDialogState(() => groupCount = n),
+                          ),
+                        TextButton.icon(
+                          onPressed: () => setDialogState(() => seed++),
+                          icon: const Icon(Icons.shuffle_rounded, size: 17),
+                          label: const Text('Shuffle'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    for (int g = 0; g < groups.length; g++)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Group ${g + 1}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                groups[g]
+                                    .map((s) => s.englishFullName)
+                                    .join(' · '),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _openClassroomPollDialog() {
+    var question = 'Quick check-in';
+    var yesNo = false;
+    final counts = <String, int>{'A': 0, 'B': 0, 'C': 0, 'D': 0};
+    List<String> keys() =>
+        yesNo ? const ['Yes', 'No'] : const ['A', 'B', 'C', 'D'];
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final currentKeys = keys();
+          final totalVotes = currentKeys.fold<int>(
+              0, (sum, k) => sum + (counts[k] ?? 0));
+          return AlertDialog(
+            title: const Text('Quick poll'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    initialValue: question,
+                    decoration: const InputDecoration(
+                      labelText: 'Prompt',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setDialogState(() => question = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('A / B / C / D'),
+                        selected: !yesNo,
+                        onSelected: (_) => setDialogState(() => yesNo = false),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Yes / No'),
+                        selected: yesNo,
+                        onSelected: (_) => setDialogState(() => yesNo = true),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (final opt in currentKeys)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 68,
+                            child: FilledButton.tonal(
+                              onPressed: () => setDialogState(
+                                () => counts[opt] = (counts[opt] ?? 0) + 1,
+                              ),
+                              child: Text(opt),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: LinearProgressIndicator(
+                              value: totalVotes == 0
+                                  ? 0
+                                  : (counts[opt] ?? 0) / totalVotes,
+                              minHeight: 10,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text('${counts[opt] ?? 0}'),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => setDialogState(() {
+                  for (final k in counts.keys) {
+                    counts[k] = 0;
+                  }
+                }),
+                child: const Text('Reset'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Done'),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 

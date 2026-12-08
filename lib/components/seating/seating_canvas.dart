@@ -280,7 +280,9 @@ class _SeatingCanvasState extends State<SeatingCanvas> {
                             seat.tableId == widget.highlightedTableId,
                         onSeatDrop: (data) =>
                             widget.onSeatDrop?.call(seat.seatId, data),
-                        onTap: widget.designMode
+                        onTap: (widget.designMode ||
+                                (!widget.interactive && !widget.presentationMode) ||
+                                widget.onSeatTap == null)
                             ? null
                             : () => widget.onSeatTap?.call(seat.seatId),
                       ),
@@ -528,7 +530,9 @@ class TableWidget extends StatelessWidget {
       allowStudentDrag: interactive && allowSeatReassignment && !designMode,
       presentationMode: presentationMode,
       onSeatDrop: (data) => onSeatDrop?.call(seat.seatId, data),
-      onTap: interactive ? () => onSeatTap?.call(seat.seatId) : null,
+      onTap: (interactive || presentationMode) && onSeatTap != null
+          ? () => onSeatTap?.call(seat.seatId)
+          : null,
     );
 
     if (designMode && interactive) {
@@ -613,11 +617,13 @@ class SeatWidget extends StatelessWidget {
       if (premiumAppearance) {
         final dark = Theme.of(context).brightness == Brightness.dark;
         final occupied = student != null;
+        final effectiveStatusColor =
+            presentationMode ? SeatStatusColor.none : seat.statusColor;
         final edge = highlighted
             ? const Color(0xffffbc42)
             : isDropTarget
                 ? scheme.primary
-                : seat.statusColor != SeatStatusColor.none
+                : effectiveStatusColor != SeatStatusColor.none
                     ? statusColor
                     : dark
                         ? const Color(0xff517b7b)
@@ -758,7 +764,8 @@ class SeatWidget extends StatelessWidget {
                       ? const Color(0xffdce5df)
                       : const Color(0xff2d7771))
                   : statusColor.withValues(
-                      alpha: seat.statusColor == SeatStatusColor.none
+                      alpha: (presentationMode ||
+                              seat.statusColor == SeatStatusColor.none)
                           ? 0.06
                           : 0.22,
                     ),
@@ -768,10 +775,13 @@ class SeatWidget extends StatelessWidget {
                 ? const Color(0xffffbc42)
                 : isDropTarget
                     ? scheme.primary
-                    : premiumAppearance &&
-                            seat.statusColor == SeatStatusColor.none
+                    : (premiumAppearance &&
+                            (presentationMode ||
+                                seat.statusColor == SeatStatusColor.none))
                         ? const Color(0xff397570)
-                        : statusColor.withValues(alpha: 0.65),
+                        : (presentationMode
+                            ? scheme.outlineVariant
+                            : statusColor.withValues(alpha: 0.65)),
             width: highlighted
                 ? 4
                 : isDropTarget

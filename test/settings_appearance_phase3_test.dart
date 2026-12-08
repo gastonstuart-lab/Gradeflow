@@ -3,10 +3,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/components/home/teacher_home_presentation.dart';
 import 'package:gradeflow/os/surfaces/classroom_presentation_view.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/user.dart';
 import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/os/surfaces/home_surface.dart';
 import 'package:gradeflow/os/surfaces/teach_surface.dart';
 import 'package:gradeflow/providers/app_providers.dart';
@@ -329,6 +331,19 @@ void main() {
       expect(appearance.enabled, isTrue);
 
       await tester.scrollUntilVisible(
+        find.text('Advanced options'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.text('Advanced options')),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advanced options'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
         find.byKey(const ValueKey('settings-reduced-motion-switch')),
         200,
         scrollable: find.byType(Scrollable).first,
@@ -498,6 +513,97 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ClassroomTimer), findsOneWidget);
+    });
+
+    testWidgets(
+        'OSIdleScreen renders custom screensaver background, shows Settings button, and suppresses photo in presenter mode',
+        (tester) async {
+      final auth = _FakeTeacherAuth()..signInAs('teacher-saver', 'Saver');
+      final appearance = TeacherAppearanceController();
+      appearance.syncAuth(auth);
+      await tester.pump();
+      appearance.setScreensaverBackgroundBytes(_samplePngBytes());
+      expect(appearance.screensaverStyle, 'Custom photo');
+      expect(appearance.hasCustomScreensaverImage, isTrue);
+
+      final os = GradeFlowOSController();
+      addTearDown(() {
+        auth.dispose();
+        appearance.dispose();
+        os.dispose();
+      });
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TeacherAppearanceController>.value(
+                value: appearance),
+            ChangeNotifierProvider<GradeFlowOSController>.value(value: os),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: OSIdleScreen(
+                preferences: const ScreensaverPreferences(
+                  style: 'Custom photo',
+                  clock: true,
+                  date: false,
+                  message: 'Break time',
+                ),
+                onDismiss: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+          find.byKey(const ValueKey('idle-screensaver-settings-btn')),
+          findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+
+      os.enterPresenterMode(returnRoute: '/os/home');
+      await tester.pump();
+      expect(find.byType(Image), findsNothing);
+    });
+
+    testWidgets(
+        'TeacherHomePresentation omits milky 0.78 tint veil when custom photo is selected so Home matches Planner clarity',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final appearance = TeacherAppearanceController();
+      appearance.setCustomBackgroundBytes(_samplePngBytes());
+      addTearDown(appearance.dispose);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<TeacherAppearanceController>.value(
+          value: appearance,
+          child: MaterialApp(
+            theme: lightTheme,
+            home: Scaffold(
+              body: TeacherHomePresentation(
+                teacherName: 'Alice',
+                now: DateTime(2026, 12, 8, 9),
+                header: const SizedBox(height: 56),
+                classCard: const SizedBox(height: 180),
+                teachingDay: const SizedBox(height: 120),
+                shortcuts: const SizedBox(height: 120),
+                calendar: (_) => const SizedBox(height: 120),
+                reminders: (_) => const SizedBox(height: 120),
+                footer: const SizedBox(height: 24),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final box = tester.widget<DecoratedBox>(find.byType(DecoratedBox).first);
+      final decoration = box.decoration as BoxDecoration;
+      final gradient = decoration.gradient! as LinearGradient;
+      expect(gradient.colors, everyElement(Colors.transparent));
     });
   });
 }

@@ -454,13 +454,15 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
                     fromSeatId: data.fromSeatId,
                   ),
                   onSeatTap: widget.onSeatSelected ??
-                      (seatId) => _showSeatActions(
-                            context,
-                            service,
-                            active,
-                            seatId,
-                            studentsById,
-                          ),
+                      ((widget.presentationMode || !widget.interactive)
+                          ? null
+                          : (seatId) => _showSeatActions(
+                                context,
+                                service,
+                                active,
+                                seatId,
+                                studentsById,
+                              )),
                 ),
               ],
             );
@@ -993,6 +995,7 @@ class _SeatingDesignerViewState extends State<SeatingDesignerView> {
     String seatId,
     Map<String, Student> studentsById,
   ) async {
+    if (widget.presentationMode || !widget.interactive) return;
     final seat = layout.seats.firstWhere((s) => s.seatId == seatId);
     final table =
         layout.tables.firstWhere((entry) => entry.tableId == seat.tableId);

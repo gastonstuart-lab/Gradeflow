@@ -274,9 +274,9 @@ class ApprovedTeacherHome extends StatelessWidget {
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                     colors: [
-                      Color(0xf20b2438),
-                      Color(0xd10b2438),
-                      Color(0x9c0b2438),
+                      Color(0xb80b2438),
+                      Color(0x7a0b2438),
+                      Color(0x420b2438),
                     ],
                   ),
                 ),

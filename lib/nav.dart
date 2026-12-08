@@ -373,11 +373,18 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.osEquipment,
         name: 'osEquipment',
-        pageBuilder: (context, state) => _osPage(
-          state,
-          surface: OSSurface.other,
-          child: const EquipmentSurface(),
-        ),
+        pageBuilder: (context, state) {
+          final q = state.uri.queryParameters;
+          return _osPage(
+            state,
+            surface: OSSurface.other,
+            child: EquipmentSurface(
+              initialDate: DateTime.tryParse(q['date'] ?? ''),
+              initialPeriod: int.tryParse(q['period'] ?? ''),
+              initialClassId: q['classId'],
+            ),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.whiteboard,

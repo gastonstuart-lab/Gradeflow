@@ -359,11 +359,11 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
                 ? 0.18
                 : switch (controller.activeSurface) {
                     OSSurface.home => 1.0,
-                    OSSurface.planner => 0.75,
-                    OSSurface.classWorkspace => 0.50,
+                    OSSurface.planner => 1.0,
+                    OSSurface.classWorkspace => 0.55,
                     OSSurface.teach => 0.18,
-                    OSSurface.communication => 0.60,
-                    OSSurface.other => 0.60,
+                    OSSurface.communication => 0.65,
+                    OSSurface.other => 0.70,
                   },
           ),
         ),

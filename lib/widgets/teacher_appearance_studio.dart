@@ -36,6 +36,7 @@ class _AppearanceSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const SafeArea(
+      key: Key('teacher-account-modal-panel'),
       child: FractionallySizedBox(
         heightFactor: 0.90,
         child: TeacherSettingsAppearancePanel(),
@@ -118,16 +119,46 @@ class _TeacherSettingsAppearancePanelState
     return ListView(
       padding: padding,
       children: [
-        Text(
-          'Settings · Appearance & Personalisation',
-          style: Theme.of(context).textTheme.headlineSmall,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Settings · Appearance & Personalisation',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Personalise your workspace theme, custom background framing, motion, and projector-safe screensaver.',
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            if (!widget.embedded) ...[
+              const SizedBox(width: 12),
+              OutlinedButton(
+                key: const Key('teacher-appearance-done'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.onSurface,
+                ),
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: Text(
+                  'Done',
+                  style: TextStyle(color: colors.onSurface),
+                ),
+              ),
+            ],
+          ],
         ),
-        const SizedBox(height: 6),
-        Text(
-          'Personalise your workspace theme, custom background framing, motion, and projector-safe screensaver. Settings sync privately to your signed-in account.',
-          style: TextStyle(color: colors.onSurfaceVariant),
-        ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
+        Text('Live Home preview', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        const _LiveWorkspacePreview(),
+        const SizedBox(height: 18),
         Text('Theme', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         LayoutBuilder(
@@ -169,12 +200,7 @@ class _TeacherSettingsAppearancePanelState
             );
           },
         ),
-        const SizedBox(height: 22),
-        Text('Live workspace preview',
-            style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 10),
-        const _LiveWorkspacePreview(),
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
         Text('Curated presets — apply across your workspace',
             style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 10),
@@ -272,78 +298,89 @@ class _TeacherSettingsAppearancePanelState
             divisions: 8,
             onChanged: (v) => choices.setImageFraming(zoom: v),
           ),
-          Text('Blur: ${choices.imageBlur.round()} px',
-              style: Theme.of(context).textTheme.titleSmall),
-          Slider(
-            value: choices.imageBlur,
-            min: 0.0,
-            max: 18.0,
-            divisions: 18,
-            onChanged: choices.setImageBlur,
-          ),
-          Text('Contrast overlay: ${(choices.overlayOpacity * 100).round()}%',
-              style: Theme.of(context).textTheme.titleSmall),
-          Slider(
-            value: choices.overlayOpacity,
-            min: 0.0,
-            max: 0.85,
-            divisions: 17,
-            onChanged: choices.setOverlayOpacity,
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Contrast protection'),
-            subtitle: const Text(
-              'Keeps score cells, cards, and headers readable over bright or busy photos.',
-            ),
-            value: choices.contrastProtection,
-            onChanged: choices.setContrastProtection,
-          ),
         ],
         const SizedBox(height: 18),
         Text('Background glow colour',
             style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 10),
         const TeacherColourSelector(),
-        const SizedBox(height: 20),
-        SwitchListTile(
-          key: const ValueKey('settings-enabled-switch'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Show ambient backgrounds'),
+        const SizedBox(height: 14),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Advanced options'),
           subtitle: const Text(
-              'Keeps classroom tools, score cells and controls readable'),
-          value: choices.enabled,
-          onChanged: choices.setEnabled,
-        ),
-        SwitchListTile(
-          key: const ValueKey('settings-reduced-motion-switch'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Reduced motion'),
-          subtitle: const Text(
-            'Stops hover glow animations and screensaver movement. Automatically active in Presenter Mode.',
+            'Background intensity, blur, contrast overlay, reduced motion & teach visibility',
           ),
-          value: choices.reducedMotion,
-          onChanged: choices.setReducedMotion,
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Show on Teaching Studio screens'),
-          subtitle: const Text(
-            'Optional and reduced in strength so the board and lesson controls stay clear. Always off in Presenter Mode.',
-          ),
-          value: choices.showInTeachMode,
-          onChanged: choices.enabled ? choices.setShowInTeachMode : null,
-        ),
-        const SizedBox(height: 10),
-        Text('Background strength: ${(choices.intensity * 100).round()}%',
-            style: Theme.of(context).textTheme.titleSmall),
-        Slider(
-          value: choices.intensity,
-          min: 0,
-          max: 1,
-          divisions: 20,
-          label: '${(choices.intensity * 100).round()}%',
-          onChanged: choices.enabled ? choices.setIntensity : null,
+          children: [
+            const SizedBox(height: 6),
+            Text('Background intensity: ${(choices.intensity * 100).round()}%',
+                style: Theme.of(context).textTheme.titleSmall),
+            Slider(
+              value: choices.intensity,
+              min: 0,
+              max: 1,
+              divisions: 20,
+              label: '${(choices.intensity * 100).round()}%',
+              onChanged: choices.enabled ? choices.setIntensity : null,
+            ),
+            if (choices.hasCustomImage) ...[
+              Text('Blur: ${choices.imageBlur.round()} px',
+                  style: Theme.of(context).textTheme.titleSmall),
+              Slider(
+                value: choices.imageBlur,
+                min: 0.0,
+                max: 18.0,
+                divisions: 18,
+                onChanged: choices.setImageBlur,
+              ),
+              Text('Contrast overlay: ${(choices.overlayOpacity * 100).round()}%',
+                  style: Theme.of(context).textTheme.titleSmall),
+              Slider(
+                value: choices.overlayOpacity,
+                min: 0.0,
+                max: 0.85,
+                divisions: 17,
+                onChanged: choices.setOverlayOpacity,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Contrast protection'),
+                subtitle: const Text(
+                  'Keeps score cells, cards, and headers readable over bright or busy photos.',
+                ),
+                value: choices.contrastProtection,
+                onChanged: choices.setContrastProtection,
+              ),
+            ],
+            SwitchListTile(
+              key: const ValueKey('settings-enabled-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show ambient backgrounds'),
+              subtitle: const Text(
+                  'Keeps classroom tools, score cells and controls readable'),
+              value: choices.enabled,
+              onChanged: choices.setEnabled,
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-reduced-motion-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Reduced motion'),
+              subtitle: const Text(
+                'Stops hover glow animations and screensaver movement. Automatically active in Presenter Mode.',
+              ),
+              value: choices.reducedMotion,
+              onChanged: choices.setReducedMotion,
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show on Teaching Studio screens'),
+              subtitle: const Text(
+                'Optional and reduced in strength so the board and lesson controls stay clear. Always off in Presenter Mode.',
+              ),
+              value: choices.showInTeachMode,
+              onChanged: choices.enabled ? choices.setShowInTeachMode : null,
+            ),
+          ],
         ),
         const Divider(height: 32),
         Text('Screensaver', style: Theme.of(context).textTheme.titleMedium),
@@ -392,6 +429,42 @@ class _TeacherSettingsAppearancePanelState
             if (value == null) return;
             choices.setScreensaver(style: value);
           },
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              key: const ValueKey('settings-upload-screensaver-btn'),
+              onPressed: () async {
+                final result = await FilePicker.platform.pickFiles(
+                  type: FileType.custom,
+                  allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+                  withData: true,
+                );
+                final bytes = result?.files.firstOrNull?.bytes;
+                if (bytes == null) return;
+                try {
+                  choices.setScreensaverBackgroundBytes(bytes);
+                  if (mounted) setState(() => _uploadError = null);
+                } on FormatException catch (e) {
+                  if (mounted) setState(() => _uploadError = e.message);
+                }
+              },
+              icon: const Icon(Icons.wallpaper_outlined),
+              label: Text(choices.hasCustomScreensaverImage
+                  ? 'Replace screensaver photo'
+                  : 'Upload screensaver photo'),
+            ),
+            if (choices.hasCustomScreensaverImage)
+              TextButton.icon(
+                key: const ValueKey('settings-clear-screensaver-btn'),
+                onPressed: choices.clearScreensaverBackground,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Remove saver photo'),
+              ),
+          ],
         ),
         const SizedBox(height: 8),
         SwitchListTile(
@@ -717,6 +790,26 @@ class _PreviewPainter extends CustomPainter {
             canvas.drawCircle(Offset(x, y), 1.3, paint);
           }
         }
+    } else if (id == 'sky') {
+        canvas.drawRect(
+          Offset.zero & size,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0x5538BDF8), Color(0x3360A5FA), Color(0x222DD4BF)],
+            ).createShader(Offset.zero & size),
+        );
+    } else if (id == 'meadow') {
+        canvas.drawRect(
+          Offset.zero & size,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0x5534D399), Color(0x3310B981), Color(0x226EE7B7)],
+            ).createShader(Offset.zero & size),
+        );
     } else {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
