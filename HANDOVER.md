@@ -1,5 +1,11 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Live regression — Planner timetable contrast with wallpaper (8 December 2026)
+
+Owner reported on production `/os/planner` at `d9a711f` (Hosting run `48007349477`): the weekly timetable is present but hard to read with a colourful background. The screenshot shows wallpaper through the grid and lesson blocks; the date/period labels and controls also lose contrast. Do not attach the owner's live timetable screenshot to GitHub or modify real timetables.
+
+Source inspection: `lib/os/surfaces/planner_surface.dart` makes the page scaffold transparent when workspace wallpaper is visible; `lib/components/time_slot_timetable.dart` paints lesson blocks with a low-alpha class colour and no solid base. Keep the wallpaper visible in the outside page margins. Give the weekly timetable section (header, controls, day/time labels, grid and lesson blocks) its own contrasting theme-aware surface. Keep subject colours as accents rather than relying on transparent colour over the wallpaper. Preserve compact view, group doubles, scrolling and class-cover actions. Verify the exact candidate in Chrome with synthetic classes on a vivid multicolour image and a coloured preset in both light and dark mode; also check the no-wallpaper baseline. Scope to a preview hotfix; no production or real-data changes without approval.
+
 ## Auth recovery check receipt — PASS (`2026-12-08`)
 
 - **Status:** **PASS** — fresh encrypted production Firebase Auth backup (`20261208`), isolated staging restore + synthetic `SCRYPT` sign-in verification, and cleanup completed on the original Windows profile.
