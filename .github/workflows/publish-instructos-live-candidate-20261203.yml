@@ -99,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/verify-hosting-release.sh
-          node --test scripts/verify-hosting-release.test.mjs
+          node --test scripts/verify-hosting-release.test.mjs scripts/stage2a-release-guards.test.mjs scripts/provision-communication-staff.test.mjs
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -125,10 +125,13 @@ jobs:
             test/school_notices_slice_b1_test.dart \
             test/staff_spaces_docs_slice_c_test.dart \
             test/user_timetable_cloud_store_test.dart
-          flutter test --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true \
+          flutter test --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true \
             test/live_classroom_release_mode_test.dart \
-            test/classroom_surface_test.dart
-          flutter build web --release --no-wasm-dry-run --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true
+            test/live_stage2_release_flags_test.dart \
+            test/classroom_surface_test.dart \
+            test/connected_academic_classroom_test.dart \
+            test/grading_period_participation_store_test.dart
+          flutter build web --release --no-wasm-dry-run --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true
           npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
           npm --prefix teacher-tools-preview run build
           rm -rf build/web/teaching-studio
@@ -158,6 +161,7 @@ jobs:
               'tree': git('rev-parse', 'HEAD^{tree}'),
               'flutter': '3.38.9',
               'liveClassroomV2': True,
+              'features': {'cloudGradingPeriods': True, 'cloudClassroomParticipation': True},
               'run': os.environ['GITHUB_RUN_ID'],
               'files': files,
           }
@@ -222,6 +226,7 @@ jobs:
           assert m['tree'] == git('rev-parse', 'HEAD^{tree}')
           assert m['flutter'] == '3.38.9'
           assert m['liveClassroomV2'] is True
+          assert m['features'] == {'cloudGradingPeriods': True, 'cloudClassroomParticipation': True}
           actual = {
               p.relative_to(root).as_posix()
               for p in root.rglob('*')
@@ -295,6 +300,7 @@ jobs:
             "Run: $GITHUB_RUN_ID" \
             "Commit: $GITHUB_SHA" \
             "Flutter: 3.38.9" \
+            "Flags: ClassroomV2=true grading=true participation=true" \
             "Target: gradeflow-20260113:live" \
             "Backup: $(cat candidate/backup-channel.txt 2>/dev/null || echo NOT_CREATED)" \
             > release-receipt/release.txt

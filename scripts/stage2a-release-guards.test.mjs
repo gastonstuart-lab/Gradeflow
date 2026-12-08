@@ -44,3 +44,15 @@ test('both live publication workflows preserve approved Classroom V2', () => {
     assert.match(workflow, /assert m\['liveClassroomV2'\] is True/);
   }
 });
+
+test('publish-instructos-live-candidate cannot silently omit grading periods or participation flags', () => {
+  const workflow = readFileSync('.github/workflows/publish-instructos-live-candidate-20261203.yml', 'utf8');
+  const build = workflow.split('\n').find(line => line.trim().startsWith('flutter build web'));
+  assert.ok(build?.includes('--dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true'), 'Missing GRADEFLOW_LIVE_CLASSROOM_V2=true');
+  assert.ok(build?.includes('--dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true'), 'Missing GRADEFLOW_CLOUD_GRADING_PERIODS=true');
+  assert.ok(build?.includes('--dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true'), 'Missing GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true');
+  assert.match(workflow, /scripts\/stage2a-release-guards\.test\.mjs/);
+  assert.match(workflow, /test\/live_stage2_release_flags_test\.dart/);
+  assert.ok(workflow.includes("'features': {'cloudGradingPeriods': True, 'cloudClassroomParticipation': True}"));
+  assert.ok(workflow.includes("assert m['features'] == {'cloudGradingPeriods': True, 'cloudClassroomParticipation': True}"));
+});
