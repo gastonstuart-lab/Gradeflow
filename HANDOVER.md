@@ -1,5 +1,24 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Checkpoint — Full Production Reconciliation & All-Green Consolidated Candidate (8 December 2026 · `514c19d`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) -> `main`)
+
+**Status: feature development paused (Phase 3 NOT started); `origin/preview/teacher-pilot-combined` (`07d3513`) cleanly merged into `feat/workspace-phase2-presenter-mode` (`514c19da743ca25e45c7853ba37b2836518d0410`); ALL GitHub Actions release/emulator/appearance CI workflows and Vercel preview are GREEN; Draft [PR #216](https://github.com/gastonstuart-lab/Gradeflow/pull/216) (`07d3513`) remains intact as pilot-only fallback.**
+
+- **Gap caught & fixed (`514c19d`):** PR `#218` (`eae5d06`) had branched from `ad5c54f` before `5c5fd88` & `07d3513` landed on PR `#216` (`test/grading_period_participation_store_test.dart` caught the missing non-blocking `BehaviourPolicyPreferences.load()` fix). Merging `origin/preview/teacher-pilot-combined` (`07d3513`) brought in all remaining rollover guards, per-block cover handovers, and Gradebook queue/controller fixes with zero conflicts (`14` files).
+- **Consolidated verification on `514c19d` (pinned Flutter `3.38.0` / Dart `3.10.0` locally & Flutter `3.38.9` on CI):**
+  - Local `flutter analyze --no-pub --no-fatal-infos lib test`: **No issues found!** (`21.3s`).
+  - Local `flutter test --no-pub`: **150/150 passed** across 18 release-candidate/academic/cover/Presenter/Quick Nav/preview suites + **24/24 passed** with `--dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true` (`live_classroom_release_mode_test.dart`, `classroom_surface_test.dart`).
+  - `Publish verified InstructOS / GradeFlow candidate` (`47962373976`) — **SUCCESS**.
+  - `Publish Stage 2 grading and participation candidate` (`47962374155`, CI + Firestore emulator rules) — **SUCCESS**.
+  - `Teacher appearance PR checks` (`47962374067`) — **SUCCESS**.
+  - **Vercel Surface Pro Preview (`2gCHPEADjFFL1B7B8ohsfrMNi4Fo`):** **Ready / SUCCESS** at `https://gradeflow-pr173-full-rev-git-91551d-gastonstuart-4233s-projects.vercel.app` (click **Open demo workspace** on login).
+- **Remaining owner gates before production cutover:**
+  1. Stuart's interactive Surface Pro / Windows Chrome visual QA (`PR #219` full bundle vs `PR #216` pilot-first).
+  2. Owner confirmation of default native grading categories (`2/6/6/6`).
+  3. Explicit owner approval before marking ready/merging to `main`, running live Firebase Hosting cutover, or provisioning live backups / `/communicationAccess`.
+
+---
+
 ## Checkpoint — Full Production Reconciliation & Consolidated Surface Pro Preview (8 December 2026 · `3c74fbf`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) -> `main`)
 
 **Status: feature development paused (Phase 3 NOT started); full branch/PR reconciliation completed; [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) (`feat/workspace-phase2-presenter-mode` @ `3c74fbf86b39b103fea49618030c2246c4c3ad68`) re-targeted to `main` as the single consolidated release-candidate preview; Draft [PR #216](https://github.com/gastonstuart-lab/Gradeflow/pull/216) (`07d3513`) preserved as pilot-only fallback.**
