@@ -1,5 +1,16 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Consolidated owner preview feedback — one fix pass on #219
+
+Stop the owner walkthrough here. Use the existing draft and the design references indexed in [workspace direction](design/2026-12-07-workspace-upgrade.md), especially `appearance_personalisation_on_instructos_home.png` in the existing design handover. Do not take a green CI run as visual acceptance.
+
+1. **Appearance:** The account menu’s `Appearance & colours` opens a narrow quick panel of switches and colour chips, not the agreed visual studio. Make the main appearance entry lead to one coherent settings experience. Lead with visible preset thumbnails, a clear own-photo action, in-place Home preview and framing; put intensity/effects under advanced settings. Keep existing preferences and readability, reduce the extra Home tint, and add Settings and a custom background on the active screensaver. Compare the result with the actual mockup on desktop and phone, not just widget tests.
+2. **Classroom Present privacy:** Fix the student tap fallback that shows the private menu, notes and grading. Keep those controls in regular Classroom; check the projector view stays safe with keyboard, pointer and touch. Keep the accepted sidebar.
+3. **Equipment:** Follow the existing mockup-led teacher workflow and the real shared-booking, camera and return-slot checks below. Keep the prototype isolated from production and real pupils. No owner deferral was recorded.
+4. **Knowledge Hub and Teach Stage:** The Hub currently works as a file import entry point, not a synced library; proposal is to lead with data type and destination. Teach Stage is a competing legacy workspace. Recommended consolidation: keep seating/timer in Classroom, Board/PDF in Teaching Studio, carry Groups/Poll into the current Classroom using the selected class; don't redirect or remove the legacy route before verifying parity and saved boards. These are design recommendations, not permission to delete, migrate or alter live records.
+5. **Release evidence:** Keep the proven demo entry fix. Reuse exact earlier evidence where applicable, verify critical changed workflows together with synthetic data and show a single updated result for owner sign-off. No extra PR, broad repeat audit, merge or deploy without existing approvals.
+
+
 ## Owner feedback — Equipment must follow the mockups, not the admin tabs
 
 The current Equipment page is much harder to understand and use than the reviewed mockups. This is a workflow revision, not just a visual polish pass. Use the Equipment visual references already indexed in `design/2026-12-07-workspace-upgrade.md` (`InstructOS_Design_Handover.zip`); do not claim visual parity without comparing them. Keep this on #219.
