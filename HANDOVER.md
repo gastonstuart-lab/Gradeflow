@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Remaining navigation fix — Teach Stage sidebar points into the legacy workspace
+
+Owner reproduced this on the `ef3d829` preview: left Quick Navigator → **Teach stage** → `/os/teach` → **No class selected**. Groups and Quick Poll were added to current Classroom, but QuickNavigatorRegistry still promotes the duplicate legacy entry. Remove the duplicate from the default sidebar (including stored favourites), or redirect it to current Classroom with the active or scheduled class; if none, go to the current Classes chooser, not the legacy dead end. Keep the existing Classroom and Teaching Studio shortcuts, preserve legacy saved boards and existing direct links until parity is verified, and don't reroute Presenter Mode into any private view. Test from Home with and without an active class in the same #219 preview; no new PR or production changes.
+
 ## Checkpoint — Owner Preview Feedback Implemented on PR #219 (8 December 2026 · `ef3d829`, Draft [PR #219](https://github.com/gastonstuart-lab/Gradeflow/pull/219) -> `main`)
 
 **Status: all "Consolidated owner preview feedback" fixes implemented directly on `feat/workspace-phase2-presenter-mode` (`3d40c80` code/tests + `ef3d829` Playwright E2E selector alignment, commit SHA `ef3d829d201fccb9ceba3f389cfae332c3298aaa`); all local checks, Chromium E2E, all 3 GitHub Actions workflows, release web build, and Vercel preview are GREEN/Ready. Zero merges to `main`, zero live deploys, zero Firebase rule/storage/access/billing mutations.**
