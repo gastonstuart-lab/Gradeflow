@@ -98,69 +98,13 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
         p.label,
     ];
     final suggested = _calendar.suggestNextCycle(existingLabels);
-    final nameCtrl = TextEditingController(text: suggested.label);
-    final df = DateFormat('MMM d');
     final confirmed = await showDialog<String>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-              builder: (context, setModalState) => AlertDialog(
-                title: const Text('Start a new grading period'),
-                content: SizedBox(
-                    width: 480,
-                    child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                              'The current period will be archived read only with all grades, participation, and Excel export preserved. Your new period starts fresh with 2 quizzes and 6 each of classwork, homework and participation.'),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Academic year ${_calendar.yearLabel}',
-                            style: Theme.of(context).textTheme.labelMedium,
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final cycle in _calendar.cycles)
-                                ChoiceChip(
-                                  key: ValueKey('cycle-chip-${cycle.id.name}'),
-                                  label: Text(
-                                    '${cycle.label} (${df.format(cycle.startDate)}–${df.format(cycle.endDate)})',
-                                  ),
-                                  selected: nameCtrl.text.trim() == cycle.label,
-                                  onSelected: (_) => setModalState(() {
-                                    nameCtrl.text = cycle.label;
-                                  }),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          TextField(
-                              controller: nameCtrl,
-                              autofocus: true,
-                              maxLength: 80,
-                              onChanged: (_) => setModalState(() {}),
-                              decoration: const InputDecoration(
-                                  labelText: 'New period name',
-                                  border: OutlineInputBorder())),
-                        ])),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancel')),
-                  FilledButton(
-                      key: const ValueKey('confirm-new-period-btn'),
-                      onPressed: () {
-                        final clean = nameCtrl.text.trim();
-                        if (clean.isNotEmpty) Navigator.pop(context, clean);
-                      },
-                      child: const Text('Archive current & start'))
-                ],
-              ),
-            ));
-    nameCtrl.dispose();
+      context: context,
+      builder: (_) => _NewGradingPeriodDialog(
+        calendar: _calendar,
+        initialName: suggested.label,
+      ),
+    );
     if (mounted && confirmed != null) await widget.session.start(confirmed);
   }
 
@@ -392,4 +336,95 @@ class _PreviewAuth extends AuthService {
       fullName: 'Preview teacher',
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026));
+}
+
+class _NewGradingPeriodDialog extends StatefulWidget {
+  final AcademicCalendarConfig calendar;
+  final String initialName;
+  const _NewGradingPeriodDialog({
+    required this.calendar,
+    required this.initialName,
+  });
+
+  @override
+  State<_NewGradingPeriodDialog> createState() =>
+      _NewGradingPeriodDialogState();
+}
+
+class _NewGradingPeriodDialogState extends State<_NewGradingPeriodDialog> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final df = DateFormat('MMM d');
+    return AlertDialog(
+      title: const Text('Start a new grading period'),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+                'The current period will be archived read only with all grades, participation, and Excel export preserved. Your new period starts fresh with 2 quizzes and 6 each of classwork, homework and participation.'),
+            const SizedBox(height: 12),
+            Text(
+              'Academic year ${widget.calendar.yearLabel}',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final cycle in widget.calendar.cycles)
+                  ChoiceChip(
+                    key: ValueKey('cycle-chip-${cycle.id.name}'),
+                    label: Text(
+                      '${cycle.label} (${df.format(cycle.startDate)}–${df.format(cycle.endDate)})',
+                    ),
+                    selected: _nameCtrl.text.trim() == cycle.label,
+                    onSelected: (_) => setState(() {
+                      _nameCtrl.text = cycle.label;
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _nameCtrl,
+              autofocus: true,
+              maxLength: 80,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'New period name',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('confirm-new-period-btn'),
+          onPressed: () {
+            final clean = _nameCtrl.text.trim();
+            if (clean.isNotEmpty) Navigator.pop(context, clean);
+          },
+          child: const Text('Archive current & start'),
+        ),
+      ],
+    );
+  }
 }

@@ -35,6 +35,8 @@ class ClassroomSeatPanel extends StatefulWidget {
       this.scoreCategory,
       this.periodLabel,
       this.scheduledTimeLabel,
+      this.pendingRolloverCycleLabel,
+      this.pendingRolloverIsAmbiguous = false,
       this.onPeriodUpdated});
   final String classId;
   final SeatingSeat seat;
@@ -45,6 +47,8 @@ class ClassroomSeatPanel extends StatefulWidget {
   final String? scoreCategory;
   final String? periodLabel;
   final String? scheduledTimeLabel;
+  final String? pendingRolloverCycleLabel;
+  final bool pendingRolloverIsAmbiguous;
   final VoidCallback? onPeriodUpdated;
   @override
   State<ClassroomSeatPanel> createState() => _ClassroomSeatPanelState();
@@ -102,6 +106,9 @@ class _ClassroomSeatPanelState extends State<ClassroomSeatPanel> {
               studentId: student.studentId,
               initialCategory: widget.scoreCategory,
               enablePeriodQuickGrade: true,
+              periodLabel: widget.periodLabel,
+              pendingRolloverCycleLabel: widget.pendingRolloverCycleLabel,
+              pendingRolloverIsAmbiguous: widget.pendingRolloverIsAmbiguous,
               onPeriodUpdated: widget.onPeriodUpdated,
               openLegacy: () => showDialog<void>(
                   context: context,
@@ -262,6 +269,9 @@ class ClassroomGradeEntry extends StatefulWidget {
       this.initialCategory,
       this.loadPeriod,
       this.enablePeriodQuickGrade = false,
+      this.periodLabel,
+      this.pendingRolloverCycleLabel,
+      this.pendingRolloverIsAmbiguous = false,
       this.onPeriodUpdated});
   final String classId;
   final String studentId;
@@ -269,6 +279,9 @@ class ClassroomGradeEntry extends StatefulWidget {
   final VoidCallback openLegacy;
   final Future<ClassroomPeriodEntry?> Function()? loadPeriod;
   final bool enablePeriodQuickGrade;
+  final String? periodLabel;
+  final String? pendingRolloverCycleLabel;
+  final bool pendingRolloverIsAmbiguous;
   final VoidCallback? onPeriodUpdated;
   @override
   State<ClassroomGradeEntry> createState() => _ClassroomGradeEntryState();
@@ -410,7 +423,34 @@ class _ClassroomGradeEntryState extends State<ClassroomGradeEntry> {
   @override
   Widget build(BuildContext context) =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (!loading && !failed && entry == null)
+        if (!loading &&
+            !failed &&
+            widget.enablePeriodQuickGrade &&
+            widget.pendingRolloverCycleLabel != null)
+          Card(
+            key: const ValueKey('classroom-grade-rollover-guard'),
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                      widget.pendingRolloverIsAmbiguous
+                          ? 'Review grading period'
+                          : 'Confirm grading rollover',
+                      style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.pendingRolloverIsAmbiguous
+                        ? '${entry?.$1.book?.active.label ?? widget.periodLabel ?? 'The active grading period'} cannot be safely matched to ${widget.pendingRolloverCycleLabel}. Review or archive it in Gradebook before adding new marks.'
+                        : '${entry?.$1.book?.active.label ?? widget.periodLabel ?? 'The active grading period'} has ended. Confirm rollover to ${widget.pendingRolloverCycleLabel} in Gradebook before adding new marks.',
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (!loading && !failed && entry == null)
           ClassroomQuickGradeEditor(
               classId: widget.classId,
               studentId: widget.studentId,

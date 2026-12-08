@@ -4,6 +4,7 @@ import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/class.dart' as school;
 import 'package:gradeflow/models/cover_handover.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/services/cover_handover_service.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:intl/intl.dart';
 
@@ -109,8 +110,12 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
   CoverHandover? _coverFor(DateTime lessonDate, List<TimeSlotClass> block) {
     final classId = block.first.classId;
     if (classId == null || classId.isEmpty) return null;
-    return widget.coverHandovers[
-        coverHandoverKey(classId: classId, dateIso: coverDateIso(lessonDate))];
+    return CoverHandoverService.findForBlock(
+      widget.coverHandovers,
+      classId: classId,
+      date: lessonDate,
+      block: block,
+    );
   }
 
   Widget _lesson(

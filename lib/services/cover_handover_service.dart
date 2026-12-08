@@ -19,13 +19,79 @@ class CoverHandoverService {
     return CoverHandover.decodeMap(raw);
   }
 
+  static String lessonSlotKeyForBlock(List<TimeSlotClass> block) {
+    if (block.isEmpty) return 'classroom-session';
+    final sorted = [...block]
+      ..sort((a, b) => a.startMinutes.compareTo(b.startMinutes));
+    return sorted
+        .map((slot) => '${slot.startMinutes}-${slot.endMinutes}')
+        .join('+');
+  }
+
+  static CoverHandover? findForBlock(
+    Map<String, CoverHandover> handovers, {
+    required String classId,
+    required DateTime date,
+    List<TimeSlotClass> block = const [],
+  }) {
+    final dateIso = coverDateIso(date);
+    if (block.isNotEmpty) {
+      final slotKey = lessonSlotKeyForBlock(block);
+      final exact = handovers[coverHandoverKey(
+        classId: classId,
+        dateIso: dateIso,
+        lessonSlotKey: slotKey,
+      )];
+      if (exact != null) return exact;
+
+      // Legacy fallback for records saved before lessonSlotKey existed.
+      final legacy = handovers[coverHandoverKey(
+        classId: classId,
+        dateIso: dateIso,
+      )];
+      if (legacy != null && legacy.lessonSlotKey.trim().isEmpty) {
+        final blockPeriodIds = {
+          for (final slot in block) '${slot.startMinutes}-${slot.endMinutes}',
+        };
+        if (legacy.periods.isEmpty ||
+            legacy.periods.any((p) => blockPeriodIds.contains(p.periodId))) {
+          return legacy;
+        }
+      }
+      return null;
+    }
+
+    final classroomSession = handovers[coverHandoverKey(
+      classId: classId,
+      dateIso: dateIso,
+      lessonSlotKey: 'classroom-session',
+    )];
+    if (classroomSession != null) return classroomSession;
+
+    final legacy = handovers[coverHandoverKey(
+      classId: classId,
+      dateIso: dateIso,
+    )];
+    if (legacy != null) return legacy;
+
+    return handovers.values
+        .where((h) => h.classId == classId && h.dateIso == dateIso)
+        .firstOrNull;
+  }
+
   Future<CoverHandover?> loadForClassDate({
     required String userId,
     required String classId,
     required DateTime date,
+    List<TimeSlotClass> block = const [],
   }) async {
     final all = await loadForUser(userId);
-    return all[coverHandoverKey(classId: classId, dateIso: coverDateIso(date))];
+    return findForBlock(
+      all,
+      classId: classId,
+      date: date,
+      block: block,
+    );
   }
 
   Future<Map<String, CoverHandover>> saveHandover({
@@ -46,9 +112,14 @@ class CoverHandoverService {
     required String userId,
     required String classId,
     required String dateIso,
+    String? lessonSlotKey,
   }) async {
     final all = await loadForUser(userId);
-    all.remove(coverHandoverKey(classId: classId, dateIso: dateIso));
+    all.remove(coverHandoverKey(
+      classId: classId,
+      dateIso: dateIso,
+      lessonSlotKey: lessonSlotKey,
+    ));
     final key = _preferences.scopedKey(baseKey: _baseKey, userId: userId);
     await _preferences.writeString(
       key: key,

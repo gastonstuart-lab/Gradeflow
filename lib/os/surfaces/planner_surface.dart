@@ -293,10 +293,21 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     }
     if (!mounted) return;
 
-    final key = coverHandoverKey(
+    final existing = CoverHandoverService.findForBlock(
+      _coverHandovers,
       classId: linked.classId,
-      dateIso: coverDateIso(lessonDate),
+      date: lessonDate,
+      block: block,
     );
+    final slotKey = existing?.lessonSlotKey.trim().isNotEmpty == true
+        ? existing!.lessonSlotKey
+        : CoverHandoverService.lessonSlotKeyForBlock(block);
+    final key = existing?.key ??
+        coverHandoverKey(
+          classId: linked.classId,
+          dateIso: coverDateIso(lessonDate),
+          lessonSlotKey: slotKey,
+        );
     final result = await showCoverHandoverDialog(
       context,
       classItem: linked,
@@ -304,7 +315,7 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
       lessonBlock: block,
       students: students,
       layout: layout,
-      existing: _coverHandovers[key],
+      existing: existing,
     );
     if (!mounted || result == null) return;
 
@@ -318,6 +329,7 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
           userId: userId,
           classId: linked.classId,
           dateIso: coverDateIso(lessonDate),
+          lessonSlotKey: slotKey,
         );
         if (!mounted) return;
         setState(() => _coverHandovers = next);

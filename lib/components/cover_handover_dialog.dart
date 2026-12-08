@@ -122,9 +122,13 @@ class _CoverHandoverDialogState extends State<_CoverHandoverDialog> {
       DateFormat('EEE, MMM d, y').format(widget.lessonDate);
 
   CoverHandover _buildDraft() {
+    final slotKey = widget.existing?.lessonSlotKey.trim().isNotEmpty == true
+        ? widget.existing!.lessonSlotKey
+        : CoverHandoverService.lessonSlotKeyForBlock(widget.lessonBlock);
     return CoverHandover(
       dateIso: _dateIso,
       classId: widget.classItem.classId,
+      lessonSlotKey: slotKey,
       className: widget.classItem.className,
       subject: widget.classItem.subject,
       periods: _slots,

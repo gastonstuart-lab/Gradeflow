@@ -75,12 +75,16 @@ String coverDateIso(DateTime date) {
 String coverHandoverKey({
   required String classId,
   required String dateIso,
-}) =>
-    '$classId::$dateIso';
+  String? lessonSlotKey,
+}) {
+  final slot = lessonSlotKey?.trim() ?? '';
+  return slot.isEmpty ? '$classId::$dateIso' : '$classId::$dateIso::$slot';
+}
 
 class CoverHandover {
   final String dateIso;
   final String classId;
+  final String lessonSlotKey;
   final String className;
   final String subject;
   final List<CoverPeriodSlot> periods;
@@ -95,6 +99,7 @@ class CoverHandover {
   const CoverHandover({
     required this.dateIso,
     required this.classId,
+    this.lessonSlotKey = '',
     required this.className,
     required this.subject,
     required this.periods,
@@ -107,7 +112,11 @@ class CoverHandover {
     required this.updatedAt,
   });
 
-  String get key => coverHandoverKey(classId: classId, dateIso: dateIso);
+  String get key => coverHandoverKey(
+        classId: classId,
+        dateIso: dateIso,
+        lessonSlotKey: lessonSlotKey,
+      );
 
   List<CoverPeriodSlot> get selectedPeriods =>
       periods.where((p) => p.selected).toList();
@@ -135,6 +144,7 @@ class CoverHandover {
   CoverHandover copyWith({
     String? dateIso,
     String? classId,
+    String? lessonSlotKey,
     String? className,
     String? subject,
     List<CoverPeriodSlot>? periods,
@@ -149,6 +159,7 @@ class CoverHandover {
     return CoverHandover(
       dateIso: dateIso ?? this.dateIso,
       classId: classId ?? this.classId,
+      lessonSlotKey: lessonSlotKey ?? this.lessonSlotKey,
       className: className ?? this.className,
       subject: subject ?? this.subject,
       periods: periods ?? this.periods,
@@ -165,6 +176,7 @@ class CoverHandover {
   Map<String, dynamic> toJson() => {
         'dateIso': dateIso,
         'classId': classId,
+        'lessonSlotKey': lessonSlotKey,
         'className': className,
         'subject': subject,
         'periods': periods.map((p) => p.toJson()).toList(),
@@ -182,6 +194,7 @@ class CoverHandover {
     return CoverHandover(
       dateIso: json['dateIso'] as String? ?? '',
       classId: json['classId'] as String? ?? '',
+      lessonSlotKey: json['lessonSlotKey'] as String? ?? '',
       className: json['className'] as String? ?? '',
       subject: json['subject'] as String? ?? '',
       periods: rawPeriods

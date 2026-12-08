@@ -147,6 +147,9 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
             ),
           );
           if (!stillCurrent() || create != true) return;
+          final creationCalendar = _academicCalendar ??
+              await _calendarService.loadForUser(owner);
+          if (!stillCurrent()) return;
           book = await GradingPeriodService(repository).create(
             context: GradebookDataset.fromLegacy(
               classRecord: classroom,
@@ -158,11 +161,51 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
               exams: const [],
             ),
             periodId: const Uuid().v4(),
-            label: 'Classroom participation',
+            label: creationCalendar.resolveForDate(DateTime.now()).label,
             at: DateTime.now().toUtc(),
           );
           if (!stillCurrent()) return;
         }
+      }
+      final calendar = _academicCalendar ??
+          await _calendarService.loadForUser(owner);
+      if (!stillCurrent()) return;
+      final pendingRollover = ClassroomLessonContextResolver.pendingCycleRollover(
+        calendar: calendar,
+        book: book,
+        now: DateTime.now(),
+      );
+      if (pendingRollover != null) {
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(
+              pendingRollover.isAmbiguous
+                  ? 'Review grading period before recording'
+                  : 'Confirm grading period rollover',
+            ),
+            content: Text(
+              pendingRollover.isAmbiguous
+                  ? '${pendingRollover.currentPeriodLabel} cannot be safely matched to ${pendingRollover.nextCycle.label}. Review or archive ${pendingRollover.currentPeriodLabel} in Gradebook before recording new participation so previous marks stay separate.'
+                  : '${pendingRollover.currentPeriodLabel} ended before today\'s lesson. Archive ${pendingRollover.currentPeriodLabel} and start ${pendingRollover.nextCycle.label} in Gradebook before recording new participation so previous marks stay separate.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  context.go(AppRoutes.osClassGradebook(classId));
+                },
+                child: const Text('Open Gradebook'),
+              ),
+            ],
+          ),
+        );
+        return;
       }
       final periodId = book.activePeriodId;
       final activePeriod = book.active;
@@ -219,6 +262,12 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   scheduledLesson: _lessonContext?.activeScheduledLesson,
                   periodLabel: _lessonContext?.activePeriodLabel ??
                       activePeriod.label,
+                  pendingRolloverCycleLabel:
+                      _lessonContext?.pendingRollover?.nextCycle.label,
+                  pendingRolloverIsAmbiguous:
+                      _lessonContext?.pendingRollover?.isAmbiguous ?? false,
+                  onOpenGradebook: () =>
+                      context.go(AppRoutes.osClassGradebook(classId)),
                 )
               : AlertDialog(
                   content: const Text('Classroom or account changed.'),
@@ -592,9 +641,14 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
       return;
     }
     final userId = context.read<AuthService>().currentUser?.userId;
-    final today = DateUtils.dateOnly(DateTime.now());
+    final now = DateTime.now();
+    final today = DateUtils.dateOnly(now);
     var block = const <TimeSlotClass>[];
+    var allCover = const <String, CoverHandover>{};
     if (userId != null) {
+      try {
+        allCover = await _coverService.loadForUser(userId);
+      } catch (_) {}
       try {
         final selected = await const HomeWeeklyTimetableService()
             .loadSelected(userId);
@@ -605,13 +659,58 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   l.dayOfWeek == today.weekday - 1)
               .toList();
           final blocks = plannerLessonBlocks(todayLessons, true);
-          if (blocks.isNotEmpty) block = blocks.first;
+          if (blocks.length == 1) {
+            block = blocks.first;
+          } else if (blocks.length > 1) {
+            if (!mounted) return;
+            final chosen = await showDialog<List<TimeSlotClass>>(
+              context: context,
+              builder: (dialogContext) => SimpleDialog(
+                title: Text('Choose lesson · ${classItem.className}'),
+                children: [
+                  for (final candidate in blocks)
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(dialogContext, candidate),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${plannerClock(candidate.first.startMinutes)}–${plannerClock(candidate.last.endMinutes)}'
+                              '${candidate.length > 1 ? ' (${candidate.length} periods)' : ''}',
+                            ),
+                          ),
+                          if (CoverHandoverService.findForBlock(
+                                allCover,
+                                classId: widget.classId,
+                                date: today,
+                                block: candidate,
+                              ) !=
+                              null)
+                            const Text('Cover saved'),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+            if (!mounted || chosen == null) return;
+            block = chosen;
+          }
         }
       } catch (_) {}
     }
     if (!mounted) return;
     final students = context.read<StudentService>().students;
     final layout = context.read<SeatingService>().activeLayout(widget.classId);
+    final existingCover = CoverHandoverService.findForBlock(
+      allCover,
+      classId: widget.classId,
+      date: today,
+      block: block,
+    );
+    final slotKey = existingCover?.lessonSlotKey.trim().isNotEmpty == true
+        ? existingCover!.lessonSlotKey
+        : CoverHandoverService.lessonSlotKeyForBlock(block);
     final result = await showCoverHandoverDialog(
       context,
       classItem: classItem,
@@ -619,7 +718,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
       lessonBlock: block,
       students: students,
       layout: layout,
-      existing: _todayCover,
+      existing: existingCover,
     );
     if (!mounted || result == null) return;
     if (result.removed) {
@@ -628,6 +727,7 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
           userId: userId,
           classId: widget.classId,
           dateIso: coverDateIso(today),
+          lessonSlotKey: slotKey,
         );
       }
       if (!mounted) return;
@@ -802,6 +902,10 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                 periodLabel: _lessonContext?.activePeriodLabel,
                 scheduledTimeLabel:
                     _lessonContext?.activeScheduledLesson?.timeLabel,
+                pendingRolloverCycleLabel:
+                    _lessonContext?.pendingRollover?.nextCycle.label,
+                pendingRolloverIsAmbiguous:
+                    _lessonContext?.pendingRollover?.isAmbiguous ?? false,
                 onPeriodUpdated: () => unawaited(_refreshLessonContext())),
           ] else if (_setupMode && selectedTable != null) ...[
             TextButton.icon(

@@ -162,8 +162,12 @@ void main() {
     );
     const coverService = CoverHandoverService();
     final monday = DateTime(2026, 12, 7);
-    final key =
-        coverHandoverKey(classId: classItem.classId, dateIso: coverDateIso(monday));
+    final slotKey = CoverHandoverService.lessonSlotKeyForBlock(block);
+    final key = coverHandoverKey(
+      classId: classItem.classId,
+      dateIso: coverDateIso(monday),
+      lessonSlotKey: slotKey,
+    );
     Map<String, CoverHandover> handovers = const {};
 
     Future<void> openWorkspace({required Map<String, CoverHandover> current}) {
@@ -180,6 +184,18 @@ void main() {
                   todayView: false,
                   coverHandovers: handovers,
                   onOpenCover: (lessonDate, chosenBlock) async {
+                    final existing = CoverHandoverService.findForBlock(
+                      handovers,
+                      classId: classItem.classId,
+                      date: lessonDate,
+                      block: chosenBlock,
+                    );
+                    final chosenSlotKey =
+                        existing?.lessonSlotKey.trim().isNotEmpty == true
+                            ? existing!.lessonSlotKey
+                            : CoverHandoverService.lessonSlotKeyForBlock(
+                                chosenBlock,
+                              );
                     final res = await showCoverHandoverDialog(
                       context,
                       classItem: classItem,
@@ -187,7 +203,7 @@ void main() {
                       lessonBlock: chosenBlock,
                       students: students,
                       layout: null,
-                      existing: handovers[key],
+                      existing: existing,
                     );
                     if (res == null) return;
                     if (res.removed) {
@@ -195,6 +211,7 @@ void main() {
                         userId: 'teacher-1',
                         classId: classItem.classId,
                         dateIso: coverDateIso(lessonDate),
+                        lessonSlotKey: chosenSlotKey,
                       );
                       setState(() => handovers = next);
                     } else if (res.handover != null) {
@@ -463,5 +480,200 @@ void main() {
       find.textContaining('Classes, Planner, Classroom, and Gradebook'),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+      'Same-day same-class cover handovers save and reopen independently across morning single and afternoon half-double lessons',
+      (tester) async {
+    tester.view.physicalSize = const Size(1400, 960);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final classItem = sampleClass();
+    final students = sampleStudents(classItem.classId);
+    final morningSingle = [
+      TimeSlotClass(
+        title: 'J2 Science',
+        dayOfWeek: 0,
+        startMinutes: 495,
+        endMinutes: 540,
+        classId: 'cls-j2-sci',
+        room: 'Lab 2',
+      ),
+    ];
+    final afternoonDouble = [
+      TimeSlotClass(
+        title: 'J2 Science',
+        dayOfWeek: 0,
+        startMinutes: 790,
+        endMinutes: 840,
+        classId: 'cls-j2-sci',
+        room: 'Lab 2',
+      ),
+      TimeSlotClass(
+        title: 'J2 Science',
+        dayOfWeek: 0,
+        startMinutes: 845,
+        endMinutes: 895,
+        classId: 'cls-j2-sci',
+        room: 'Lab 2',
+      ),
+    ];
+    final allLessons = [...morningSingle, ...afternoonDouble];
+
+    const timetableService = HomeWeeklyTimetableService();
+    await timetableService.saveVersions(
+      'teacher-1',
+      [
+        {
+          'id': 'tt-same-day',
+          'name': 'Fall Same Day',
+          'uploadedAt': '2026-12-01T08:00:00.000',
+          'grid': [
+            ['Time', 'Monday'],
+            ['08:15–09:00', 'J2 Science'],
+            ['13:10–14:00', 'J2 Science'],
+            ['14:05–14:55', 'J2 Science'],
+          ],
+          'lessons':
+              allLessons.map(HomeWeeklyTimetableService.lessonToJson).toList(),
+        }
+      ],
+      'tt-same-day',
+    );
+
+    const coverService = CoverHandoverService();
+    final monday = DateTime(2026, 12, 7);
+    Map<String, CoverHandover> handovers = const {};
+
+    Future<void> openWorkspace(Map<String, CoverHandover> current) {
+      handovers = current;
+      return tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) => Scaffold(
+              body: SingleChildScrollView(
+                child: PlannerTeachingWorkspace(
+                  lessons: allLessons,
+                  classes: [classItem],
+                  date: monday,
+                  todayView: false,
+                  coverHandovers: handovers,
+                  onOpenCover: (lessonDate, chosenBlock) async {
+                    final existing = CoverHandoverService.findForBlock(
+                      handovers,
+                      classId: classItem.classId,
+                      date: lessonDate,
+                      block: chosenBlock,
+                    );
+                    final chosenSlotKey =
+                        existing?.lessonSlotKey.trim().isNotEmpty == true
+                            ? existing!.lessonSlotKey
+                            : CoverHandoverService.lessonSlotKeyForBlock(
+                                chosenBlock,
+                              );
+                    final res = await showCoverHandoverDialog(
+                      context,
+                      classItem: classItem,
+                      lessonDate: lessonDate,
+                      lessonBlock: chosenBlock,
+                      students: students,
+                      layout: null,
+                      existing: existing,
+                    );
+                    if (res == null) return;
+                    if (res.removed) {
+                      final next = await coverService.deleteHandover(
+                        userId: 'teacher-1',
+                        classId: classItem.classId,
+                        dateIso: coverDateIso(lessonDate),
+                        lessonSlotKey: chosenSlotKey,
+                      );
+                      setState(() => handovers = next);
+                    } else if (res.handover != null) {
+                      final next = await coverService.saveHandover(
+                        userId: 'teacher-1',
+                        handover: res.handover!,
+                      );
+                      setState(() => handovers = next);
+                    }
+                  },
+                  onSelectDate: (_) {},
+                  onUpload: () {},
+                  onManage: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await openWorkspace(const {});
+    await tester.pumpAndSettle();
+
+    // 1. Save Agreed cover on morning single lesson (08:15–09:00)
+    await tester.tap(find.byKey(const ValueKey('planner-lesson-0-495')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planner-get-cover-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cover-status-agreed')));
+    await tester.enterText(
+      find.byKey(const ValueKey('cover-teacher-field')),
+      'Ms. Lin',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('cover-topic-field')),
+      'Morning cell lab',
+    );
+    await tester.tap(find.byKey(const ValueKey('cover-save-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cover agreed'), findsOneWidget);
+
+    // 2. Save Outstanding cover for ONLY 1st half of afternoon double lesson (13:10–14:55)
+    await tester.tap(find.byKey(const ValueKey('planner-lesson-0-790')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planner-get-cover-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cover-period-chip-845-895')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('cover-topic-field')),
+      'Afternoon lab demo',
+    );
+    await tester.tap(find.byKey(const ValueKey('cover-save-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cover needed (1/2)'), findsOneWidget);
+    expect(find.text('Cover agreed'), findsOneWidget);
+
+    // 3. Reload persisted map and verify both reopen independently
+    final reloaded = await coverService.loadForUser('teacher-1');
+    expect(reloaded.length, 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await openWorkspace(reloaded);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cover agreed'), findsOneWidget);
+    expect(find.text('Cover needed (1/2)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('planner-lesson-0-495')));
+    await tester.pumpAndSettle();
+    expect(find.text('Topic: Morning cell lab'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close lesson details'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('planner-lesson-0-790')));
+    await tester.pumpAndSettle();
+    expect(find.text('Topic: Afternoon lab demo'), findsOneWidget);
+    expect(find.text('1st half • 13:10–14:00'), findsOneWidget);
+
+    // 4. Recurring timetable untouched
+    final persistedTimetable = await timetableService.loadSelected('teacher-1');
+    expect(persistedTimetable!.classes, hasLength(3));
+    expect(persistedTimetable.classes[0].startMinutes, 495);
+    expect(persistedTimetable.classes[1].startMinutes, 790);
+    expect(persistedTimetable.classes[2].endMinutes, 895);
   });
 }
