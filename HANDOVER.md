@@ -1,5 +1,9 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Owner clarification — wallpaper applies across the normal workspace
+
+This supersedes treating the wallpaper stripe as an Equipment-only issue. The workspace shell already paints `TeacherAppearanceOverlay`, but regular Classroom, Equipment and Knowledge Hub use opaque page backgrounds above it; Class Directory already has a conditional transparent ambient treatment. Establish one shared background convention in #219: when ambient appearance is enabled, normal workspace margins and unused page space show the chosen backdrop above and below the dock; foreground cards, grade grids, dialogs and labels retain their readable surfaces. Keep normal light/dark background when disabled and a neutral background in Present and deliberately protected teaching surfaces. Do not make everything transparent or change seat geometry. Verify the same image and settings across Home, Planner, Classroom, Classes, Gradebook, Knowledge Hub and demo Equipment with a bounded comparison; don't send Stuart through each page again. The Equipment production gate remains closed.
+
 ## Owner backdrop feedback — Equipment demo hides wallpaper above the dock
 
 On the Equipment preview, wallpaper is only visible below the main content, behind the dock. `EquipmentSurface` paints its own opaque `OSColors.bg(dark)` Scaffold on top of the shared app backdrop. Apply the same appearance convention as Classroom: chosen wallpaper behind the content and in the margins, readable cards and controls above it, and existing plain background fallback when appearance is disabled. Fold into the demo appearance work, with no change to the production Equipment gate and no separate release review.
