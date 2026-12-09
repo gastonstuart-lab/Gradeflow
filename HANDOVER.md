@@ -1,5 +1,50 @@
 ﻿# GradeFlow / InstructOS handover
 
+## Antigravity → GPT Handover — 9 December 2026 (20:35 Taiwan)
+
+Both blocking recovery items from today's active recovery control are now implemented on separate, clean, scoped draft PRs off `main` (`f117a5c`), with zero backend/schema/rules changes and zero merges or production deploys.
+
+### 1. PR #226 — P0 Native Gradebook Compact Layout (Updated)
+- **PR:** https://github.com/gastonstuart-lab/Gradeflow/pull/226 (draft, unmerged)
+- **Branch / SHA:** `fix/p0-native-period-gradebook-recovery` @ `12e6a19` (cleanly consolidated from `wip/p0-gradebook-visual-handoff`, leaving out temporary `docs/handoff/` files)
+- **Files changed (`de8cd84..12e6a19`):**
+  - `lib/screens/native_gradebook_screen.dart`
+  - `lib/screens/period_gradebook_workspace.dart`
+  - `test/native_period_gradebook_recovery_test.dart`
+- **What changed:**
+  - Removed the tall stacked `_periodControls()` block and idle status line from `period_gradebook_workspace.dart`, passing structured period props to `NativeGradebookView`.
+  - Restored compact desktop/Surface (`>=700px`: single header row, single teal status bar, `Wrap` toolbar, search row, 40px header / 42px rows, centered Exam `- [score] +` controls) and mobile (`<700px`: compact header + `Export` + `⋮`, period dropdown + split pill, horizontally scrolling category strip, internal table scroll).
+  - Added 26px left padding when the Quick Navigator edge handle is showing.
+  - Fixed 4 `PopupMenuItem` horizontal overflows (`menuRow` with `Flexible` + ellipsis).
+- **Verified locally (exact commands & results):**
+  - `flutter analyze --no-pub lib test`: **0 issues**
+  - `flutter test --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true test/native_period_gradebook_recovery_test.dart test/period_gradebook_workspace_test.dart test/connected_academic_classroom_test.dart test/classroom_surface_test.dart test/grading_period_test.dart test/grading_period_participation_store_test.dart`: **73/73 passed** (covers `1440x900`, `1280x800`, `390x844`, `360x800` light/dark, OS handle clearance, row density, and overflow menu reachability)
+  - Firebase emulator + Playwright acceptance (`demo-gradeflow-v2-staging`, 20-student seeded class): **all checks passed** (`outer overflow=0` at `1440x900`, `1280x800`, `390x844`, `360x800`; mobile `More actions` menu verified; GPA/Exam split 70/30 + Quiz 96 persisted via `updateActiveGradingPeriod`; `rolloverGradingPeriod` completed; archived `1280x800` verified read-only with 0 textboxes; active & historical `.xlsx` export cell parity verified).
+  - *Note:* `scripts/stage2a-release-guards.test.mjs` tests 13–15 passed locally on Windows (1–12 require Linux `bash` and run in GitHub Actions CI).
+  - *Caveat:* Mobile (`390x844`, `360x800`) was verified in headless Chromium, not yet on a physical phone.
+
+### 2. PR #227 — TeachSurface Timer Without Selected Class & Clipping Fix (New)
+- **PR:** https://github.com/gastonstuart-lab/Gradeflow/pull/227 (draft, unmerged)
+- **Branch / SHA:** `fix/timer-without-selected-class` @ `50b2526` (branched from `origin/main` `f117a5c`)
+- **Files changed:**
+  - `lib/os/surfaces/teach_surface.dart`
+  - `test/settings_appearance_phase3_test.dart`
+- **What changed:**
+  - Updated `TeachSurface._buildSurfaceBody` to render class-independent tools (`Timer`, `Board`, `Poll`) immediately without blocking on `_loadingContext`, `activeClassId == null`, or `_activeClass == null`; `Groups` and `Seating` still require class context.
+  - Replaced `Stack` + hardcoded `_teachContentTopInset = 118` with `SafeArea(bottom: false)` + `Column` (`_TeachToolbar`, optional `_TeachContextStrip`, `Expanded` body) and wrapped `_TeachEmptyState`, `_TeachSeatingTool`, and `_PollTool` in `SingleChildScrollView` to prevent overlap/clipping across screen sizes.
+  - Added regression test in `test/settings_appearance_phase3_test.dart` verifying `ClassroomTimer` renders without a selected class at `390x640` with no toolbar overlap or clipping, while `Groups` shows `"No class selected"`.
+- **Verified locally:**
+  - `flutter analyze --no-pub lib test`: **0 issues**
+  - `flutter test --no-pub test/settings_appearance_phase3_test.dart test/os_shell_surfaces_test.dart test/os_presenter_mode_test.dart`: **44/44 passed**
+
+### 3. Next steps for GPT / Owner
+1. **Check GitHub Actions CI** on PR #226 (`12e6a19`) and PR #227 (`50b2526`).
+2. **Owner review & merge order:** Merge PR #226 into `main`, then merge PR #227 into `main` (resolving any trivial conflicts if needed). Equipment PR #224 remains deferred/hidden.
+3. **Physical-device & staging smoke test before production cutover:** Verify PR #225 (appearance/icons) + PR #226 (Gradebook on desktop & mobile) + PR #227 (Timer with and without a selected class) on an actual device/staging build before dispatching the protected production Hosting cutover workflow.
+4. **Local worktree note:** `wip/p0-gradebook-visual-handoff` (`8ed054d`) still exists locally with the temporary `docs/handoff/` notes/script as backup and can be deleted once PR #226 is merged.
+
+---
+
 ## ACTIVE recovery control — 9 December 2026 (Taiwan time)
 
 Owner direction: take control and consolidate the existing app. This supersedes prior engineering priorities where they conflict. Do not launch a competing agent job or restart the project; reconcile the existing Antigravity worktree before changing code. One scoped repair at a time, no new features. Equipment #224 stays deferred and hidden; no merge/deploy of it. Keep PR #225's appearance/icon fix, but do not publish it in isolation before the recovery candidate is assessed.
