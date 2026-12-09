@@ -381,6 +381,7 @@ class _ClassroomGradeEntryState extends State<ClassroomGradeEntry> {
           session: current.$1,
           classRecord: current.$2,
           authService: auth,
+          initialCategory: widget.initialCategory,
           onClose: () => Navigator.of(routeContext).pop(),
           onParticipation: () => showDialog<void>(
               context: routeContext,

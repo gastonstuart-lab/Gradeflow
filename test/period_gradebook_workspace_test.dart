@@ -110,12 +110,15 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: 'active gradebook layout');
+    expect(find.byType(Slider), findsNothing);
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.text('Summary'), findsOneWidget);
     expect(find.text('New grading period'), findsOneWidget);
-    expect(find.text('Student scores'), findsOneWidget);
-    final scoreField = find.byWidgetPredicate((widget) =>
-        widget is TextField && widget.decoration?.labelText == 'Score');
-    expect(scoreField, findsWidgets);
-    await tester.enterText(scoreField.first, '76');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Quiz'));
+    await tester.pumpAndSettle();
+    final scoreField = find.byKey(const ValueKey('one::new:quiz:1'));
+    expect(scoreField, findsOneWidget);
+    await tester.enterText(scoreField, '76');
     await tester.testTextInput.receiveAction(TextInputAction.next);
     await tester.pumpAndSettle();
     final after = (await repo.load('class'))!;
@@ -133,7 +136,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('New period · Active').last);
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(scoreField.first).controller!.text, '76');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Quiz'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(scoreField).controller!.text, '76');
     expect((await repo.load('class'))!.periods.first.toJson(), before.periods.first.toJson());
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -264,9 +269,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    final scoreField = find.byWidgetPredicate((w) =>
-        w is TextField && w.decoration?.labelText == 'Score');
-    await tester.enterText(scoreField.first, '88');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Quiz'));
+    await tester.pumpAndSettle();
+    final scoreField = find.byKey(const ValueKey('one::new:quiz:1'));
+    await tester.enterText(scoreField, '88');
     await tester.testTextInput.receiveAction(TextInputAction.next);
     await tester.pumpAndSettle();
 
@@ -286,9 +292,9 @@ void main() {
     );
 
     // Academic grade Undo reverts the quiz score without undoing participation deduction.
-    await tester.tap(find.text('Undo'));
+    await tester.tap(find.text('Undo last edit'));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(scoreField.first).controller!.text, '');
+    expect(tester.widget<TextField>(scoreField).controller!.text, '');
     final afterUndo = (await repo.load('class'))!;
     expect(
       afterUndo.active.dataset.scores
@@ -306,7 +312,7 @@ void main() {
     );
 
     // Enter a mark again and verify it survives a fresh controller reload.
-    await tester.enterText(scoreField.first, '91');
+    await tester.enterText(scoreField, '91');
     await tester.testTextInput.receiveAction(TextInputAction.next);
     await tester.pumpAndSettle();
     final reloadedSession = GradingPeriodUiController(repo, 'class');

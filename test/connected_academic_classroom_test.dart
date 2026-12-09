@@ -439,27 +439,27 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      final scoreFields = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == 'Score',
-      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Quiz'));
+      await tester.pumpAndSettle();
+      final firstScoreField = find.byKey(const ValueKey('one::active:quiz:1'));
       final firstEditableFinder = find.descendant(
-        of: scoreFields.first,
+        of: firstScoreField,
         matching: find.byType(EditableText),
       );
       final stateBefore = tester.state<EditableTextState>(firstEditableFinder);
 
-      await tester.tap(scoreFields.first);
+      await tester.tap(firstScoreField);
       await tester.pumpAndSettle();
 
       final stateAfterFocus =
           tester.state<EditableTextState>(firstEditableFinder);
       expect(identical(stateBefore, stateAfterFocus), isTrue);
       expect(
-        tester.widget<TextField>(scoreFields.first).focusNode?.hasFocus,
+        tester.widget<TextField>(firstScoreField).focusNode?.hasFocus,
         isTrue,
       );
 
-      await tester.enterText(scoreFields.first, '88');
+      await tester.enterText(firstScoreField, '88');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
 

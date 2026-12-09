@@ -1,39 +1,60 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'package:go_router/go_router.dart';
 import 'package:excel/excel.dart' hide Border;
-import 'package:gradeflow/nav.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:gradeflow/components/classroom/classroom_seat_panel.dart'
+    show ClassroomPeriodEntry, loadClassroomPeriodEntry;
+import 'package:gradeflow/components/gradebook_participation_dialog.dart';
+import 'package:gradeflow/components/native_period_review_dialog.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/academic_calendar.dart';
 import 'package:gradeflow/models/grade_item.dart';
+import 'package:gradeflow/models/grading_category.dart';
+import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/models/student.dart';
+import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/platform/browser_file_actions.dart';
+import 'package:gradeflow/repositories/period_gradebook_adapter.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/screens/period_gradebook_workspace.dart';
 import 'package:gradeflow/services/academic_calendar_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
-import 'package:gradeflow/services/gradebook_workspace.dart';
-import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
-import 'package:gradeflow/components/classroom/classroom_seat_panel.dart'
-    show ClassroomPeriodEntry, loadClassroomPeriodEntry;
-import 'package:gradeflow/components/native_period_review_dialog.dart';
-import 'package:gradeflow/components/gradebook_participation_dialog.dart';
-import 'package:gradeflow/screens/period_gradebook_workspace.dart';
 import 'package:gradeflow/services/emulator_classroom_participation.dart';
 import 'package:gradeflow/services/firebase_service.dart';
-import 'package:gradeflow/services/grading_period_ui_controller.dart';
-import 'package:gradeflow/services/native_period_snapshot.dart';
 import 'package:gradeflow/services/gradebook_export_projection.dart';
 import 'package:gradeflow/services/gradebook_import_plan.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:gradeflow/platform/browser_file_actions.dart';
+import 'package:gradeflow/services/gradebook_workspace.dart';
+import 'package:gradeflow/services/grading_period_ui_controller.dart';
+import 'package:gradeflow/services/historical_grade_export_adapter.dart';
+import 'package:gradeflow/services/native_period_snapshot.dart';
 import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
+import 'package:provider/provider.dart';
 
 class NativeGradebookScreen extends StatefulWidget {
   static final Map<String, Future<bool> Function()> _leaveGuards = {};
   static Future<bool> canLeave(String classId) async =>
       await _leaveGuards[classId]?.call() ?? true;
+
+  static void registerLeaveGuard(
+    String classId,
+    Future<bool> Function() guard,
+  ) {
+    _leaveGuards[classId] = guard;
+  }
+
+  static void unregisterLeaveGuard(
+    String classId,
+    Future<bool> Function() guard,
+  ) {
+    if (_leaveGuards[classId] == guard) {
+      _leaveGuards.remove(classId);
+    }
+  }
+
   const NativeGradebookScreen({
     super.key,
     required this.classId,
@@ -41,35 +62,24 @@ class NativeGradebookScreen extends StatefulWidget {
     this.initialCategory,
     this.loadPeriod,
   });
+
   final String classId;
   final String? studentId;
   final String? initialCategory;
   final Future<ClassroomPeriodEntry?> Function()? loadPeriod;
+
   @override
   State<NativeGradebookScreen> createState() => _NativeGradebookScreenState();
 }
 
 class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
-  GradebookWorkspace? _book;
-  GradebookWorkspace get book => _book!;
   ClassroomPeriodEntry? _periodEntry;
   AcademicCalendarConfig? _calendar;
   bool _checkingPeriod = false;
+  bool _useLegacy = false;
   String? _periodError;
   int _resolveGeneration = 0;
-  String? category;
-  bool summary = true;
-  String search = '';
-  String? loadError;
-  final Map<String, TextEditingController> fields = {};
-  final Set<String> dirty = {};
-  final Set<String> _savingFields = {};
-  final Set<String> _autoSaveFields = {};
-  final Set<String> _submittedDuringSave = {};
-  final Map<String, int> _revisions = {};
-  final Map<String, Timer> _stepTimers = {};
-  final Map<String, (Student, GradeItem?)> _pendingSteps = {};
-  bool working = false;
+
   @override
   void initState() {
     super.initState();
@@ -82,11 +92,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
           !GradeFlowExistingProjectPreview.syntheticOnly);
 
   void _startLoad() {
-    if (widget.studentId == null) {
-      NativeGradebookScreen._leaveGuards[widget.classId] = leave;
-    }
     if (_shouldResolveNativePeriod) {
       _checkingPeriod = true;
+      _useLegacy = false;
       _periodError = null;
       final gen = ++_resolveGeneration;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -96,7 +104,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       });
       return;
     }
-    _openLegacy();
+    _useLegacy = true;
   }
 
   Future<void> _resolvePeriod(int generation) async {
@@ -154,60 +162,30 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       }
       if (loaded != null) {
         _periodEntry?.$1.dispose();
-        _book?.removeListener(_changed);
-        _book?.dispose();
-        _book = null;
         setState(() {
           _periodEntry = loaded;
           _checkingPeriod = false;
+          _useLegacy = false;
           _periodError = null;
         });
         return;
       }
-      // Unadopted / original period class: keep legacy Gradebook flow.
       setState(() {
         _checkingPeriod = false;
+        _useLegacy = true;
         _periodError = null;
       });
-      if (_book == null) {
-        _openLegacy();
-      }
     } catch (_) {
       if (!mounted || generation != _resolveGeneration) return;
       _periodEntry?.$1.dispose();
       _periodEntry = null;
       setState(() {
         _checkingPeriod = false;
+        _useLegacy = false;
         _periodError =
             'Could not load the active grading period. Retry or reopen this class before entering scores.';
       });
     }
-  }
-
-  void _openLegacy() {
-    _book?.removeListener(_changed);
-    _book?.dispose();
-    final workspace = GradebookWorkspace(RepositoryFactory.instance, widget.classId);
-    _book = workspace;
-    workspace.addListener(_changed);
-    workspace.load().then((_) {
-      if (mounted && _book == workspace) {
-        setState(() {
-          summary = widget.studentId == null;
-          category = workspace.categories
-                  .where((c) =>
-                      GradebookWorkspace.canonical(c.name) ==
-                      widget.initialCategory)
-                  .firstOrNull
-                  ?.categoryId ??
-              workspace.categories.firstOrNull?.categoryId;
-        });
-      }
-    }).catchError((Object e) {
-      if (mounted && _book == workspace) {
-        setState(() => loadError = e.toString());
-      }
-    });
   }
 
   Future<void> _showSavedParticipation() async {
@@ -244,12 +222,14 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         ),
       );
     } catch (_) {
-      message('Could not open saved participation marks.');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open saved participation marks.'),
+          ),
+        );
+      }
     }
-  }
-
-  void _changed() {
-    if (mounted) setState(() {});
   }
 
   @override
@@ -260,27 +240,8 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       _periodEntry?.$1.dispose();
       _periodEntry = null;
       _checkingPeriod = false;
+      _useLegacy = false;
       _periodError = null;
-      _book?.removeListener(_changed);
-      _book?.dispose();
-      _book = null;
-      for (final c in fields.values) {
-        c.dispose();
-      }
-      fields.clear();
-      for (final timer in _stepTimers.values) {
-        timer.cancel();
-      }
-      _stepTimers.clear();
-      _pendingSteps.clear();
-      dirty.clear();
-      _savingFields.clear();
-      _autoSaveFields.clear();
-      _submittedDuringSave.clear();
-      _revisions.clear();
-      category = null;
-      summary = true;
-      loadError = null;
       _startLoad();
     }
   }
@@ -288,55 +249,410 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   @override
   void dispose() {
     _resolveGeneration++;
+    _periodEntry?.$1.dispose();
+    _periodEntry = null;
+    super.dispose();
+  }
+
+  void _navigateBack() {
+    if (widget.studentId != null) {
+      Navigator.pop(context);
+    } else {
+      context.go(AppRoutes.osClassroom(widget.classId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+    if (_checkingPeriod) {
+      return Scaffold(
+        backgroundColor: ambient ? Colors.transparent : null,
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: widget.studentId == null ? 'Back to Classroom' : 'Close',
+            onPressed: _navigateBack,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: const Text('Gradebook'),
+        ),
+        body: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('Loading active grading period…'),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_periodError != null) {
+      return Scaffold(
+        backgroundColor: ambient ? Colors.transparent : null,
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: widget.studentId == null ? 'Back to Classroom' : 'Close',
+            onPressed: _navigateBack,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: const Text('Gradebook'),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, size: 42),
+                  const SizedBox(height: 12),
+                  Text(_periodError!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      FilledButton(
+                        onPressed: () =>
+                            unawaited(_resolvePeriod(++_resolveGeneration)),
+                        child: const Text('Retry'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _navigateBack,
+                        child: Text(widget.studentId != null
+                            ? 'Close'
+                            : 'Back to Classroom'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (_periodEntry != null) {
+      final entry = _periodEntry!;
+      final auth = Provider.of<AuthService?>(context, listen: false);
+      Widget workspace() => PeriodGradebookWorkspace(
+            session: entry.$1,
+            classRecord: entry.$2,
+            authService: auth,
+            initialCalendar: _calendar,
+            studentId: widget.studentId,
+            initialCategory: widget.initialCategory,
+            backTooltip: widget.studentId == null ? 'Back to Classroom' : 'Close',
+            onRegisterLeaveGuard: widget.studentId == null
+                ? (guard) => NativeGradebookScreen.registerLeaveGuard(
+                      widget.classId,
+                      guard,
+                    )
+                : null,
+            onUnregisterLeaveGuard: widget.studentId == null
+                ? (guard) => NativeGradebookScreen.unregisterLeaveGuard(
+                      widget.classId,
+                      guard,
+                    )
+                : null,
+            onParticipation: EmulatorClassroomParticipation.enabled
+                ? _showSavedParticipation
+                : null,
+            onClose: _navigateBack,
+            export: (bytes, name) async {
+              if (!await downloadBrowserBytes(
+                bytes,
+                name,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              )) {
+                throw StateError('Download unavailable');
+              }
+            },
+          );
+      return auth == null
+          ? workspace()
+          : ListenableBuilder(
+              listenable: auth,
+              builder: (_, __) =>
+                  auth.currentUser?.userId == entry.$2.teacherId
+                      ? workspace()
+                      : const Scaffold(
+                          body: Center(
+                            child: Text('Classroom or account changed.'),
+                          ),
+                        ),
+            );
+    }
+    if (!_useLegacy) {
+      return Scaffold(
+        backgroundColor: ambient ? Colors.transparent : null,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    return NativeGradebookView(
+      classId: widget.classId,
+      studentId: widget.studentId,
+      initialCategory: widget.initialCategory,
+      onRegisterLeaveGuard: widget.studentId == null
+          ? (guard) => NativeGradebookScreen.registerLeaveGuard(
+                widget.classId,
+                guard,
+              )
+          : null,
+      onUnregisterLeaveGuard: widget.studentId == null
+          ? (guard) => NativeGradebookScreen.unregisterLeaveGuard(
+                widget.classId,
+                guard,
+              )
+          : null,
+      onRefreshParentPeriod: _shouldResolveNativePeriod
+          ? () => unawaited(_resolvePeriod(++_resolveGeneration))
+          : null,
+    );
+  }
+}
+
+/// Canonical dense Native Gradebook surface shared by both unadopted classes
+/// and active/archived grading periods.
+class NativeGradebookView extends StatefulWidget {
+  const NativeGradebookView({
+    super.key,
+    required this.classId,
+    this.studentId,
+    this.initialCategory,
+    this.periodAdapter,
+    this.selectedPeriod,
+    this.periodControls,
+    this.periodLabel,
+    this.periodLocked = false,
+    this.periodSealed = false,
+    this.periodNativePolicy = true,
+    this.classTitle,
+    this.backTooltip,
+    this.onParticipation,
+    this.onExportPeriod,
+    this.onLeave,
+    this.onRegisterLeaveGuard,
+    this.onUnregisterLeaveGuard,
+    this.onRefreshParentPeriod,
+  });
+
+  final String classId;
+  final String? studentId;
+  final String? initialCategory;
+  final PeriodGradebookAdapter? periodAdapter;
+  final GradingPeriod? selectedPeriod;
+  final Widget? periodControls;
+  final String? periodLabel;
+  final bool periodLocked;
+  final bool periodSealed;
+  final bool periodNativePolicy;
+  final String? classTitle;
+  final String? backTooltip;
+  final Future<void> Function()? onParticipation;
+  final Future<void> Function()? onExportPeriod;
+  final VoidCallback? onLeave;
+  final void Function(Future<bool> Function() guard)? onRegisterLeaveGuard;
+  final void Function(Future<bool> Function() guard)? onUnregisterLeaveGuard;
+  final VoidCallback? onRefreshParentPeriod;
+
+  @override
+  State<NativeGradebookView> createState() => _NativeGradebookViewState();
+}
+
+class _NativeGradebookViewState extends State<NativeGradebookView> {
+  GradebookWorkspace? _book;
+  GradebookWorkspace get book => _book!;
+  AcademicCalendarConfig? _calendar;
+  String? category;
+  bool summary = true;
+  String search = '';
+  String? loadError;
+  final Map<String, TextEditingController> fields = {};
+  final Map<String, FocusNode> _focusNodes = {};
+  final Set<String> dirty = {};
+  final Set<String> _savingFields = {};
+  final Set<String> _autoSaveFields = {};
+  final Set<String> _submittedDuringSave = {};
+  final Map<String, int> _revisions = {};
+  final Map<String, Timer> _stepTimers = {};
+  final Map<String, (Student, GradeItem?)> _pendingSteps = {};
+  bool working = false;
+
+  bool get _isPeriodMode => widget.periodAdapter != null;
+  bool get _isMutatingBlocked =>
+      working || widget.periodLocked || widget.periodSealed;
+  Set<String> get _boundParticipationIds =>
+      widget.periodAdapter?.boundParticipationAssessmentIds ?? const <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onRegisterLeaveGuard?.call(leave);
+    _openWorkspace();
+  }
+
+  void _openWorkspace() {
+    _book?.removeListener(_changed);
+    _book?.dispose();
+    final workspace = GradebookWorkspace(
+      widget.periodAdapter ?? RepositoryFactory.instance,
+      widget.classId,
+      resolveExcludedAverageItemIds: widget.periodAdapter == null
+          ? null
+          : () => widget.periodAdapter!.unopenedReservedParticipationIds,
+    );
+    _book = workspace;
+    workspace.addListener(_changed);
+    if (widget.periodSealed && widget.selectedPeriod != null) {
+      // Archived periods are read-only snapshots; load silently without edits.
+      workspace.load().then((_) {
+        if (mounted && _book == workspace) {
+          setState(() {
+            summary = true;
+          });
+        }
+      }).catchError((Object e) {
+        if (mounted && _book == workspace) {
+          setState(() => loadError = e.toString());
+        }
+      });
+      return;
+    }
+    workspace.load().then((_) {
+      if (mounted && _book == workspace) {
+        final matchedCategory = widget.initialCategory == null
+            ? null
+            : workspace.categories
+                .where((c) =>
+                    GradebookWorkspace.canonical(c.name) ==
+                    widget.initialCategory)
+                .firstOrNull
+                ?.categoryId;
+        setState(() {
+          summary = widget.studentId == null && matchedCategory == null;
+          category = matchedCategory ?? workspace.categories.firstOrNull?.categoryId;
+        });
+      }
+    }).catchError((Object e) {
+      if (mounted && _book == workspace) {
+        setState(() => loadError = e.toString());
+      }
+    });
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant NativeGradebookView old) {
+    super.didUpdateWidget(old);
+    if (old.classId != widget.classId ||
+        old.periodAdapter != widget.periodAdapter) {
+      old.onUnregisterLeaveGuard?.call(leave);
+      widget.onRegisterLeaveGuard?.call(leave);
+      _resetFieldState();
+      category = null;
+      summary = true;
+      loadError = null;
+      _openWorkspace();
+    }
+  }
+
+  void _resetFieldState() {
+    for (final c in fields.values) {
+      c.dispose();
+    }
+    fields.clear();
+    for (final f in _focusNodes.values) {
+      f.dispose();
+    }
+    _focusNodes.clear();
+    for (final timer in _stepTimers.values) {
+      timer.cancel();
+    }
+    _stepTimers.clear();
+    _pendingSteps.clear();
+    dirty.clear();
+    _savingFields.clear();
+    _autoSaveFields.clear();
+    _submittedDuringSave.clear();
+    _revisions.clear();
+  }
+
+  @override
+  void dispose() {
     for (final timer in _stepTimers.values) {
       timer.cancel();
     }
     _stepTimers.clear();
     _pendingSteps.clear();
     _submittedDuringSave.clear();
-    if (widget.studentId == null)
-      NativeGradebookScreen._leaveGuards.remove(widget.classId);
-    _periodEntry?.$1.dispose();
-    _periodEntry = null;
+    widget.onUnregisterLeaveGuard?.call(leave);
     _book?.removeListener(_changed);
     _book?.dispose();
     _book = null;
     for (final c in fields.values) {
       c.dispose();
     }
+    for (final f in _focusNodes.values) {
+      f.dispose();
+    }
     super.dispose();
   }
 
   String fmt(double? n) =>
       n == null ? '—' : n.toStringAsFixed(2).replaceFirst(RegExp(r'\.00$'), '');
+
+  double get _effectiveCourseworkSplit {
+    if (_isPeriodMode && !widget.periodNativePolicy) {
+      return 40;
+    }
+    return book.courseworkWeightPercent;
+  }
+
   String get categoryWeightSummary {
     if (!book.loaded) return 'Loading category weights…';
+    if (_isPeriodMode && !widget.periodNativePolicy) {
+      if (book.categories.isEmpty) return 'Legacy period policy';
+      return book.categories
+          .map((c) => '${c.name} ${fmt(c.weightPercent)}%')
+          .join(' · ');
+    }
     if (!book.policyMatches) return 'Review category weights';
     return GradebookWorkspace.processWeights.keys.map((name) {
-      final category = book.categories.singleWhere(
+      final cat = book.categories.singleWhere(
         (c) => GradebookWorkspace.canonical(c.name) == name,
       );
-      return '$name ${fmt(category.weightPercent)}%';
+      return '$name ${fmt(cat.weightPercent)}%';
     }).join(' · ');
   }
 
+  String? _resolvedTeacherId() {
+    final auth = Provider.of<AuthService?>(context, listen: false);
+    return auth?.currentUser?.userId ?? widget.periodAdapter?.classRecord.teacherId;
+  }
+
+  String _resolvedClassName() {
+    final classService = Provider.of<ClassService?>(context);
+    return classService?.getClassById(widget.classId)?.className ??
+        widget.classTitle ??
+        widget.periodAdapter?.classRecord.className ??
+        'Class';
+  }
+
   void message(String s) {
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+    }
   }
 
   Future<bool> leave() async {
-    if (_periodEntry != null) {
-      if (_periodEntry!.$1.busy) {
-        message('Wait for the current save to finish.');
-        return false;
-      }
-      return true;
-    }
-    if (_book == null) return true;
-    // Flush rapid-button edits before navigating, rather than silently
-    // discarding values that were only awaiting their debounce timer.
-    if (_pendingSteps.isNotEmpty && !working) {
+    if (_book == null || widget.periodSealed) return true;
+    if (_pendingSteps.isNotEmpty && !_isMutatingBlocked) {
       final pending = _pendingSteps.values.toList();
       for (final timer in _stepTimers.values) {
         timer.cancel();
@@ -347,8 +663,10 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         await commit(student, item);
       }
     }
-    if (working || _savingFields.isNotEmpty ||
-        book.saveState == GradebookSaveState.saving) {
+    if (working ||
+        _savingFields.isNotEmpty ||
+        book.saveState == GradebookSaveState.saving ||
+        (widget.periodAdapter?.session.busy ?? false)) {
       message('Wait for the current save to finish.');
       return false;
     }
@@ -375,18 +693,33 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         false;
   }
 
+  void _navigateOut() {
+    if (widget.onLeave != null) {
+      widget.onLeave!();
+    } else if (widget.studentId != null) {
+      Navigator.pop(context);
+    } else {
+      context.go(AppRoutes.osClassroom(widget.classId));
+    }
+  }
+
   TextEditingController controller(String key, double? value) =>
       fields.putIfAbsent(
         key,
         () => TextEditingController(text: value == null ? '' : fmt(value)),
       );
+
+  FocusNode _focusNode(String key) =>
+      _focusNodes.putIfAbsent(key, FocusNode.new);
+
   double? parse(String text, double maximum) {
     if (text.trim().isEmpty) return null;
     final n = double.tryParse(text.trim());
-    if (n == null || !n.isFinite || n < 0 || n > maximum)
+    if (n == null || !n.isFinite || n < 0 || n > maximum) {
       throw FormatException(
         'Enter a score from 0 to $maximum, or leave it blank.',
       );
+    }
     return n;
   }
 
@@ -419,17 +752,15 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
     final key = book.key(s.studentId, item?.gradeItemId ?? 'exam');
     _stepTimers.remove(key)?.cancel();
     _pendingSteps.remove(key);
-    if (!dirty.contains(key) || working) return;
+    if (!dirty.contains(key) || _isMutatingBlocked) return;
     if (_savingFields.contains(key)) {
-      // A manual Enter/blur is an explicit save request. Do not drop it when
-      // an older version of this same field is still being written.
       if (!_autoSaveFields.contains(key)) _submittedDuringSave.add(key);
       return;
     }
     final revision = _revisions[key] ?? 0;
     try {
       final n = parse(fields[key]!.text, item?.maxScore ?? 100);
-      final teacher = context.read<AuthService>().currentUser?.userId;
+      final teacher = _resolvedTeacherId();
       if (teacher == null) throw StateError('Sign in before saving scores.');
       setState(() => _savingFields.add(key));
       try {
@@ -449,11 +780,10 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         _savingFields.remove(key);
         if (mounted) {
           setState(() {});
-          // Changes made during the awaited write are still dirty. Only
-          // automatic stepper changes are rescheduled; manual text is never
-          // saved in the middle of typing.
           final explicitlySubmitted = _submittedDuringSave.remove(key);
-          if (dirty.contains(key) && (_revisions[key] ?? 0) != revision) {
+          if (dirty.contains(key) &&
+              (_revisions[key] ?? 0) != revision &&
+              !_isMutatingBlocked) {
             if (explicitlySubmitted) {
               unawaited(commit(s, item));
             } else if (_autoSaveFields.contains(key)) {
@@ -471,49 +801,60 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
 
   Widget scoreField(Student s, GradeItem? item) {
     final key = book.key(s.studentId, item?.gradeItemId ?? 'exam');
+    final enabled = !_isMutatingBlocked;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _gradeStepButton(s, item, -1),
         const SizedBox(width: 2),
         SizedBox(
-          width: 68,
+          width: 70,
           child: Tooltip(
             message: '${s.englishFullName} — ${item?.name ?? 'Exam'}',
-            child: TextField(
-              key: ValueKey(key),
-              controller: controller(
-                key,
-                item == null
-                    ? book.exam(s.studentId)
-                    : book.score(s.studentId, item.gradeItemId),
-              ),
-              enabled: !working,
-              textAlign: TextAlign.right,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                hintText: '—',
-                isDense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                filled: true,
-                fillColor: dirty.contains(key)
-                    ? const Color(0xfffff1d5)
-                    : Theme.of(context).colorScheme.surface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter): () =>
+                    commit(s, item),
+                const SingleActivator(LogicalKeyboardKey.numpadEnter): () =>
+                    commit(s, item),
+              },
+              child: TextField(
+                key: ValueKey(key),
+                focusNode: _focusNode(key),
+                controller: controller(
+                  key,
+                  item == null
+                      ? book.exam(s.studentId)
+                      : book.score(s.studentId, item.gradeItemId),
                 ),
+                enabled: enabled,
+                textAlign: TextAlign.right,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  hintText: '—',
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  filled: true,
+                  fillColor: dirty.contains(key)
+                      ? const Color(0xfffff1d5)
+                      : Theme.of(context).colorScheme.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onChanged: (_) => _markDirty(key),
+                onSubmitted: (_) => commit(s, item),
+                onTapOutside: (_) {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  commit(s, item);
+                },
+                onEditingComplete: () {
+                  commit(s, item);
+                  FocusScope.of(context).nextFocus();
+                },
               ),
-              onChanged: (_) => _markDirty(key),
-              onSubmitted: (_) => commit(s, item),
-              onTapOutside: (_) {
-                FocusManager.instance.primaryFocus?.unfocus();
-                commit(s, item);
-              },
-              onEditingComplete: () {
-                commit(s, item);
-                FocusScope.of(context).nextFocus();
-              },
             ),
           ),
         ),
@@ -526,14 +867,14 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   Widget _gradeStepButton(Student student, GradeItem? item, int delta) {
     final key = book.key(student.studentId, item?.gradeItemId ?? 'exam');
     return SizedBox(
-      width: 26,
-      height: 32,
+      width: 30,
+      height: 36,
       child: IconButton(
         padding: EdgeInsets.zero,
         visualDensity: VisualDensity.compact,
-        constraints: const BoxConstraints(minWidth: 26, minHeight: 32),
+        constraints: const BoxConstraints(minWidth: 30, minHeight: 36),
         tooltip: delta > 0 ? 'Increase score by 1' : 'Decrease score by 1',
-        onPressed: working
+        onPressed: _isMutatingBlocked
             ? null
             : () {
                 final field = controller(
@@ -559,38 +900,81 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
     );
   }
 
+  Widget _readOnlyParticipationCell(Student s, GradeItem item) {
+    final val = book.score(s.studentId, item.gradeItemId);
+    return Tooltip(
+      message:
+          'Recorded in Private participation. Use Private participation to change or undo.',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.lock_outline,
+            size: 14,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 4),
+          Text(fmt(val)),
+        ],
+      ),
+    );
+  }
+
   Future<void> fillColumn() async {
-    if (working || dirty.isNotEmpty || _savingFields.isNotEmpty ||
-        _stepTimers.isNotEmpty || book.students.isEmpty) {
+    if (_isMutatingBlocked ||
+        dirty.isNotEmpty ||
+        _savingFields.isNotEmpty ||
+        _stepTimers.isNotEmpty ||
+        book.students.isEmpty) {
       message('Finish saving current scores before filling a column.');
       return;
     }
+    final boundIds = _boundParticipationIds;
+    final fillableItems = book.items
+        .where((i) =>
+            i.isActive &&
+            i.name.toLowerCase() != 'category total' &&
+            !boundIds.contains(i.gradeItemId))
+        .toList();
     final first = !summary && category != null
-        ? book.categoryItems(category!).firstOrNull : null;
+        ? book
+            .categoryItems(category!)
+            .where((i) => !boundIds.contains(i.gradeItemId))
+            .firstOrNull
+        : null;
     var selection = first?.gradeItemId ?? 'exam';
     final input = TextEditingController(text: fmt(first?.maxScore ?? 100.0));
     var blanksOnly = false;
-    final choice = await showDialog<({String column, double score, bool blanksOnly})>(
+    final choice =
+        await showDialog<({String column, double score, bool blanksOnly})>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (ctx, refresh) {
-          final item = book.items.where((i) => i.gradeItemId == selection).firstOrNull;
+          final item = fillableItems
+              .where((i) => i.gradeItemId == selection)
+              .firstOrNull;
           final max = item?.maxScore ?? 100;
           final number = double.tryParse(input.text.trim());
-          final valid = number != null && number.isFinite && number >= 0 && number <= max;
-          final existing = book.students.where((s) =>
-              item == null ? book.exam(s.studentId) != null
-                  : book.score(s.studentId, item.gradeItemId) != null).length;
+          final valid = number != null &&
+              number.isFinite &&
+              number >= 0 &&
+              number <= max;
+          final existing = book.students
+              .where((s) => item == null
+                  ? book.exam(s.studentId) != null
+                  : book.score(s.studentId, item.gradeItemId) != null)
+              .length;
           return AlertDialog(
             title: const Text('Fill a grade column'),
-            content: SizedBox(
-              width: 440,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('This fills all ${book.students.length} students in this class, '
+                    Text(
+                        'This fills all ${book.students.length} students in this class, '
                         'including any hidden by search. Summary averages and Final '
                         'are calculated. Choose an assessment or Exam.'),
                     const SizedBox(height: 16),
@@ -599,19 +983,24 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                       initialValue: selection,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Column to fill', border: OutlineInputBorder(),
+                        labelText: 'Column to fill',
+                        border: OutlineInputBorder(),
                       ),
                       items: [
                         const DropdownMenuItem<String>(
-                          value: 'exam', child: Text('Exam'),
+                          value: 'exam',
+                          child: Text('Exam'),
                         ),
-                        ...book.items.where((i) => i.isActive).map((i) {
+                        ...fillableItems.map((i) {
                           final categoryName = book.categories
-                              .where((c) => c.categoryId == i.categoryId)
-                              .firstOrNull?.name ?? 'Assessment';
+                                  .where((c) => c.categoryId == i.categoryId)
+                                  .firstOrNull
+                                  ?.name ??
+                              'Assessment';
                           return DropdownMenuItem<String>(
                             value: i.gradeItemId,
-                            child: Text('$categoryName — ${i.name}', overflow: TextOverflow.ellipsis),
+                            child: Text('$categoryName — ${i.name}',
+                                overflow: TextOverflow.ellipsis),
                           );
                         }),
                       ],
@@ -619,8 +1008,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                         if (v == null) return;
                         refresh(() {
                           selection = v;
-                          final chosen = book.items
-                              .where((i) => i.gradeItemId == v).firstOrNull;
+                          final chosen = fillableItems
+                              .where((i) => i.gradeItemId == v)
+                              .firstOrNull;
                           input.text = fmt(chosen?.maxScore ?? 100.0);
                         });
                       },
@@ -629,7 +1019,8 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                     TextField(
                       controller: input,
                       autofocus: true,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(
                         labelText: 'Score (0 to ${fmt(max.toDouble())})',
                         border: const OutlineInputBorder(),
@@ -640,8 +1031,10 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                       value: blanksOnly,
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text('Fill blanks only (preserve existing marks)'),
-                      onChanged: (v) => refresh(() => blanksOnly = v ?? false),
+                      title: const Text(
+                          'Fill blanks only (preserve existing marks)'),
+                      onChanged: (v) =>
+                          refresh(() => blanksOnly = v ?? false),
                     ),
                     Text(blanksOnly
                         ? '${book.students.length - existing} empty cells can be filled.'
@@ -651,10 +1044,17 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
               FilledButton(
-                onPressed: valid ? () => Navigator.pop(ctx,
-                    (column: selection, score: number, blanksOnly: blanksOnly)) : null,
+                onPressed: valid
+                    ? () => Navigator.pop(ctx, (
+                          column: selection,
+                          score: number,
+                          blanksOnly: blanksOnly,
+                        ))
+                    : null,
                 child: const Text('Review fill'),
               ),
             ],
@@ -662,18 +1062,17 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         },
       ),
     );
-    // showDialog completes when pop begins, before the outgoing route has
-    // finished animating. Its TextField can still build during that interval;
-    // disposing the controller immediately triggers a Flutter red-screen.
-    // Keep the controller alive through the Material dialog reverse transition.
     await Future<void>.delayed(const Duration(milliseconds: 350));
     input.dispose();
     if (choice == null || !mounted) return;
-    final item = book.items.where((i) => i.gradeItemId == choice.column).firstOrNull;
+    final item = fillableItems
+        .where((i) => i.gradeItemId == choice.column)
+        .firstOrNull;
     final requested = <String, double?>{};
     var overwrites = 0;
     for (final student in book.students) {
-      final previous = item == null ? book.exam(student.studentId)
+      final previous = item == null
+          ? book.exam(student.studentId)
           : book.score(student.studentId, item.gradeItemId);
       if (choice.blanksOnly && previous != null) continue;
       requested[student.studentId] = choice.score;
@@ -692,15 +1091,17 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             '${overwrites > 0 ? '$overwrites existing scores will change. ' : ''}'
             'You can undo the entire fill in one action.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Apply scores')),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
-    final teacher = context.read<AuthService>().currentUser?.userId;
+    final teacher = _resolvedTeacherId();
     if (teacher == null) {
       message('Sign in before grading.');
       return;
@@ -719,7 +1120,8 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       if (book.saveState == GradebookSaveState.historyIncomplete) {
         message('Scores saved; some score-history entries need review.');
       } else {
-        message('$saved score${saved == 1 ? '' : 's'} updated. One-step undo is available.');
+        message(
+            '$saved score${saved == 1 ? '' : 's'} updated. One-step undo is available.');
       }
     } catch (e) {
       message('Column fill not saved: $e');
@@ -729,71 +1131,28 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   }
 
   Future<void> editOverallWeights() async {
-    if (working || dirty.isNotEmpty) {
+    if (_isMutatingBlocked || dirty.isNotEmpty) {
       message('Save unfinished scores before changing grading weights.');
       return;
     }
-    final input = TextEditingController(text: fmt(book.courseworkWeightPercent));
+    if (_isPeriodMode && !widget.periodNativePolicy) {
+      message(
+          'Coursework/exam weighting is fixed at 40/60 for legacy periods.');
+      return;
+    }
     final chosen = await showDialog<double>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, refresh) {
-          final percent = double.tryParse(input.text.trim());
-          final valid = percent != null &&
-              percent.isFinite && percent >= 0 && percent <= 100;
-          final coursework = valid ? percent : 40.0;
-          return AlertDialog(
-            title: const Text('Overall grade weighting'),
-            content: SizedBox(
-              width: 420,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Coursework (GPA) and exam must total 100%. '
-                      'This changes calculated final grades but does not edit saved student scores.'),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: input,
-                    autofocus: true,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Coursework / GPA percentage',
-                      suffixText: '%',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => refresh(() {}),
-                  ),
-                  const SizedBox(height: 10),
-                  Text('Exam percentage: ${valid ? fmt(100 - coursework) : '—'}%'),
-                  const SizedBox(height: 10),
-                  if (valid)
-                    Text('Example: coursework 90 and exam 70 → final '
-                         '${fmt(90 * coursework / 100 + 70 * (100 - coursework) / 100)}'),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: valid ? () => Navigator.pop(ctx, percent) : null,
-                child: const Text('Apply to this class'),
-              ),
-            ],
-          );
-        },
+      builder: (ctx) => _OverallWeightsDialog(
+        initialPercent: book.courseworkWeightPercent,
+        fmt: fmt,
       ),
     );
-    input.dispose();
     if (chosen == null || !mounted) return;
     setState(() => working = true);
     try {
       await book.setCourseworkWeightPercent(chosen);
-      if (mounted) {
-        final teacher = context.read<AuthService>().currentUser?.userId;
+      if (mounted && !_isPeriodMode) {
+        final teacher = _resolvedTeacherId();
         if (teacher != null) {
           await context.read<ClassService>().loadClasses(teacher);
         }
@@ -806,51 +1165,55 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
     }
   }
 
-  Future<void> addAssessment() async {
-    if (category == null) return;
-    final name = TextEditingController(),
-        max = TextEditingController(text: '100');
-    final ok = await showDialog<bool>(
+  Future<void> editCategoryWeights() async {
+    if (_isMutatingBlocked || dirty.isNotEmpty) {
+      message('Save unfinished scores before changing category weights.');
+      return;
+    }
+    if (!_isPeriodMode) {
+      await context.push<void>(AppRoutes.osClassCategories(widget.classId));
+      if (!mounted) return;
+      try {
+        await book.load();
+        if (mounted) setState(() {});
+      } catch (e) {
+        message('Could not reload weights: $e');
+      }
+      return;
+    }
+    final updated = await showDialog<Map<String, double>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add assessment'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Assessment name'),
-            ),
-            TextField(
-              controller: max,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Maximum score'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Add'),
-          ),
-        ],
+      builder: (ctx) => _PeriodCategoryWeightsDialog(
+        categories: book.categories,
+        fmt: fmt,
       ),
     );
-    if (ok == true) {
-      try {
-        await book.addAssessment(
-          category!,
-          name.text,
-          double.tryParse(max.text) ?? 0,
-        );
-      } catch (e) {
-        message('Assessment not saved: $e');
-      }
+    if (updated == null || !mounted) return;
+    setState(() => working = true);
+    try {
+      await book.saveCategoryWeights(updated);
+      message('Category weights saved. Student scores were not changed.');
+    } catch (e) {
+      message('Category weights not changed: $e');
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> addAssessment() async {
+    if (category == null || _isMutatingBlocked) return;
+    final result = await showDialog<({String name, double max})>(
+      context: context,
+      builder: (ctx) => _AddAssessmentDialog(),
+    );
+    if (result == null || !mounted) return;
+    setState(() => working = true);
+    try {
+      await book.addAssessment(category!, result.name, result.max);
+    } catch (e) {
+      message('Assessment not saved: $e');
+    } finally {
+      if (mounted) setState(() => working = false);
     }
   }
 
@@ -863,6 +1226,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                 .contains(search.toLowerCase())),
       )
       .toList();
+
   Future<void> importBackup() async {
     if (dirty.isNotEmpty) {
       message('Save unfinished entries before importing.');
@@ -873,21 +1237,24 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
           type: FileType.custom, allowedExtensions: ['json'], withData: true);
       if (picked == null || !mounted) return;
       final bytes = picked.files.single.bytes;
-      if (bytes == null || bytes.length > 5000000)
+      if (bytes == null || bytes.length > 5000000) {
         throw const FormatException(
             'Choose a gradebook JSON backup under 5 MB.');
+      }
       final data = jsonDecode(utf8.decode(bytes));
-      if (data is! Map || data['version'] != 1 || data['classes'] is! List)
+      if (data is! Map || data['version'] != 1 || data['classes'] is! List) {
         throw const FormatException(
             'This is not a supported standalone gradebook backup.');
+      }
       final sources = (data['classes'] as List)
           .whereType<Map>()
           .where((c) =>
               c['sheet'] is String && c['scores'] is Map && c['columns'] is Map)
           .toList();
-      if (sources.isEmpty)
+      if (sources.isEmpty) {
         throw const FormatException(
             'This file contains no standalone gradebook class records.');
+      }
       var selection = 0;
       var replace = false;
       final confirmed = await showDialog<bool>(
@@ -895,34 +1262,37 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
           builder: (ctx) => StatefulBuilder(
               builder: (ctx, update) => AlertDialog(
                       title: const Text('Import scores into this class'),
-                      content: SizedBox(
-                          width: 480,
-                          child:
-                              Column(mainAxisSize: MainAxisSize.min, children: [
-                            Text(
-                                'Destination: ${context.read<ClassService>().getClassById(widget.classId)?.className ?? widget.classId}'),
-                            DropdownButtonFormField<int>(
-                                initialValue: 0,
-                                decoration: const InputDecoration(
-                                    labelText: 'Source class in backup'),
-                                items: [
-                                  for (var i = 0; i < sources.length; i++)
-                                    DropdownMenuItem(
-                                        value: i,
-                                        child:
-                                            Text(sources[i]['sheet'] as String))
-                                ],
-                                onChanged: (v) => selection = v!),
-                            const SizedBox(height: 12),
-                            const Text(
-                                'Every student ID must belong to this class. Missing source scores do not erase existing marks. Assessment names are matched within their category. This applies the confirmed 20/30/30/20 GPA weights.'),
-                            CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                value: replace,
-                                onChanged: (v) => update(() => replace = v!),
-                                title: const Text(
-                                    'Replace conflicting existing scores'))
-                          ])),
+                      content: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          child: SingleChildScrollView(
+                            child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text('Destination: ${_resolvedClassName()}'),
+                                  DropdownButtonFormField<int>(
+                                      initialValue: 0,
+                                      decoration: const InputDecoration(
+                                          labelText: 'Source class in backup'),
+                                      items: [
+                                        for (var i = 0; i < sources.length; i++)
+                                          DropdownMenuItem(
+                                              value: i,
+                                              child: Text(sources[i]['sheet']
+                                                  as String))
+                                      ],
+                                      onChanged: (v) => selection = v!),
+                                  const SizedBox(height: 12),
+                                  const Text(
+                                      'Every student ID must belong to this class. Missing source scores do not erase existing marks. Assessment names are matched within their category. This applies the confirmed 20/30/30/20 GPA weights.'),
+                                  CheckboxListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      value: replace,
+                                      onChanged: (v) =>
+                                          update(() => replace = v!),
+                                      title: const Text(
+                                          'Replace conflicting existing scores'))
+                                ]),
+                          )),
                       actions: [
                         TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
@@ -941,10 +1311,10 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                   book.categories
                       .where((c) => GradebookWorkspace.canonical(c.name) == k)
                       .length ==
-                  1)))
+                  1))) {
         throw const FormatException(
             'Existing categories need review before importing.');
-      // Validate the entire plan and every conflict before any policy/item/score writes.
+      }
       for (final k in plan.columns.keys) {
         final cat = book.categories
             .where((c) => GradebookWorkspace.canonical(c.name) == k)
@@ -956,16 +1326,18 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                   .categoryItems(cat.categoryId)
                   .where((i) => i.name == plan.columns[k]![j])
                   .toList();
-          if (matches.length > 1 || matches.any((i) => i.maxScore != 100))
+          if (matches.length > 1 || matches.any((i) => i.maxScore != 100)) {
             throw const FormatException(
                 'An assessment name or maximum score conflicts. Nothing imported.');
+          }
           if (!replace && matches.isNotEmpty) {
             for (final id in plan.scores.keys) {
               final old = book.score(id, matches.single.gradeItemId),
                   v = plan.scores[id]![k]![j];
-              if (old != null && v != null && old != v)
+              if (old != null && v != null && old != v) {
                 throw const FormatException(
                     'Existing scores conflict. Review the source or explicitly choose replacement.');
+              }
             }
           }
         }
@@ -974,10 +1346,11 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
           plan.exams.entries.any((e) =>
               e.value != null &&
               book.exam(e.key) != null &&
-              e.value != book.exam(e.key)))
+              e.value != book.exam(e.key))) {
         throw const FormatException(
             'Existing exam scores conflict. Nothing imported.');
-      final teacher = context.read<AuthService>().currentUser?.userId;
+      }
+      final teacher = _resolvedTeacherId();
       if (teacher == null) throw StateError('Sign in before importing.');
       setState(() => working = true);
       await book.setUpCategories();
@@ -987,8 +1360,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             .singleWhere((c) => GradebookWorkspace.canonical(c.name) == k);
         for (var j = 0; j < plan.columns[k]!.length; j++) {
           final name = plan.columns[k]![j];
-          if (!book.categoryItems(cat.categoryId).any((i) => i.name == name))
+          if (!book.categoryItems(cat.categoryId).any((i) => i.name == name)) {
             await book.addAssessment(cat.categoryId, name, 100);
+          }
           final item = book
               .categoryItems(cat.categoryId)
               .singleWhere((i) => i.name == name);
@@ -996,8 +1370,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             final v = plan.scores[id]![k]![j];
             if (v != null) {
               await book.saveScore(id, item, v, teacher);
-              if (book.saveState == GradebookSaveState.historyIncomplete)
+              if (book.saveState == GradebookSaveState.historyIncomplete) {
                 historyFailures++;
+              }
             }
           }
         }
@@ -1021,8 +1396,13 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
   }
 
   Future<void> paste() async {
-    final items = book.categoryItems(category!);
-    if (items.isEmpty) return;
+    if (category == null || _isMutatingBlocked) return;
+    final boundIds = _boundParticipationIds;
+    final items = book
+        .categoryItems(category!)
+        .where((i) => !boundIds.contains(i.gradeItemId))
+        .toList();
+    if (items.isEmpty || visible.isEmpty) return;
     final input = TextEditingController();
     String startStudent = visible.first.studentId,
         startItem = items.first.gradeItemId;
@@ -1030,8 +1410,8 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Paste assessment scores'),
-        content: SizedBox(
-          width: 480,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1041,12 +1421,14 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: startStudent,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'First student'),
                   items: visible
                       .map(
                         (s) => DropdownMenuItem(
                           value: s.studentId,
-                          child: Text(s.englishFullName),
+                          child: Text(s.englishFullName,
+                              overflow: TextOverflow.ellipsis),
                         ),
                       )
                       .toList(),
@@ -1054,6 +1436,7 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: startItem,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'First assessment',
                   ),
@@ -1061,7 +1444,8 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                       .map(
                         (i) => DropdownMenuItem(
                           value: i.gradeItemId,
-                          child: Text(i.name),
+                          child:
+                              Text(i.name, overflow: TextOverflow.ellipsis),
                         ),
                       )
                       .toList(),
@@ -1091,9 +1475,12 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         ],
       ),
     );
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    final rawText = input.text;
+    input.dispose();
     if (ok != true || !mounted) return;
     try {
-      final rows = input.text
+      final rows = rawText
           .replaceAll('\r\n', '\n')
           .replaceAll('\r', '\n')
           .replaceFirst(RegExp(r'\n+$'), '')
@@ -1104,10 +1491,11 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       final r0 = students.indexWhere((s) => s.studentId == startStudent),
           c0 = items.indexWhere((i) => i.gradeItemId == startItem);
       if (r0 + rows.length > students.length ||
-          rows.any((r) => c0 + r.length > items.length))
+          rows.any((r) => c0 + r.length > items.length)) {
         throw const FormatException(
           'The block extends past the displayed students or assessments.',
         );
+      }
       final edits = <(Student, GradeItem, double?)>[];
       for (var r = 0; r < rows.length; r++) {
         for (var c = 0; c < rows[r].length; c++) {
@@ -1118,9 +1506,8 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
           ));
         }
       }
-      final teacher = context.read<AuthService>().currentUser?.userId;
+      final teacher = _resolvedTeacherId();
       if (teacher == null) throw StateError('Sign in before saving.');
-      // Stage every field first. If one save fails, all unconfirmed values remain recoverable.
       for (final (s, i, v) in edits) {
         final k = book.key(s.studentId, i.gradeItemId);
         controller(k, null).text = v == null ? '' : fmt(v);
@@ -1131,8 +1518,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
       var historyFailures = 0;
       for (final (s, i, v) in edits) {
         await book.saveScore(s.studentId, i, v, teacher);
-        if (book.saveState == GradebookSaveState.historyIncomplete)
+        if (book.saveState == GradebookSaveState.historyIncomplete) {
           historyFailures++;
+        }
         dirty.remove(book.key(s.studentId, i.gradeItemId));
         done++;
       }
@@ -1176,7 +1564,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         }),
         'InstructOS-gradebook-backup.json',
         'application/json',
-      )) throw StateError('Download is unavailable on this platform.');
+      )) {
+        throw StateError('Download is unavailable on this platform.');
+      }
       message('Backup downloaded.');
     } catch (e) {
       message('Backup failed: $e');
@@ -1185,23 +1575,35 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
 
   Future<void> _reviewGradingPeriods() async {
     if (!GradeFlowExistingProjectPreview.enabled ||
-        !GradeFlowExistingProjectPreview.syntheticOnly || !book.loaded) return;
-    if (working || dirty.isNotEmpty || _savingFields.isNotEmpty ||
-        _pendingSteps.isNotEmpty || book.saveState == GradebookSaveState.saving) {
+        !GradeFlowExistingProjectPreview.syntheticOnly ||
+        !book.loaded) return;
+    if (working ||
+        dirty.isNotEmpty ||
+        _savingFields.isNotEmpty ||
+        _pendingSteps.isNotEmpty ||
+        book.saveState == GradebookSaveState.saving) {
       message('Save or correct your unfinished entries first.');
       return;
     }
     final record = context.read<ClassService>().getClassById(widget.classId);
-    if (record == null) { message('Fictional class not available.'); return; }
+    if (record == null) {
+      message('Fictional class not available.');
+      return;
+    }
     setState(() => working = true);
     try {
       final snapshot = await NativePeriodSnapshot.capture(book.repository,
           ownerId: record.teacherId, classId: widget.classId);
       if (!mounted) return;
-      await showDialog<void>(context: context, barrierDismissible: false,
+      await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
           builder: (_) => NativePeriodReviewDialog(snapshot: snapshot));
-    } catch (e) { if (mounted) message('Grading periods demo unavailable: $e'); }
-    finally {if (mounted) setState(() => working = false);}
+    } catch (e) {
+      if (mounted) message('Grading periods demo unavailable: $e');
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
   }
 
   Future<void> _openGradingPeriods() async {
@@ -1267,7 +1669,14 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
                     authService: auth,
                     initialCalendar: _calendar,
                     onParticipation: EmulatorClassroomParticipation.enabled
-                        ? _showSavedParticipation
+                        ? () => showDialog<void>(
+                              context: routeContext,
+                              builder: (dialogContext) =>
+                                  GradebookParticipationDialog(
+                                repository: repository,
+                                classId: classId,
+                              ),
+                            )
                         : null,
                     onClose: () => Navigator.of(routeContext).pop(),
                     export: (bytes, name) async {
@@ -1293,14 +1702,20 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
         ),
       );
       session.dispose();
-      if (mounted && _shouldResolveNativePeriod) {
-        unawaited(_resolvePeriod(++_resolveGeneration));
-      }
+      if (mounted) widget.onRefreshParentPeriod?.call();
     } catch (e) {
       if (mounted) message('Could not open grading periods: $e');
     } finally {
       if (mounted) setState(() => working = false);
     }
+  }
+
+  Future<void> _handlePeriodExport() async {
+    if (dirty.isNotEmpty || _savingFields.isNotEmpty || _stepTimers.isNotEmpty) {
+      message('Save or correct unfinished entries before exporting.');
+      return;
+    }
+    await widget.onExportPeriod?.call();
   }
 
   Future<void> export() async {
@@ -1336,11 +1751,9 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             TextCellValue(s.studentId),
             TextCellValue(s.chineseName),
             TextCellValue(s.englishFullName),
-            // Export exactly what the saved Gradebook policy calculates.
-            // Hardcoded spreadsheet formulas previously overrode teachers'
-            // category weights and class-specific coursework/exam split.
             ...GradebookExportProjection.calculatedValues(
-              w, s.studentId,
+              w,
+              s.studentId,
             ).map(number),
           ]);
         }
@@ -1389,799 +1802,1133 @@ class _NativeGradebookScreenState extends State<NativeGradebookScreen> {
             Uint8List.fromList(bytes),
             'grades_all_classes.xlsx',
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          )) throw StateError('Download unavailable.');
+          )) {
+        throw StateError('Download unavailable.');
+      }
       message('Excel downloaded. Missing scores remain blank.');
     } catch (e) {
       message('Export failed: $e');
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_checkingPeriod) {
-      return Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            tooltip: widget.studentId == null ? 'Back to Classroom' : 'Close',
-            onPressed: () {
-              if (widget.studentId != null) {
-                Navigator.pop(context);
-              } else {
-                context.go(AppRoutes.osClassroom(widget.classId));
-              }
-            },
-            icon: const Icon(Icons.arrow_back),
-          ),
-          title: const Text('Gradebook'),
-        ),
-        body: const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+  Widget _buildHeader(
+    ThemeData theme,
+    bool ambient,
+    double maxWidth,
+    bool compact,
+  ) {
+    final titleMaxWidth = compact
+        ? (maxWidth - 72).clamp(120.0, maxWidth).toDouble()
+        : (maxWidth * 0.48).clamp(220.0, 520.0).toDouble();
+    return Container(
+      decoration: ambient
+          ? BoxDecoration(
+              color: theme.colorScheme.surface.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: theme.colorScheme.outlineVariant,
+              ),
+            )
+          : null,
+      padding: ambient
+          ? EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 14,
+              vertical: compact ? 8 : 10,
+            )
+          : EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
             children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('Loading active grading period…'),
-            ],
-          ),
-        ),
-      );
-    }
-    if (_periodError != null) {
-      return Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            tooltip: widget.studentId == null ? 'Back to Classroom' : 'Close',
-            onPressed: () {
-              if (widget.studentId != null) {
-                Navigator.pop(context);
-              } else {
-                context.go(AppRoutes.osClassroom(widget.classId));
-              }
-            },
-            icon: const Icon(Icons.arrow_back),
-          ),
-          title: const Text('Gradebook'),
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.error_outline, size: 42),
-                  const SizedBox(height: 12),
-                  Text(_periodError!, textAlign: TextAlign.center),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 12,
-                    children: [
-                      FilledButton(
-                        onPressed: () =>
-                            unawaited(_resolvePeriod(++_resolveGeneration)),
-                        child: const Text('Retry'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () {
-                          if (widget.studentId != null) {
-                            Navigator.pop(context);
-                          } else {
-                            context.go(AppRoutes.osClassroom(widget.classId));
-                          }
-                        },
-                        child: Text(widget.studentId != null
-                            ? 'Close'
-                            : 'Back to Classroom'),
-                      ),
-                    ],
+                  IconButton(
+                    tooltip: widget.backTooltip ??
+                        (widget.studentId == null
+                            ? 'Back to Classroom'
+                            : 'Close'),
+                    onPressed: () async {
+                      if (await leave() && mounted) {
+                        _navigateOut();
+                      }
+                    },
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: titleMaxWidth),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.studentId == null ? 'Gradebook' : 'Quick score',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: (compact
+                                  ? theme.textTheme.titleLarge
+                                  : theme.textTheme.headlineSmall)
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          _resolvedClassName(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (widget.studentId != null)
+                    FilledButton.tonal(
+                      onPressed: () async {
+                        if (await leave() && mounted) {
+                          Navigator.pop(context);
+                          context.go(
+                            AppRoutes.osClassGradebook(widget.classId),
+                          );
+                        }
+                      },
+                      child: const Text('Open full gradebook'),
+                    ),
+                  if (widget.studentId == null && _isPeriodMode) ...[
+                    if (!widget.periodSealed && widget.onParticipation != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('period-participation-btn'),
+                        onPressed: working || widget.periodLocked
+                            ? null
+                            : () => unawaited(widget.onParticipation!()),
+                        icon: const Icon(Icons.fact_check_outlined, size: 18),
+                        label: const Text('Private participation'),
+                      ),
+                    if (!widget.periodSealed && widget.onExportPeriod != null)
+                      FilledButton.icon(
+                        key: const ValueKey('period-export-active-btn'),
+                        onPressed: working || widget.periodLocked
+                            ? null
+                            : _handlePeriodExport,
+                        icon: const Icon(Icons.download, size: 18),
+                        label: const Text('Export Excel'),
+                      ),
+                    if (widget.periodSealed && widget.onExportPeriod != null)
+                      FilledButton.icon(
+                        key: const ValueKey('period-export-historical-btn'),
+                        onPressed: working || widget.periodLocked
+                            ? null
+                            : () => unawaited(widget.onExportPeriod!()),
+                        icon: const Icon(Icons.download, size: 18),
+                        label: const Text('Export historical Excel'),
+                      ),
+                  ] else if (widget.studentId == null) ...[
+                    if (EmulatorClassroomParticipation.enabled)
+                      OutlinedButton.icon(
+                        onPressed: working || !book.loaded
+                            ? null
+                            : () async {
+                                final auth = context.read<AuthService>();
+                                final owner = auth.currentUser?.userId;
+                                if (owner == null) return;
+                                final repository =
+                                    EmulatorClassroomParticipation
+                                        .periodRepositoryFor(owner);
+                                await showDialog<void>(
+                                  context: context,
+                                  builder: (_) => GradebookParticipationDialog(
+                                    repository: repository,
+                                    classId: widget.classId,
+                                  ),
+                                );
+                              },
+                        icon: const Icon(Icons.fact_check_outlined),
+                        label: const Text('Saved participation'),
+                      ),
+                    if (GradeFlowExistingProjectPreview.enabled &&
+                        GradeFlowExistingProjectPreview.syntheticOnly)
+                      OutlinedButton.icon(
+                        onPressed: working || !book.loaded
+                            ? null
+                            : _reviewGradingPeriods,
+                        icon: const Icon(Icons.history),
+                        label: const Text('Grading periods demo'),
+                      )
+                    else if (EmulatorClassroomParticipation.periodsAvailable)
+                      OutlinedButton.icon(
+                        key: const ValueKey('gradebook-periods-btn'),
+                        onPressed: working || !book.loaded
+                            ? null
+                            : _openGradingPeriods,
+                        icon: const Icon(Icons.history),
+                        label: const Text('Grading periods'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: working ? null : importBackup,
+                      icon: const Icon(Icons.upload_file),
+                      label: const Text('Import scores'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: working ? null : backup,
+                      icon: const Icon(Icons.backup_outlined),
+                      label: const Text('Backup'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: working ? null : export,
+                      icon: const Icon(Icons.download),
+                      label: const Text('Export Excel'),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+          if (widget.periodControls != null) widget.periodControls!,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusBanner(bool compact) {
+    final status = widget.periodSealed
+        ? 'Read-only archive'
+        : working || _savingFields.isNotEmpty
+            ? 'Saving…'
+            : book.saveState == GradebookSaveState.failed
+                ? 'Save failed — retry your entry'
+                : widget.periodLocked
+                    ? 'Locked — reload or recover before editing'
+                    : _stepTimers.isNotEmpty
+                        ? 'Changes pending…'
+                        : dirty.isNotEmpty
+                            ? 'Unfinished entries'
+                            : switch (book.saveState) {
+                                GradebookSaveState.ready => 'Ready',
+                                GradebookSaveState.saving => 'Saving…',
+                                GradebookSaveState.saved => 'Saved',
+                                GradebookSaveState.failed =>
+                                  'Save failed — retry your entry',
+                                GradebookSaveState.historyIncomplete =>
+                                  'Score saved — history incomplete',
+                              };
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 14 : 16,
+        vertical: compact ? 9 : 10,
+      ),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xff133c67), Color(0xff14817b)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Wrap(
+        spacing: compact ? 12 : 20,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            '${book.students.length} students',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
             ),
           ),
-        ),
-      );
-    }
-    if (_periodEntry != null) {
-      final entry = _periodEntry!;
-      final auth = Provider.of<AuthService?>(context, listen: false);
-      Widget workspace() => PeriodGradebookWorkspace(
-            session: entry.$1,
-            classRecord: entry.$2,
-            authService: auth,
-            initialCalendar: _calendar,
-            onParticipation:
-                EmulatorClassroomParticipation.enabled ? _showSavedParticipation : null,
-            onClose: () {
-              if (widget.studentId != null) {
-                Navigator.pop(context);
-              } else {
-                context.go(AppRoutes.osClassroom(widget.classId));
-              }
-            },
-            export: (bytes, name) async {
-              if (!await downloadBrowserBytes(
-                bytes,
-                name,
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              )) {
-                throw StateError('Download unavailable');
-              }
-            },
-          );
-      return auth == null
-          ? workspace()
-          : ListenableBuilder(
-              listenable: auth,
-              builder: (_, __) =>
-                  auth.currentUser?.userId == entry.$2.teacherId
-                      ? workspace()
-                      : const Scaffold(
-                          body: Center(
-                            child: Text('Classroom or account changed.'),
-                          ),
-                        ),
-            );
-    }
-    if (_book == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    final theme = Theme.of(context), dark = theme.brightness == Brightness.dark;
-    final item = context.watch<ClassService>().getClassById(widget.classId);
-    final rows = visible,
-        assessments =
-            category == null ? <GradeItem>[] : book.categoryItems(category!);
-    final status = working || _savingFields.isNotEmpty
-        ? 'Saving…'
-        : book.saveState == GradebookSaveState.failed
-            ? 'Save failed — retry your entry'
-            : _stepTimers.isNotEmpty
-                ? 'Changes pending…'
-                : dirty.isNotEmpty
-                    ? 'Unfinished entries'
-                    : switch (book.saveState) {
-                GradebookSaveState.ready => 'Ready',
-                GradebookSaveState.saving => 'Saving…',
-                GradebookSaveState.saved => 'Saved',
-                GradebookSaveState.failed => 'Save failed — retry your entry',
-                GradebookSaveState.historyIncomplete =>
-                  'Score saved — history incomplete',
-              };
-    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
-    return Theme(
-        data: theme,
-        child: PopScope(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, result) async {
-            if (!didPop && await leave() && context.mounted) {
-              if (widget.studentId != null) {
-                Navigator.pop(context);
-              } else {
-                context.go(AppRoutes.osClassroom(widget.classId));
-              }
-            }
-          },
-          child: Scaffold(
-            backgroundColor: ambient
-                ? Colors.transparent
-                : (dark ? const Color(0xff07131f) : const Color(0xffe5eff9)),
-            body: DecoratedBox(
-              decoration: ambient
-                  ? const BoxDecoration()
-                  : BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: dark
-                            ? const [Color(0xff07131f), Color(0xff0c1d29)]
-                            : const [
-                                Color(0xffe5eff9),
-                                Color(0xfff6f9fc),
-                                Color(0xffeaf5f3),
-                              ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
+          if (widget.periodLabel != null)
+            Text(
+              widget.periodLabel!,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          Text(
+            status,
+            style: const TextStyle(color: Colors.white),
+          ),
+          Text(
+            'GPA ${fmt(_effectiveCourseworkSplit)}% + Exam ${fmt(100 - _effectiveCourseworkSplit)}%',
+            style: const TextStyle(color: Colors.white),
+          ),
+          Text(
+            categoryWeightSummary,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildArchivedPeriodCardBody(ThemeData theme, double tableMinWidth,
+      {required bool scrollableHeight}) {
+    final p = widget.selectedPeriod!;
+    final data = p.dataset;
+    final grades = HistoricalGradeExportAdapter().calculate(p);
+    final activeItems = data.assessments
+        .where((a) => a.isActive && a.name.toLowerCase() != 'category total')
+        .toList();
+    final activeCategories = data.categories.where((c) => c.isActive).toList();
+    final filteredStudents = data.students
+        .where((s) => widget.studentId == null || s.studentId == widget.studentId)
+        .toList();
+    String val(double? v) => v == null ? '—' : v.toStringAsFixed(2);
+
+    final table = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: tableMinWidth),
+        child: DataTable(
+          dataRowMinHeight: 44,
+          dataRowMaxHeight: 48,
+          columnSpacing: 14,
+          headingRowColor: WidgetStatePropertyAll(
+            theme.colorScheme.primary.withValues(alpha: .07),
+          ),
+          columns: [
+            const DataColumn(label: Text('Student')),
+            const DataColumn(label: Text('Class / Seat')),
+            for (final c in activeCategories)
+              DataColumn(label: Text('${c.name} (${fmt(c.weightPercent)}%)')),
+            const DataColumn(label: Text('GPA')),
+            const DataColumn(label: Text('Exam')),
+            const DataColumn(label: Text('Final')),
+            for (final a in activeItems)
+              DataColumn(
+                label: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(a.name),
+                    Text(
+                      'out of ${fmt(a.maxScore)}',
+                      style: theme.textTheme.bodySmall,
                     ),
-              child: SafeArea(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1380),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(
-                            decoration: ambient
-                                ? BoxDecoration(
-                                    color: theme.colorScheme.surface
-                                        .withValues(alpha: 0.92),
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(
-                                      color: theme.colorScheme.outlineVariant,
-                                    ),
-                                  )
-                                : null,
-                            padding: ambient
-                                ? const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 10)
-                                : EdgeInsets.zero,
-                            child: Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 16,
-                            runSpacing: 12,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: widget.studentId == null
-                                        ? 'Back to Classroom'
-                                        : 'Close',
-                                    onPressed: () async {
-                                      if (await leave() && context.mounted) {
-                                        if (widget.studentId != null) {
-                                          Navigator.pop(context);
-                                        } else {
-                                          context.go(
-                                            AppRoutes.osClassroom(
-                                                widget.classId),
-                                          );
-                                        }
-                                      }
-                                    },
-                                    icon: const Icon(Icons.arrow_back),
-                                  ),
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        widget.studentId == null
-                                            ? 'Gradebook'
-                                            : 'Quick score',
-                                        style: theme.textTheme.headlineSmall
-                                            ?.copyWith(
-                                                fontWeight: FontWeight.w800),
-                                      ),
-                                      Text(
-                                        item?.className ?? 'Class',
-                                        style: theme.textTheme.bodyMedium,
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              Wrap(
-                                spacing: 8,
-                                children: [
-                                  if (widget.studentId != null)
-                                    FilledButton.tonal(
-                                      onPressed: () async {
-                                        if (await leave() && context.mounted) {
-                                          Navigator.pop(context);
-                                          context.go(
-                                            AppRoutes.osClassGradebook(
-                                              widget.classId,
-                                            ),
-                                          );
-                                        }
-                                      },
-                                      child: const Text('Open full gradebook'),
-                                    ),
-                                  if (widget.studentId == null) ...[
-                                    if (EmulatorClassroomParticipation.enabled)
-                                      OutlinedButton.icon(
-                                        onPressed: working || !book.loaded
-                                            ? null
-                                            : _showSavedParticipation,
-                                        icon: const Icon(Icons.fact_check_outlined),
-                                        label: const Text('Saved participation'),
-                                      ),
-                                    if (GradeFlowExistingProjectPreview.enabled &&
-                                        GradeFlowExistingProjectPreview.syntheticOnly)
-                                      OutlinedButton.icon(
-                                        onPressed: working || !book.loaded ? null : _reviewGradingPeriods,
-                                        icon: const Icon(Icons.history),
-                                        label: const Text('Grading periods demo'))
-                                    else if (EmulatorClassroomParticipation.periodsAvailable)
-                                      OutlinedButton.icon(
-                                        key: const ValueKey('gradebook-periods-btn'),
-                                        onPressed: working || !book.loaded ? null : _openGradingPeriods,
-                                        icon: const Icon(Icons.history),
-                                        label: const Text('Grading periods')),
-                                    OutlinedButton.icon(
-                                        onPressed:
-                                            working ? null : importBackup,
-                                        icon: const Icon(Icons.upload_file),
-                                        label: const Text('Import scores')),
-                                    OutlinedButton.icon(
-                                      onPressed: working ? null : backup,
-                                      icon: const Icon(Icons.backup_outlined),
-                                      label: const Text('Backup'),
-                                    ),
-                                    FilledButton.icon(
-                                      onPressed: working ? null : export,
-                                      icon: const Icon(Icons.download),
-                                      label: const Text('Export Excel'),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ],
-                          ),
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xff133c67), Color(0xff14817b)],
-                              ),
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            child: Wrap(
-                              spacing: 24,
-                              runSpacing: 10,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '${book.students.length} students',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  status,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                                Text(
-                                  'GPA ${fmt(book.courseworkWeightPercent)}% + Exam ${fmt(100 - book.courseworkWeightPercent)}%',
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                                Text(
-                                  categoryWeightSummary,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          if (loadError != null)
-                            Text('Could not load grades: $loadError'),
-                          if (!book.loaded && loadError == null)
-                            const LinearProgressIndicator(),
-                          if (book.loaded)
-                            Expanded(
-                              child: Card(
-                                // Real student scores must never reveal the ambient effect.
-                                color: theme.colorScheme.surface,
-                                surfaceTintColor: Colors.transparent,
-                                margin: EdgeInsets.zero,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          ...book.categories.map(
-                                            (c) => ChoiceChip(
-                                              label: Text(c.name),
-                                              selected: !summary &&
-                                                  category == c.categoryId,
-                                              onSelected: working
-                                                  ? null
-                                                  : (_) => setState(() {
-                                                        summary = false;
-                                                        category = c.categoryId;
-                                                      }),
-                                            ),
-                                          ),
-                                          TextButton.icon(
-                                              onPressed: working ||
-                                                      dirty.isNotEmpty ||
-                                                      !book.canUndo
-                                                  ? null
-                                                  : () async {
-                                                      setState(
-                                                          () => working = true);
-                                                      try {
-                                                        await book
-                                                            .undoLastEdit();
-                                                        for (final f
-                                                            in fields.values) {
-                                                          f.dispose();
-                                                        }
-                                                        fields.clear();
-                                                      } catch (e) {
-                                                        message(
-                                                            'Undo failed: $e');
-                                                      } finally {
-                                                        if (mounted)
-                                                          setState(() =>
-                                                              working = false);
-                                                      }
-                                                    },
-                                              icon: const Icon(Icons.undo),
-                                              label:
-                                                  const Text('Undo last edit')),
-                                          if (widget.studentId == null)
-                                              OutlinedButton.icon(
-                                                onPressed: working || dirty.isNotEmpty ||
-                                                        _savingFields.isNotEmpty ? null : fillColumn,
-                                                icon: const Icon(Icons.view_column_outlined, size: 18),
-                                                label: const Text('Fill column'),
-                                              ),
-                                           if (widget.studentId == null)
-                                            OutlinedButton.icon(
-                                              onPressed: working || dirty.isNotEmpty || _savingFields.isNotEmpty
-                                                  ? null
-                                                  : editOverallWeights,
-                                              icon: const Icon(Icons.pie_chart_outline, size: 18),
-                                              label: const Text('GPA / Exam split'),
-                                            ),
-                                          if (widget.studentId == null)
-                                            OutlinedButton.icon(
-                                              onPressed: working || dirty.isNotEmpty || _savingFields.isNotEmpty
-                                                  ? null
-                                                  : () async {
-                                                      await context.push<void>(
-                                                        AppRoutes.osClassCategories(widget.classId),
-                                                      );
-                                                      if (!mounted) return;
-                                                      try {
-                                                        await book.load();
-                                                        if (mounted) setState(() {});
-                                                      } catch (e) {
-                                                        message('Could not reload weights: $e');
-                                                      }
-                                                    },
-                                              icon: const Icon(Icons.tune, size: 18),
-                                              label: const Text('Edit category weights'),
-                                            ),
-                                          ChoiceChip(
-                                            label: const Text('Summary'),
-                                            selected: summary,
-                                            onSelected: working
-                                                ? null
-                                                : (_) => setState(
-                                                      () => summary = true,
-                                                    ),
-                                          ),
-                                          if (!summary && category != null)
-                                            OutlinedButton.icon(
-                                              onPressed: working
-                                                  ? null
-                                                  : addAssessment,
-                                              icon: const Icon(Icons.add),
-                                              label:
-                                                  const Text('Add assessment'),
-                                            ),
-                                          if (!summary &&
-                                              assessments.isNotEmpty &&
-                                              rows.isNotEmpty)
-                                            TextButton.icon(
-                                              onPressed:
-                                                  working || dirty.isNotEmpty
-                                                      ? null
-                                                      : paste,
-                                              icon: const Icon(
-                                                  Icons.content_paste),
-                                              label: const Text('Paste scores'),
-                                            ),
-                                          // Keep this toolbar control mounted
-                                          // while the debounced +/- save
-                                          // transitions between pending and
-                                          // saved. Adding/removing it from the
-                                          // Wrap changes the toolbar height and
-                                          // makes the student rows jump under
-                                          // the pointer while grading.
-                                          TextButton(
-                                            onPressed: working || dirty.isEmpty
-                                                ? null
-                                                : () async {
-                                                    for (final s
-                                                        in book.students) {
-                                                      for (final i
-                                                          in book.items) {
-                                                        await commit(s, i);
-                                                      }
-                                                      await commit(s, null);
-                                                    }
-                                                  },
-                                            child: const Text(
-                                              'Save unfinished entries',
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Text(
-                                        'Enter scores, then press Enter or click outside to save. Blank means missing; zero counts as zero.',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                      if (!book.policyMatches)
-                                        TextButton(
-                                          onPressed: working
-                                              ? null
-                                              : () async {
-                                                  final ok = await showDialog<
-                                                          bool>(
-                                                      context: context,
-                                                      builder: (ctx) =>
-                                                          AlertDialog(
-                                                              title: const Text(
-                                                                  'Use the confirmed syllabus weights?'),
-                                                              content: const Text(
-                                                                  'Apply Participation 20%, Homework 30%, Quizzes 30%, Classwork 20% within GPA. Existing assessment scores remain unchanged.'),
-                                                              actions: [
-                                                                TextButton(
-                                                                    onPressed: () =>
-                                                                        Navigator.pop(
-                                                                            ctx,
-                                                                            false),
-                                                                    child: const Text(
-                                                                        'Cancel')),
-                                                                FilledButton(
-                                                                    onPressed: () =>
-                                                                        Navigator.pop(
-                                                                            ctx,
-                                                                            true),
-                                                                    child: const Text(
-                                                                        'Apply weights'))
-                                                              ]));
-                                                  if (ok != true) return;
-                                                  try {
-                                                    await book
-                                                        .setUpCategories();
-                                                    if (mounted)
-                                                      setState(
-                                                        () => category = book
-                                                            .categories
-                                                            .first
-                                                            .categoryId,
-                                                      );
-                                                  } catch (e) {
-                                                    message('$e');
-                                                  }
-                                                },
-                                          child: const Text(
-                                            'Apply confirmed GPA weights: 20% / 30% / 30% / 20%',
-                                          ),
-                                        ),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 12,
-                                        ),
-                                        child: TextField(
-                                          decoration: const InputDecoration(
-                                            prefixIcon: Icon(Icons.search),
-                                            labelText: 'Find student',
-                                            isDense: true,
-                                            border: OutlineInputBorder(),
-                                          ),
-                                          onChanged: (v) =>
-                                              setState(() => search = v),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: SingleChildScrollView(
-                                          child: SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            child: ConstrainedBox(
-                                              constraints: BoxConstraints(
-                                                minWidth: (MediaQuery.sizeOf(context).width - 96)
-                                                    .clamp(0, 1320).toDouble(),
-                                              ),
-                                              child: DataTable(
-                                                dataRowMinHeight: 44,
-                                                dataRowMaxHeight: 44,
-                                                columnSpacing: 14,
-                                              headingRowColor:
-                                                  WidgetStatePropertyAll(
-                                                theme.colorScheme.primary
-                                                    .withValues(alpha: .07),
-                                              ),
-                                              columns: [
-                                                const DataColumn(
-                                                  label: Text('Student'),
-                                                ),
-                                                const DataColumn(
-                                                  label: Text('Class / Seat'),
-                                                ),
-                                                if (summary) ...[
-                                                  ...GradebookWorkspace
-                                                      .processWeights.keys
-                                                      .map(
-                                                    (k) => DataColumn(
-                                                      label: Text(k),
-                                                    ),
-                                                  ),
-                                                  const DataColumn(
-                                                    label: Text('GPA'),
-                                                  ),
-                                                  const DataColumn(
-                                                    label: Text('Exam'),
-                                                  ),
-                                                  const DataColumn(
-                                                    label: Text('Final'),
-                                                  ),
-                                                ] else ...[
-                                                  ...assessments.map(
-                                                    (i) => DataColumn(
-                                                      label: Column(
-                                                        mainAxisSize:
-                                                            MainAxisSize.min,
-                                                        crossAxisAlignment:
-                                                            CrossAxisAlignment
-                                                                .start,
-                                                        children: [
-                                                          Text(i.name),
-                                                          Text(
-                                                            'out of ${fmt(i.maxScore)}',
-                                                            style: theme
-                                                                .textTheme
-                                                                .bodySmall,
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const DataColumn(
-                                                    label: Text('Average'),
-                                                  ),
-                                                ],
-                                              ],
-                                              rows: rows
-                                                  .map(
-                                                    (s) => DataRow(
-                                                      cells: [
-                                                        DataCell(
-                                                          Column(
-                                                            mainAxisAlignment:
-                                                                MainAxisAlignment
-                                                                    .center,
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: [
-                                                              Text(
-                                                                s.englishFullName,
-                                                                style:
-                                                                    const TextStyle(
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
-                                                                ),
-                                                              ),
-                                                              Text(
-                                                                '${s.chineseName} · ${s.studentId}',
-                                                                style: theme
-                                                                    .textTheme
-                                                                    .bodySmall,
-                                                              ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                        DataCell(
-                                                          Text(
-                                                            '${s.classCode ?? ''} / ${s.seatNo ?? ''}',
-                                                          ),
-                                                        ),
-                                                        if (summary) ...[
-                                                          ...GradebookWorkspace
-                                                              .processWeights
-                                                              .keys
-                                                              .map((k) {
-                                                            final cats =
-                                                                book.categories
-                                                                    .where(
-                                                                      (c) =>
-                                                                          GradebookWorkspace
-                                                                              .canonical(
-                                                                            c.name,
-                                                                          ) ==
-                                                                          k,
-                                                                    )
-                                                                    .toList();
-                                                            return DataCell(
-                                                              Text(
-                                                                fmt(
-                                                                  cats.length ==
-                                                                          1
-                                                                      ? book
-                                                                          .average(
-                                                                          s.studentId,
-                                                                          cats.single
-                                                                              .categoryId,
-                                                                        )
-                                                                      : null,
-                                                                ),
-                                                              ),
-                                                            );
-                                                          }),
-                                                          DataCell(
-                                                            Text(
-                                                              fmt(
-                                                                book.process(
-                                                                  s.studentId,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                          DataCell(
-                                                            scoreField(s, null),
-                                                          ),
-                                                          DataCell(
-                                                            Text(
-                                                              fmt(
-                                                                book.finalGrade(
-                                                                  s.studentId,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ] else ...[
-                                                          ...assessments.map(
-                                                            (i) => DataCell(
-                                                              scoreField(s, i),
-                                                            ),
-                                                          ),
-                                                          DataCell(
-                                                            Text(
-                                                              fmt(
-                                                                category == null
-                                                                    ? null
-                                                                    : book
-                                                                        .average(
-                                                                        s.studentId,
-                                                                        category!,
-                                                                      ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ],
-                                                    ),
-                                                  )
-                                                  .toList(),
-                                            ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Text(
-                                        '${rows.length} students shown · Category averages require all assessment scores. Final grades require all four categories and an exam.',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                  ],
+                ),
+              ),
+          ],
+          rows: [
+            for (final s in filteredStudents)
+              DataRow(
+                cells: [
+                  DataCell(
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.englishFullName,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          '${s.chineseName} · ${s.studentId}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
                     ),
                   ),
+                  DataCell(Text('${s.classCode ?? ''} / ${s.seatNo ?? ''}')),
+                  for (final c in activeCategories)
+                    DataCell(Text(val(grades[s.studentId]?[c.categoryId]))),
+                  for (final key in ['processScore', 'examScore', 'finalGrade'])
+                    DataCell(Text(val(grades[s.studentId]?[key]))),
+                  for (final a in activeItems)
+                    DataCell(Text(val(() {
+                      final score = data.scores
+                          .where((v) =>
+                              v.studentId == s.studentId &&
+                              v.gradeItemId == a.gradeItemId)
+                          .firstOrNull;
+                      return score == null &&
+                              p.policyVersion ==
+                                  GradingPeriod.calculationVersion
+                          ? a.maxScore
+                          : score?.score;
+                    }()))),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.lock_outline,
+              size: 18,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Archived period · Read only',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${filteredStudents.length} students · Immutable snapshot (${p.policyVersion == GradingPeriod.nativeCalculationVersion ? 'Native v2' : 'Legacy v1'} calculation policy).',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        if (scrollableHeight)
+          Expanded(child: SingleChildScrollView(child: table))
+        else
+          table,
+      ],
+    );
+  }
+
+  Widget _buildEditableCardBody(
+    ThemeData theme,
+    double tableMinWidth, {
+    required bool scrollableHeight,
+  }) {
+    final rows = visible;
+    final assessments =
+        category == null ? <GradeItem>[] : book.categoryItems(category!);
+    final boundIds = _boundParticipationIds;
+    final hasEditableAssessments =
+        assessments.any((i) => !boundIds.contains(i.gradeItemId));
+    final legacyActiveGrades =
+        _isPeriodMode && !widget.periodNativePolicy && widget.selectedPeriod != null
+            ? HistoricalGradeExportAdapter().calculate(widget.selectedPeriod!)
+            : null;
+    final splitEditable = !_isPeriodMode || widget.periodNativePolicy;
+
+    final table = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: tableMinWidth),
+        child: DataTable(
+          dataRowMinHeight: 46,
+          dataRowMaxHeight: 50,
+          columnSpacing: 14,
+          headingRowColor: WidgetStatePropertyAll(
+            theme.colorScheme.primary.withValues(alpha: .07),
           ),
-        ));
+          columns: [
+            const DataColumn(label: Text('Student')),
+            const DataColumn(label: Text('Class / Seat')),
+            if (summary && legacyActiveGrades != null) ...[
+              ...book.categories.map(
+                (c) => DataColumn(label: Text(c.name)),
+              ),
+              const DataColumn(label: Text('GPA')),
+              const DataColumn(label: Text('Exam')),
+              const DataColumn(label: Text('Final')),
+            ] else if (summary) ...[
+              ...GradebookWorkspace.processWeights.keys.map(
+                (k) => DataColumn(label: Text(k)),
+              ),
+              const DataColumn(label: Text('GPA')),
+              const DataColumn(label: Text('Exam')),
+              const DataColumn(label: Text('Final')),
+            ] else ...[
+              ...assessments.map(
+                (i) => DataColumn(
+                  label: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(i.name),
+                      Text(
+                        boundIds.contains(i.gradeItemId)
+                            ? 'Private participation'
+                            : 'out of ${fmt(i.maxScore)}',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const DataColumn(label: Text('Average')),
+            ],
+          ],
+          rows: rows.map((s) {
+            return DataRow(
+              cells: [
+                DataCell(
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.englishFullName,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        '${s.chineseName} · ${s.studentId}',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                DataCell(Text('${s.classCode ?? ''} / ${s.seatNo ?? ''}')),
+                if (summary && legacyActiveGrades != null) ...[
+                  ...book.categories.map(
+                    (c) => DataCell(
+                      Text(fmt(legacyActiveGrades[s.studentId]?[c.categoryId])),
+                    ),
+                  ),
+                  DataCell(
+                    Text(fmt(legacyActiveGrades[s.studentId]?['processScore'])),
+                  ),
+                  DataCell(scoreField(s, null)),
+                  DataCell(
+                    Text(fmt(legacyActiveGrades[s.studentId]?['finalGrade'])),
+                  ),
+                ] else if (summary) ...[
+                  ...GradebookWorkspace.processWeights.keys.map((k) {
+                    final cats = book.categories
+                        .where((c) => GradebookWorkspace.canonical(c.name) == k)
+                        .toList();
+                    return DataCell(
+                      Text(
+                        fmt(
+                          cats.length == 1
+                              ? book.average(
+                                  s.studentId,
+                                  cats.single.categoryId,
+                                )
+                              : null,
+                        ),
+                      ),
+                    );
+                  }),
+                  DataCell(Text(fmt(book.process(s.studentId)))),
+                  DataCell(scoreField(s, null)),
+                  DataCell(Text(fmt(book.finalGrade(s.studentId)))),
+                ] else ...[
+                  ...assessments.map(
+                    (i) => DataCell(
+                      boundIds.contains(i.gradeItemId)
+                          ? _readOnlyParticipationCell(s, i)
+                          : scoreField(s, i),
+                    ),
+                  ),
+                  DataCell(
+                    Text(
+                      fmt(
+                        category == null
+                            ? null
+                            : legacyActiveGrades == null
+                                ? book.average(s.studentId, category!)
+                                : legacyActiveGrades[s.studentId]?[category!],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          }).toList(),
+        ),
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ...book.categories.map(
+              (c) => ChoiceChip(
+                label: Text(c.name),
+                selected: !summary && category == c.categoryId,
+                onSelected: working
+                    ? null
+                    : (_) => setState(() {
+                          summary = false;
+                          category = c.categoryId;
+                        }),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _isMutatingBlocked ||
+                      dirty.isNotEmpty ||
+                      !book.canUndo
+                  ? null
+                  : () async {
+                      setState(() => working = true);
+                      try {
+                        await book.undoLastEdit();
+                        for (final f in fields.values) {
+                          f.dispose();
+                        }
+                        fields.clear();
+                      } catch (e) {
+                        message('Undo failed: $e');
+                      } finally {
+                        if (mounted) setState(() => working = false);
+                      }
+                    },
+              icon: const Icon(Icons.undo),
+              label: const Text('Undo last edit'),
+            ),
+            if (widget.studentId == null)
+              OutlinedButton.icon(
+                onPressed: _isMutatingBlocked ||
+                        dirty.isNotEmpty ||
+                        _savingFields.isNotEmpty
+                    ? null
+                    : fillColumn,
+                icon: const Icon(Icons.view_column_outlined, size: 18),
+                label: const Text('Fill column'),
+              ),
+            if (widget.studentId == null)
+              OutlinedButton.icon(
+                onPressed: _isMutatingBlocked ||
+                        !splitEditable ||
+                        dirty.isNotEmpty ||
+                        _savingFields.isNotEmpty
+                    ? null
+                    : editOverallWeights,
+                icon: const Icon(Icons.pie_chart_outline, size: 18),
+                label: const Text('GPA / Exam split'),
+              ),
+            if (widget.studentId == null)
+              OutlinedButton.icon(
+                onPressed: _isMutatingBlocked ||
+                        dirty.isNotEmpty ||
+                        _savingFields.isNotEmpty
+                    ? null
+                    : editCategoryWeights,
+                icon: const Icon(Icons.tune, size: 18),
+                label: const Text('Edit category weights'),
+              ),
+            ChoiceChip(
+              label: const Text('Summary'),
+              selected: summary,
+              onSelected: working
+                  ? null
+                  : (_) => setState(() => summary = true),
+            ),
+            if (!summary && category != null)
+              OutlinedButton.icon(
+                onPressed: _isMutatingBlocked ? null : addAssessment,
+                icon: const Icon(Icons.add),
+                label: const Text('Add assessment'),
+              ),
+            if (!summary && hasEditableAssessments && rows.isNotEmpty)
+              TextButton.icon(
+                onPressed: _isMutatingBlocked || dirty.isNotEmpty ? null : paste,
+                icon: const Icon(Icons.content_paste),
+                label: const Text('Paste scores'),
+              ),
+            TextButton(
+              onPressed: _isMutatingBlocked || dirty.isEmpty
+                  ? null
+                  : () async {
+                      for (final s in book.students) {
+                        for (final i in book.items) {
+                          await commit(s, i);
+                        }
+                        await commit(s, null);
+                      }
+                    },
+              child: const Text('Save unfinished entries'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Enter scores, then press Enter or click outside to save. Blank means missing; zero counts as zero.',
+          style: theme.textTheme.bodySmall,
+        ),
+        if ((!_isPeriodMode || widget.periodNativePolicy) &&
+            !book.policyMatches)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _isMutatingBlocked
+                  ? null
+                  : () async {
+                      final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                                  title: const Text(
+                                      'Use the confirmed syllabus weights?'),
+                                  content: const Text(
+                                      'Apply Participation 20%, Homework 30%, Quizzes 30%, Classwork 20% within GPA. Existing assessment scores remain unchanged.'),
+                                  actions: [
+                                    TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Cancel')),
+                                    FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Apply weights'))
+                                  ]));
+                      if (ok != true) return;
+                      try {
+                        await book.setUpCategories();
+                        if (mounted) {
+                          setState(
+                            () => category = book.categories.first.categoryId,
+                          );
+                        }
+                      } catch (e) {
+                        message('$e');
+                      }
+                    },
+              child: const Text(
+                'Apply confirmed GPA weights: 20% / 30% / 30% / 20%',
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              labelText: 'Find student',
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (v) => setState(() => search = v),
+          ),
+        ),
+        if (scrollableHeight)
+          Expanded(child: SingleChildScrollView(child: table))
+        else
+          table,
+        const SizedBox(height: 10),
+        Text(
+          '${rows.length} students shown · Category averages require all assessment scores. Final grades require all four categories and an exam.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_book == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+
+    return Theme(
+      data: theme,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (!didPop && await leave() && context.mounted) {
+            _navigateOut();
+          }
+        },
+        child: Scaffold(
+          backgroundColor: ambient
+              ? Colors.transparent
+              : (dark ? const Color(0xff07131f) : const Color(0xffe5eff9)),
+          body: DecoratedBox(
+            decoration: ambient
+                ? const BoxDecoration()
+                : BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: dark
+                          ? const [Color(0xff07131f), Color(0xff0c1d29)]
+                          : const [
+                              Color(0xffe5eff9),
+                              Color(0xfff6f9fc),
+                              Color(0xffeaf5f3),
+                            ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+            child: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, viewport) {
+                  final compact = viewport.maxWidth < 700;
+                  final outerPad = compact ? 8.0 : 12.0;
+                  final contentMaxWidth = (viewport.maxWidth - outerPad * 2)
+                      .clamp(0.0, 1380.0)
+                      .toDouble();
+                  final tableMinWidth = (contentMaxWidth - (compact ? 20 : 28))
+                      .clamp(0.0, 1320.0)
+                      .toDouble();
+                  final pinnedCardLayout =
+                      viewport.maxWidth >= 700 && viewport.maxHeight >= 560;
+
+                  Widget cardWidget({required bool pinned}) {
+                    return Card(
+                      // Real student scores must never reveal the ambient effect.
+                      color: theme.colorScheme.surface,
+                      surfaceTintColor: Colors.transparent,
+                      margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(compact ? 10 : 12),
+                        child: widget.periodSealed && widget.selectedPeriod != null
+                            ? _buildArchivedPeriodCardBody(
+                                theme,
+                                tableMinWidth,
+                                scrollableHeight: pinned,
+                              )
+                            : _buildEditableCardBody(
+                                theme,
+                                tableMinWidth,
+                                scrollableHeight: pinned,
+                              ),
+                      ),
+                    );
+                  }
+
+                  final bodyChildren = <Widget>[
+                    _buildHeader(theme, ambient, contentMaxWidth, compact),
+                    SizedBox(height: compact ? 10 : 14),
+                    _buildStatusBanner(compact),
+                    SizedBox(height: compact ? 10 : 14),
+                    if (loadError != null)
+                      Text('Could not load grades: $loadError'),
+                    if (!book.loaded && loadError == null)
+                      const LinearProgressIndicator(),
+                    if (book.loaded)
+                      if (pinnedCardLayout)
+                        Expanded(child: cardWidget(pinned: true))
+                      else
+                        cardWidget(pinned: false),
+                  ];
+
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1380),
+                      child: Padding(
+                        padding: EdgeInsets.all(outerPad),
+                        child: pinnedCardLayout
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: bodyChildren,
+                              )
+                            : SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: bodyChildren,
+                                ),
+                              ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OverallWeightsDialog extends StatefulWidget {
+  const _OverallWeightsDialog({
+    required this.initialPercent,
+    required this.fmt,
+  });
+
+  final double initialPercent;
+  final String Function(double?) fmt;
+
+  @override
+  State<_OverallWeightsDialog> createState() => _OverallWeightsDialogState();
+}
+
+class _OverallWeightsDialogState extends State<_OverallWeightsDialog> {
+  late final TextEditingController _input =
+      TextEditingController(text: widget.fmt(widget.initialPercent));
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = double.tryParse(_input.text.trim());
+    final valid =
+        percent != null && percent.isFinite && percent >= 0 && percent <= 100;
+    final coursework = valid ? percent : 40.0;
+    return AlertDialog(
+      title: const Text('Overall grade weighting'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Coursework (GPA) and exam must total 100%. '
+                  'This changes calculated final grades but does not edit saved student scores.'),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _input,
+                autofocus: true,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Coursework / GPA percentage',
+                  suffixText: '%',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                  'Exam percentage: ${valid ? widget.fmt(100 - coursework) : '—'}%'),
+              const SizedBox(height: 10),
+              if (valid)
+                Text('Example: coursework 90 and exam 70 → final '
+                    '${widget.fmt(90 * coursework / 100 + 70 * (100 - coursework) / 100)}'),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: valid ? () => Navigator.pop(context, percent) : null,
+          child: const Text('Apply to this class'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PeriodCategoryWeightsDialog extends StatefulWidget {
+  const _PeriodCategoryWeightsDialog({
+    required this.categories,
+    required this.fmt,
+  });
+
+  final List<GradingCategory> categories;
+  final String Function(double?) fmt;
+
+  @override
+  State<_PeriodCategoryWeightsDialog> createState() =>
+      _PeriodCategoryWeightsDialogState();
+}
+
+class _PeriodCategoryWeightsDialogState
+    extends State<_PeriodCategoryWeightsDialog> {
+  late final Map<String, TextEditingController> _ctrls = {
+    for (final cat in widget.categories)
+      cat.categoryId: TextEditingController(text: widget.fmt(cat.weightPercent)),
+  };
+
+  @override
+  void dispose() {
+    for (final ctrl in _ctrls.values) {
+      ctrl.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, double>? _parsedWeights() {
+    final result = <String, double>{};
+    for (final cat in widget.categories) {
+      final parsed = double.tryParse(_ctrls[cat.categoryId]!.text.trim());
+      if (parsed == null || !parsed.isFinite || parsed <= 0) return null;
+      result[cat.categoryId] = parsed;
+    }
+    return result;
+  }
+
+  double? _total() {
+    final parsed = _parsedWeights();
+    if (parsed == null) return null;
+    return parsed.values.fold<double>(0, (sum, v) => sum + v);
+  }
+
+  bool get _canResetDefaults =>
+      widget.categories.length == GradebookWorkspace.processWeights.length &&
+      GradebookWorkspace.processWeights.keys.every(
+        (name) =>
+            widget.categories
+                .where((c) => GradebookWorkspace.canonical(c.name) == name)
+                .length ==
+            1,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _total();
+    final valid = total != null && (total - 100).abs() < 0.001;
+    return AlertDialog(
+      title: const Text('Category weights'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Set how each category contributes to GPA for this grading period. Total must equal 100%.',
+              ),
+              const SizedBox(height: 12),
+              for (final cat in widget.categories) ...[
+                TextField(
+                  key: ValueKey('cat-weight-${cat.categoryId}'),
+                  controller: _ctrls[cat.categoryId],
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: '${cat.name} (%)',
+                    suffixText: '%',
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    'Total: ${total == null ? '—' : widget.fmt(total)}% / 100%',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: valid
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  if (_canResetDefaults)
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          for (final cat in widget.categories) {
+                            final canonical =
+                                GradebookWorkspace.canonical(cat.name);
+                            final weight =
+                                GradebookWorkspace.processWeights[canonical]! *
+                                    100;
+                            _ctrls[cat.categoryId]!.text = widget.fmt(weight);
+                          }
+                        });
+                      },
+                      child: const Text('Reset 20/30/30/20'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('save-category-weights-btn'),
+          onPressed:
+              valid ? () => Navigator.pop(context, _parsedWeights()) : null,
+          child: const Text('Apply weights'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddAssessmentDialog extends StatefulWidget {
+  @override
+  State<_AddAssessmentDialog> createState() => _AddAssessmentDialogState();
+}
+
+class _AddAssessmentDialogState extends State<_AddAssessmentDialog> {
+  final TextEditingController _name = TextEditingController();
+  final TextEditingController _max = TextEditingController(text: '100');
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _max.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxScore = double.tryParse(_max.text.trim());
+    final valid = _name.text.trim().isNotEmpty &&
+        maxScore != null &&
+        maxScore.isFinite &&
+        maxScore > 0;
+    return AlertDialog(
+      title: const Text('Add assessment'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _name,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Assessment name'),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _max,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Maximum score'),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: valid
+              ? () => Navigator.pop(
+                    context,
+                    (name: _name.text.trim(), max: maxScore),
+                  )
+              : null,
+          child: const Text('Add'),
+        ),
+      ],
+    );
   }
 }
