@@ -148,102 +148,18 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
     }
   }
 
-  Widget _periodControls() {
+  Future<void> _reloadPeriod() async {
+    if (!await _confirmSwitchOrReload(allowOnSessionError: true) || !mounted) {
+      return;
+    }
+    await widget.session.initialize();
+  }
+
+  Future<void> _selectPeriod(String id) async {
     final session = widget.session;
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 300),
-                child: DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: session.selectedId,
-                  key: ValueKey('period-${session.selectedId}'),
-                  decoration: const InputDecoration(
-                    labelText: 'Grading period',
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final p in session.book!.periods)
-                      DropdownMenuItem(
-                        value: p.periodId,
-                        child: Text(
-                          '${p.label} · ${p.isSealed ? "Archived" : "Active"}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: session.busy
-                      ? null
-                      : (id) async {
-                          if (id == null || id == session.selectedId) return;
-                          if (!await _confirmSwitchOrReload() || !mounted) {
-                            return;
-                          }
-                          session.select(id);
-                        },
-                ),
-              ),
-              if (!session.selected.isSealed)
-                OutlinedButton.icon(
-                  key: const ValueKey('period-new-btn'),
-                  onPressed: session.locked ? null : _start,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('New grading period'),
-                ),
-              OutlinedButton.icon(
-                key: const ValueKey('period-calendar-btn'),
-                onPressed: session.busy ? null : _editAcademicCalendar,
-                icon: const Icon(Icons.date_range_outlined, size: 18),
-                label: Text('${_calendar.yearLabel} · Calendar'),
-              ),
-              if (session.pending != null)
-                FilledButton.tonal(
-                  onPressed: session.busy ? null : session.recover,
-                  child: const Text('Recover rollover'),
-                ),
-              if (session.error != null || session.pending == null)
-                TextButton(
-                  onPressed: session.busy
-                      ? null
-                      : () async {
-                          if (!await _confirmSwitchOrReload(
-                                allowOnSessionError: true,
-                              ) ||
-                              !mounted) {
-                            return;
-                          }
-                          await session.initialize();
-                        },
-                  child: const Text('Reload'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              session.error ?? session.message,
-              style: TextStyle(
-                fontSize: 12,
-                color: session.error == null
-                    ? null
-                    : Theme.of(context).colorScheme.error,
-              ),
-            ),
-          ),
-          if (session.busy) const LinearProgressIndicator(minHeight: 2),
-        ],
-      ),
-    );
+    if (id == session.selectedId) return;
+    if (!await _confirmSwitchOrReload() || !mounted) return;
+    session.select(id);
   }
 
   @override
@@ -286,14 +202,23 @@ class _WorkspaceState extends State<PeriodGradebookWorkspace> {
           initialCategory: widget.initialCategory,
           periodAdapter: adapter,
           selectedPeriod: selected,
-          periodControls: _periodControls(),
-          periodLabel:
-              '${selected.label} · ${selected.isSealed ? "Archived" : "Active"}',
+          periods: session.book!.periods,
+          selectedPeriodId: session.selectedId,
+          periodBusy: session.busy,
+          periodError: session.error,
+          calendarYearLabel: _calendar.yearLabel,
           periodLocked: session.locked,
           periodSealed: selected.isSealed,
           periodNativePolicy: adapter.isNativePolicy,
           classTitle: widget.classRecord.className,
           backTooltip: widget.backTooltip ?? 'Back to class workspace',
+          onSelectPeriod: _selectPeriod,
+          onStartNewPeriod: selected.isSealed ? null : _start,
+          onEditCalendar: _editAcademicCalendar,
+          onRecoverRollover: session.pending == null ? null : session.recover,
+          onReloadPeriod: (session.error != null || session.pending == null)
+              ? _reloadPeriod
+              : null,
           onParticipation: widget.onParticipation == null
               ? null
               : () async {

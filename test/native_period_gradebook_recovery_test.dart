@@ -10,6 +10,8 @@ import 'package:gradeflow/models/final_exam.dart';
 import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/models/student_score.dart';
+import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/os/os_quick_navigator.dart';
 import 'package:gradeflow/repositories/grading_period_repository.dart';
 import 'package:gradeflow/repositories/period_gradebook_adapter.dart';
 import 'package:gradeflow/screens/gradebook_screen.dart';
@@ -24,6 +26,7 @@ import 'package:gradeflow/services/historical_grade_export_adapter.dart';
 import 'package:gradeflow/services/lesson_participation_ledger.dart';
 import 'package:gradeflow/services/participation_period_transaction.dart';
 import 'package:gradeflow/theme.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FailNextSaveRepo extends InMemoryGradingPeriodRepository {
@@ -622,20 +625,22 @@ void main() {
     );
 
     testWidgets(
-      'responsive layout across Desktop 1440x900, Surface 1280x800, Mobile 390x844 and Narrow 360x800 in light and dark themes with zero overflow',
+      'responsive layout across Desktop 1440x900, Surface 1280x800, Mobile 390x844 and Narrow 360x800 in light and dark themes with OS handle clearance, density targets, and overflow menu reachability',
       (tester) async {
         final now = DateTime.utc(2026, 11, 1);
         final fx = _synthetic20Fixture(now);
         final repo = await _seed20StudentBook(now: now);
+        final osController = GradeFlowOSController();
+        addTearDown(osController.dispose);
         final session = GradingPeriodUiController(repo, fx.record.classId);
         await session.initialize();
         addTearDown(session.dispose);
 
         final viewports = [
-          ('desktop_1440x900', const Size(1440, 900)),
-          ('surface_1280x800', const Size(1280, 800)),
-          ('mobile_390x844', const Size(390, 844)),
-          ('narrow_360x800', const Size(360, 800)),
+          ('desktop_1440x900', const Size(1440, 900), 10, 84.0),
+          ('surface_1280x800', const Size(1280, 800), 8, 84.0),
+          ('mobile_390x844', const Size(390, 844), 3, 54.0),
+          ('narrow_360x800', const Size(360, 800), 3, 54.0),
         ];
 
         for (final theme in [lightTheme, darkTheme]) {
@@ -643,14 +648,38 @@ void main() {
             tester.view.physicalSize = vp.$2;
             tester.view.devicePixelRatio = 1;
             await tester.pumpWidget(
-              MaterialApp(
-                theme: theme,
-                home: PeriodGradebookWorkspace(
-                  session: session,
-                  classRecord: fx.record,
-                  initialCalendar: AcademicCalendarConfig.defaultsFor(now),
-                  onParticipation: () {},
-                  export: (_, __) async {},
+              ChangeNotifierProvider<GradeFlowOSController>.value(
+                value: osController,
+                child: MaterialApp(
+                  theme: theme,
+                  home: Scaffold(
+                    body: Stack(
+                      children: [
+                        Positioned.fill(
+                          bottom: vp.$4,
+                          child: PeriodGradebookWorkspace(
+                            session: session,
+                            classRecord: fx.record,
+                            initialCalendar: AcademicCalendarConfig.defaultsFor(now),
+                            onParticipation: () {},
+                            export: (_, __) async {},
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: OSQuickNavigatorEdgeHandle(
+                              onTapOpen: () {},
+                              onHoverOpen: () {},
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             );
@@ -661,16 +690,102 @@ void main() {
               reason: '${vp.$1} ${theme.brightness} active layout overflow',
             );
             expect(find.byType(DataTable), findsOneWidget);
+            expect(find.textContaining('Grading period ready'), findsNothing);
 
-            // Ensure header export button sits cleanly inside viewport width.
+            // Header export button sits cleanly inside viewport width.
             final exportBtn =
                 find.byKey(const ValueKey('period-export-active-btn'));
             expect(exportBtn, findsOneWidget);
-            final rect = tester.getRect(exportBtn);
-            expect(rect.left, greaterThanOrEqualTo(0));
-            expect(rect.right, lessThanOrEqualTo(vp.$2.width + 0.5));
+            final exportRect = tester.getRect(exportBtn);
+            expect(exportRect.left, greaterThanOrEqualTo(0));
+            expect(exportRect.right, lessThanOrEqualTo(vp.$2.width + 0.5));
+
+            // OS Quick Navigator floating edge handle must not overlap Card or Table.
+            final edgeRect = tester.getRect(
+              find.byKey(const ValueKey('quick-nav-edge-trigger')),
+            );
+            final cardRect = tester.getRect(find.byType(Card));
+            expect(
+              cardRect.left,
+              greaterThanOrEqualTo(edgeRect.right - 0.5),
+              reason: '${vp.$1} ${theme.brightness} card clears edge handle',
+            );
+
+            // Category chips and table header must be visible on initial load.
+            final chipRect = tester.getRect(find.text('Summary'));
+            final studentHeaderRect = tester.getRect(find.text('Student'));
+            expect(chipRect.bottom, lessThanOrEqualTo(vp.$2.height - vp.$4));
+            expect(
+              studentHeaderRect.bottom,
+              lessThanOrEqualTo(vp.$2.height - vp.$4),
+            );
+
+            // Count complete student rows genuinely visible inside the table viewport.
+            final tableViewport = find.descendant(
+              of: find.byType(Card),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is SingleChildScrollView &&
+                    w.scrollDirection == Axis.vertical,
+              ),
+            );
+            expect(tableViewport, findsOneWidget);
+            final clipRect = tester.getRect(tableViewport);
+            var visibleRows = 0;
+            for (var i = 1; i <= 20; i++) {
+              final id = 'syn-${i.toString().padLeft(2, '0')}';
+              final subFinder = find.text('測試生$i · $id');
+              if (subFinder.evaluate().isEmpty) continue;
+              final nameRect = tester.getRect(
+                find.text('Synthetic Pupil${i.toString().padLeft(2, '0')}'),
+              );
+              final subRect = tester.getRect(subFinder);
+              if (nameRect.top >= clipRect.top - 0.5 &&
+                  subRect.bottom <= clipRect.bottom + 0.5) {
+                visibleRows++;
+              }
+            }
+            expect(
+              visibleRows,
+              greaterThanOrEqualTo(vp.$3),
+              reason: '${vp.$1} ${theme.brightness} visible rows ($visibleRows)',
+            );
           }
         }
+
+        // Verify overflow menu on Narrow 360x800 reaches all moved actions cleanly.
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(
+          ChangeNotifierProvider<GradeFlowOSController>.value(
+            value: osController,
+            child: MaterialApp(
+              theme: lightTheme,
+              home: PeriodGradebookWorkspace(
+                session: session,
+                classRecord: fx.record,
+                initialCalendar: AcademicCalendarConfig.defaultsFor(now),
+                onParticipation: () {},
+                export: (_, __) async {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('gradebook-header-more-btn')));
+        await tester.pumpAndSettle();
+        for (final label in [
+          'New grading period',
+          'Private participation',
+          'Undo last edit',
+          'Fill column',
+          'GPA / Exam split',
+          'Edit category weights',
+          'Reload',
+        ]) {
+          expect(find.text(label), findsOneWidget);
+        }
+
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       },

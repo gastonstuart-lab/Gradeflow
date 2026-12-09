@@ -16,6 +16,9 @@ import 'package:gradeflow/models/grading_category.dart';
 import 'package:gradeflow/models/grading_period.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/os/os_controller.dart';
+import 'package:gradeflow/os/os_quick_navigator.dart'
+    show kQuickNavigatorPinBreakpoint;
 import 'package:gradeflow/platform/browser_file_actions.dart';
 import 'package:gradeflow/repositories/period_gradebook_adapter.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
@@ -424,6 +427,11 @@ class NativeGradebookView extends StatefulWidget {
     this.initialCategory,
     this.periodAdapter,
     this.selectedPeriod,
+    this.periods,
+    this.selectedPeriodId,
+    this.periodBusy = false,
+    this.periodError,
+    this.calendarYearLabel,
     this.periodControls,
     this.periodLabel,
     this.periodLocked = false,
@@ -431,6 +439,11 @@ class NativeGradebookView extends StatefulWidget {
     this.periodNativePolicy = true,
     this.classTitle,
     this.backTooltip,
+    this.onSelectPeriod,
+    this.onStartNewPeriod,
+    this.onEditCalendar,
+    this.onRecoverRollover,
+    this.onReloadPeriod,
     this.onParticipation,
     this.onExportPeriod,
     this.onLeave,
@@ -444,6 +457,11 @@ class NativeGradebookView extends StatefulWidget {
   final String? initialCategory;
   final PeriodGradebookAdapter? periodAdapter;
   final GradingPeriod? selectedPeriod;
+  final List<GradingPeriod>? periods;
+  final String? selectedPeriodId;
+  final bool periodBusy;
+  final String? periodError;
+  final String? calendarYearLabel;
   final Widget? periodControls;
   final String? periodLabel;
   final bool periodLocked;
@@ -451,6 +469,11 @@ class NativeGradebookView extends StatefulWidget {
   final bool periodNativePolicy;
   final String? classTitle;
   final String? backTooltip;
+  final Future<void> Function(String periodId)? onSelectPeriod;
+  final Future<void> Function()? onStartNewPeriod;
+  final Future<void> Function()? onEditCalendar;
+  final Future<void> Function()? onRecoverRollover;
+  final Future<void> Function()? onReloadPeriod;
   final Future<void> Function()? onParticipation;
   final Future<void> Function()? onExportPeriod;
   final VoidCallback? onLeave;
@@ -1811,193 +1834,16 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
     }
   }
 
-  Widget _buildHeader(
-    ThemeData theme,
-    bool ambient,
-    double maxWidth,
-    bool compact,
-  ) {
-    final titleMaxWidth = compact
-        ? (maxWidth - 72).clamp(120.0, maxWidth).toDouble()
-        : (maxWidth * 0.48).clamp(220.0, 520.0).toDouble();
-    return Container(
-      decoration: ambient
-          ? BoxDecoration(
-              color: theme.colorScheme.surface.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: theme.colorScheme.outlineVariant,
-              ),
-            )
-          : null,
-      padding: ambient
-          ? EdgeInsets.symmetric(
-              horizontal: compact ? 10 : 14,
-              vertical: compact ? 8 : 10,
-            )
-          : EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: widget.backTooltip ??
-                        (widget.studentId == null
-                            ? 'Back to Classroom'
-                            : 'Close'),
-                    onPressed: () async {
-                      if (await leave() && mounted) {
-                        _navigateOut();
-                      }
-                    },
-                    icon: const Icon(Icons.arrow_back),
-                  ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: titleMaxWidth),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.studentId == null ? 'Gradebook' : 'Quick score',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: (compact
-                                  ? theme.textTheme.titleLarge
-                                  : theme.textTheme.headlineSmall)
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        Text(
-                          _resolvedClassName(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (widget.studentId != null)
-                    FilledButton.tonal(
-                      onPressed: () async {
-                        if (await leave() && mounted) {
-                          Navigator.pop(context);
-                          context.go(
-                            AppRoutes.osClassGradebook(widget.classId),
-                          );
-                        }
-                      },
-                      child: const Text('Open full gradebook'),
-                    ),
-                  if (widget.studentId == null && _isPeriodMode) ...[
-                    if (!widget.periodSealed && widget.onParticipation != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('period-participation-btn'),
-                        onPressed: working || widget.periodLocked
-                            ? null
-                            : () => unawaited(widget.onParticipation!()),
-                        icon: const Icon(Icons.fact_check_outlined, size: 18),
-                        label: const Text('Private participation'),
-                      ),
-                    if (!widget.periodSealed && widget.onExportPeriod != null)
-                      FilledButton.icon(
-                        key: const ValueKey('period-export-active-btn'),
-                        onPressed: working || widget.periodLocked
-                            ? null
-                            : _handlePeriodExport,
-                        icon: const Icon(Icons.download, size: 18),
-                        label: const Text('Export Excel'),
-                      ),
-                    if (widget.periodSealed && widget.onExportPeriod != null)
-                      FilledButton.icon(
-                        key: const ValueKey('period-export-historical-btn'),
-                        onPressed: working || widget.periodLocked
-                            ? null
-                            : () => unawaited(widget.onExportPeriod!()),
-                        icon: const Icon(Icons.download, size: 18),
-                        label: const Text('Export historical Excel'),
-                      ),
-                  ] else if (widget.studentId == null) ...[
-                    if (EmulatorClassroomParticipation.enabled)
-                      OutlinedButton.icon(
-                        onPressed: working || !book.loaded
-                            ? null
-                            : () async {
-                                final auth = context.read<AuthService>();
-                                final owner = auth.currentUser?.userId;
-                                if (owner == null) return;
-                                final repository =
-                                    EmulatorClassroomParticipation
-                                        .periodRepositoryFor(owner);
-                                await showDialog<void>(
-                                  context: context,
-                                  builder: (_) => GradebookParticipationDialog(
-                                    repository: repository,
-                                    classId: widget.classId,
-                                  ),
-                                );
-                              },
-                        icon: const Icon(Icons.fact_check_outlined),
-                        label: const Text('Saved participation'),
-                      ),
-                    if (GradeFlowExistingProjectPreview.enabled &&
-                        GradeFlowExistingProjectPreview.syntheticOnly)
-                      OutlinedButton.icon(
-                        onPressed: working || !book.loaded
-                            ? null
-                            : _reviewGradingPeriods,
-                        icon: const Icon(Icons.history),
-                        label: const Text('Grading periods demo'),
-                      )
-                    else if (EmulatorClassroomParticipation.periodsAvailable)
-                      OutlinedButton.icon(
-                        key: const ValueKey('gradebook-periods-btn'),
-                        onPressed: working || !book.loaded
-                            ? null
-                            : _openGradingPeriods,
-                        icon: const Icon(Icons.history),
-                        label: const Text('Grading periods'),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: working ? null : importBackup,
-                      icon: const Icon(Icons.upload_file),
-                      label: const Text('Import scores'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: working ? null : backup,
-                      icon: const Icon(Icons.backup_outlined),
-                      label: const Text('Backup'),
-                    ),
-                    FilledButton.icon(
-                      onPressed: working ? null : export,
-                      icon: const Icon(Icons.download),
-                      label: const Text('Export Excel'),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-          if (widget.periodControls != null) widget.periodControls!,
-        ],
-      ),
-    );
+  GradeFlowOSController? _maybeOsController(BuildContext context) {
+    try {
+      return context.watch<GradeFlowOSController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
   }
 
-  Widget _buildStatusBanner(bool compact) {
-    final status = widget.periodSealed
+  String _gradeStatusLabel() {
+    return widget.periodSealed
         ? 'Read-only archive'
         : working || _savingFields.isNotEmpty
             ? 'Saving…'
@@ -2018,59 +1864,816 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
                                 GradebookSaveState.historyIncomplete =>
                                   'Score saved — history incomplete',
                               };
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 14 : 16,
-        vertical: compact ? 9 : 10,
+  }
+
+  Widget _buildPeriodDropdown({required bool compact}) {
+    final periods = widget.periods ?? const <GradingPeriod>[];
+    return DropdownButtonFormField<String>(
+      isExpanded: true,
+      initialValue: widget.selectedPeriodId,
+      key: ValueKey('period-${widget.selectedPeriodId}'),
+      style: TextStyle(
+        fontSize: compact ? 13 : 13.5,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
+      decoration: InputDecoration(
+        labelText: 'Grading period',
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: compact ? 7 : 8,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+      items: [
+        for (final p in periods)
+          DropdownMenuItem(
+            value: p.periodId,
+            child: Text(
+              '${p.label} · ${p.isSealed ? "Archived" : "Active"}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: widget.periodBusy || widget.onSelectPeriod == null
+          ? null
+          : (id) {
+              if (id == null) return;
+              unawaited(widget.onSelectPeriod!(id));
+            },
+    );
+  }
+
+  Widget _buildCompactStatusBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xff133c67), Color(0xff14817b)],
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Wrap(
-        spacing: compact ? 12 : 20,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            '${book.students.length} students',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-            ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '${book.students.length} · GPA ${fmt(_effectiveCourseworkSplit)}% + Exam ${fmt(100 - _effectiveCourseworkSplit)}%',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
           ),
-          if (widget.periodLabel != null)
-            Text(
-              widget.periodLabel!,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _undoLastEditAction() async {
+    setState(() => working = true);
+    try {
+      await book.undoLastEdit();
+      for (final f in fields.values) {
+        f.dispose();
+      }
+      fields.clear();
+    } catch (e) {
+      message('Undo failed: $e');
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> _saveDirtyEntries() async {
+    for (final s in book.students) {
+      for (final i in book.items) {
+        await commit(s, i);
+      }
+      await commit(s, null);
+    }
+  }
+
+  Widget _buildMoreActionsButton({
+    required ThemeData theme,
+    required bool compact,
+    required bool showNewPeriodInMenu,
+    required bool includeToolbarActions,
+  }) {
+    final assessments =
+        category == null ? <GradeItem>[] : book.categoryItems(category!);
+    final boundIds = _boundParticipationIds;
+    final hasEditableAssessments =
+        assessments.any((i) => !boundIds.contains(i.gradeItemId));
+    final hasVisibleRows = visible.isNotEmpty;
+    final splitEditable = !_isPeriodMode || widget.periodNativePolicy;
+
+    return PopupMenuButton<String>(
+      key: const ValueKey('gradebook-header-more-btn'),
+      tooltip: 'More actions',
+      onSelected: (value) async {
+        switch (value) {
+          case 'new_period':
+            if (widget.onStartNewPeriod != null) {
+              await widget.onStartNewPeriod!();
+            }
+          case 'participation':
+            if (widget.onParticipation != null) {
+              await widget.onParticipation!();
+            }
+          case 'calendar':
+            if (widget.onEditCalendar != null) {
+              await widget.onEditCalendar!();
+            }
+          case 'reload':
+            if (widget.onReloadPeriod != null) {
+              await widget.onReloadPeriod!();
+            }
+          case 'undo':
+            await _undoLastEditAction();
+          case 'fill':
+            await fillColumn();
+          case 'split':
+            await editOverallWeights();
+          case 'weights':
+            await editCategoryWeights();
+          case 'add_assessment':
+            await addAssessment();
+          case 'paste':
+            await paste();
+          case 'save_dirty':
+            await _saveDirtyEntries();
+        }
+      },
+      itemBuilder: (ctx) {
+        final periodMenuItems = <PopupMenuEntry<String>>[
+          if (showNewPeriodInMenu &&
+              !widget.periodSealed &&
+              widget.onStartNewPeriod != null)
+            PopupMenuItem<String>(
+              value: 'new_period',
+              enabled: !widget.periodLocked && !working,
+              child: const KeyedSubtree(
+                key: ValueKey('period-new-btn'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add, size: 18),
+                    SizedBox(width: 8),
+                    Text('New grading period'),
+                  ],
+                ),
               ),
             ),
-          Text(
-            status,
-            style: const TextStyle(color: Colors.white),
-          ),
-          Text(
-            'GPA ${fmt(_effectiveCourseworkSplit)}% + Exam ${fmt(100 - _effectiveCourseworkSplit)}%',
-            style: const TextStyle(color: Colors.white),
-          ),
-          Text(
-            categoryWeightSummary,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
+          if (compact &&
+              !widget.periodSealed &&
+              widget.onParticipation != null)
+            PopupMenuItem<String>(
+              value: 'participation',
+              enabled: !widget.periodLocked && !working,
+              child: const KeyedSubtree(
+                key: ValueKey('period-participation-btn'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.fact_check_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Private participation'),
+                  ],
+                ),
+              ),
             ),
+          if (widget.onEditCalendar != null)
+            PopupMenuItem<String>(
+              value: 'calendar',
+              enabled: !widget.periodBusy && !working,
+              child: KeyedSubtree(
+                key: const ValueKey('period-calendar-btn'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.date_range_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Text('${widget.calendarYearLabel ?? ''} · Calendar'),
+                  ],
+                ),
+              ),
+            ),
+          if (widget.onReloadPeriod != null)
+            PopupMenuItem<String>(
+              value: 'reload',
+              enabled: !widget.periodBusy && !working,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.refresh, size: 18),
+                  SizedBox(width: 8),
+                  Text('Reload'),
+                ],
+              ),
+            ),
+        ];
+
+        final toolbarMenuItems = <PopupMenuEntry<String>>[
+          if (includeToolbarActions && !widget.periodSealed) ...[
+            if (periodMenuItems.isNotEmpty) const PopupMenuDivider(),
+            PopupMenuItem<String>(
+              value: 'undo',
+              enabled: !_isMutatingBlocked && dirty.isEmpty && book.canUndo,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.undo, size: 18),
+                  SizedBox(width: 8),
+                  Text('Undo last edit'),
+                ],
+              ),
+            ),
+            if (widget.studentId == null)
+              PopupMenuItem<String>(
+                value: 'fill',
+                enabled: !_isMutatingBlocked &&
+                    dirty.isEmpty &&
+                    _savingFields.isEmpty,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.view_column_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Fill column'),
+                  ],
+                ),
+              ),
+            if (widget.studentId == null)
+              PopupMenuItem<String>(
+                value: 'split',
+                enabled: !_isMutatingBlocked &&
+                    splitEditable &&
+                    dirty.isEmpty &&
+                    _savingFields.isEmpty,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.pie_chart_outline, size: 18),
+                    SizedBox(width: 8),
+                    Text('GPA / Exam split'),
+                  ],
+                ),
+              ),
+            if (widget.studentId == null)
+              PopupMenuItem<String>(
+                value: 'weights',
+                enabled: !_isMutatingBlocked &&
+                    dirty.isEmpty &&
+                    _savingFields.isEmpty,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.tune, size: 18),
+                    SizedBox(width: 8),
+                    Text('Edit category weights'),
+                  ],
+                ),
+              ),
+            if (!summary && category != null)
+              PopupMenuItem<String>(
+                value: 'add_assessment',
+                enabled: !_isMutatingBlocked,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add, size: 18),
+                    SizedBox(width: 8),
+                    Text('Add assessment'),
+                  ],
+                ),
+              ),
+            if (!summary && hasEditableAssessments && hasVisibleRows)
+              PopupMenuItem<String>(
+                value: 'paste',
+                enabled: !_isMutatingBlocked && dirty.isEmpty,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.content_paste, size: 18),
+                    SizedBox(width: 8),
+                    Text('Paste scores'),
+                  ],
+                ),
+              ),
+            if (dirty.isNotEmpty)
+              PopupMenuItem<String>(
+                value: 'save_dirty',
+                enabled: !_isMutatingBlocked,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.save_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Save unfinished entries'),
+                  ],
+                ),
+              ),
+          ],
+        ];
+        return [...periodMenuItems, ...toolbarMenuItems];
+      },
+      child: Semantics(
+        button: true,
+        label: 'More actions',
+        child: Container(
+          width: compact ? 34 : 36,
+          height: compact ? 34 : 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+            borderRadius: BorderRadius.circular(10),
           ),
+          child: Icon(Icons.more_vert, size: compact ? 18 : 20),
+        ),
+      ),
+    );
+  }
+
+  Widget? _buildPeriodAlertStrip(ThemeData theme) {
+    if (widget.periodError == null && widget.onRecoverRollover == null) {
+      return null;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          if (widget.periodError != null)
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  widget.periodError!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
+          if (widget.periodError == null && widget.onRecoverRollover != null)
+            const Expanded(
+              child: Text(
+                'Pending period rollover needs recovery before editing.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
+          if (widget.onRecoverRollover != null)
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 32),
+              ),
+              onPressed: widget.periodBusy
+                  ? null
+                  : () => unawaited(widget.onRecoverRollover!()),
+              child: const Text('Recover rollover'),
+            ),
+          if (widget.periodError != null && widget.onReloadPeriod != null)
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 32),
+              ),
+              onPressed: widget.periodBusy
+                  ? null
+                  : () => unawaited(widget.onReloadPeriod!()),
+              child: const Text('Reload'),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildArchivedPeriodCardBody(ThemeData theme, double tableMinWidth,
-      {required bool scrollableHeight}) {
+  Widget _buildHeader(
+    ThemeData theme,
+    bool ambient,
+    double maxWidth,
+    bool compact,
+  ) {
+    final compactButtonStyle = ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      minimumSize: WidgetStatePropertyAll(Size(0, compact ? 32 : 36)),
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: compact ? 10 : 12, vertical: 6),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    final showInlineNewPeriod = !compact &&
+        !widget.periodSealed &&
+        widget.onStartNewPeriod != null &&
+        maxWidth >= 1120;
+    final alertStrip = _buildPeriodAlertStrip(theme);
+    final hasStructuredPeriods = _isPeriodMode &&
+        widget.periods != null &&
+        widget.selectedPeriodId != null;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(alpha: ambient ? 0.92 : 0.96),
+        borderRadius: BorderRadius.circular(compact ? 14 : 16),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : 12,
+        vertical: compact ? 6 : 8,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (compact)
+            Row(
+              children: [
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 34, minHeight: 34),
+                  iconSize: 20,
+                  tooltip: widget.backTooltip ??
+                      (widget.studentId == null
+                          ? 'Back to Classroom'
+                          : 'Close'),
+                  onPressed: () async {
+                    if (await leave() && mounted) {
+                      _navigateOut();
+                    }
+                  },
+                  icon: const Icon(Icons.arrow_back),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.studentId == null ? 'Gradebook' : 'Quick score',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        _resolvedClassName(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.studentId != null)
+                  FilledButton.tonal(
+                    style: compactButtonStyle,
+                    onPressed: () async {
+                      if (await leave() && mounted) {
+                        Navigator.pop(context);
+                        context.go(AppRoutes.osClassGradebook(widget.classId));
+                      }
+                    },
+                    child: const Text('Full'),
+                  ),
+                if (widget.studentId == null &&
+                    _isPeriodMode &&
+                    !widget.periodSealed &&
+                    widget.onExportPeriod != null) ...[
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Export Excel',
+                    child: FilledButton.icon(
+                      key: const ValueKey('period-export-active-btn'),
+                      style: compactButtonStyle,
+                      onPressed: working || widget.periodLocked
+                          ? null
+                          : _handlePeriodExport,
+                      icon: const Icon(Icons.download, size: 16),
+                      label: const Text('Export'),
+                    ),
+                  ),
+                ] else if (widget.studentId == null && !_isPeriodMode) ...[
+                  const SizedBox(width: 6),
+                  FilledButton.icon(
+                    style: compactButtonStyle,
+                    onPressed: working ? null : export,
+                    icon: const Icon(Icons.download, size: 16),
+                    label: const Text('Export'),
+                  ),
+                ],
+                if (hasStructuredPeriods || !_isPeriodMode) ...[
+                  const SizedBox(width: 6),
+                  _buildMoreActionsButton(
+                    theme: theme,
+                    compact: true,
+                    showNewPeriodInMenu: true,
+                    includeToolbarActions: _isPeriodMode,
+                  ),
+                ],
+              ],
+            )
+          else
+            Row(
+              children: [
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 36, minHeight: 36),
+                  iconSize: 20,
+                  tooltip: widget.backTooltip ??
+                      (widget.studentId == null
+                          ? 'Back to Classroom'
+                          : 'Close'),
+                  onPressed: () async {
+                    if (await leave() && mounted) {
+                      _navigateOut();
+                    }
+                  },
+                  icon: const Icon(Icons.arrow_back),
+                ),
+                const SizedBox(width: 4),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: maxWidth >= 1120 ? 210 : 165,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.studentId == null ? 'Gradebook' : 'Quick score',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        _resolvedClassName(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                if (hasStructuredPeriods) ...[
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: maxWidth >= 1120 ? 220 : 185,
+                      ),
+                      child: _buildPeriodDropdown(compact: false),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                if (widget.studentId != null)
+                  FilledButton.tonal(
+                    style: compactButtonStyle,
+                    onPressed: () async {
+                      if (await leave() && mounted) {
+                        Navigator.pop(context);
+                        context.go(
+                          AppRoutes.osClassGradebook(widget.classId),
+                        );
+                      }
+                    },
+                    child: const Text('Open full gradebook'),
+                  ),
+                if (widget.studentId == null && _isPeriodMode) ...[
+                  if (showInlineNewPeriod) ...[
+                    OutlinedButton.icon(
+                      key: const ValueKey('period-new-btn'),
+                      style: compactButtonStyle,
+                      onPressed: widget.periodLocked
+                          ? null
+                          : () => unawaited(widget.onStartNewPeriod!()),
+                      icon: const Icon(Icons.add, size: 17),
+                      label: const Text('New grading period'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (!widget.periodSealed && widget.onParticipation != null) ...[
+                    OutlinedButton.icon(
+                      key: const ValueKey('period-participation-btn'),
+                      style: compactButtonStyle,
+                      onPressed: working || widget.periodLocked
+                          ? null
+                          : () => unawaited(widget.onParticipation!()),
+                      icon: const Icon(Icons.fact_check_outlined, size: 17),
+                      label: Text(
+                        maxWidth >= 980
+                            ? 'Private participation'
+                            : 'Participation',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (!widget.periodSealed && widget.onExportPeriod != null) ...[
+                    FilledButton.icon(
+                      key: const ValueKey('period-export-active-btn'),
+                      style: compactButtonStyle,
+                      onPressed: working || widget.periodLocked
+                          ? null
+                          : _handlePeriodExport,
+                      icon: const Icon(Icons.download, size: 17),
+                      label: const Text('Export Excel'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (widget.periodSealed && widget.onExportPeriod != null) ...[
+                    FilledButton.icon(
+                      key: const ValueKey('period-export-historical-btn'),
+                      style: compactButtonStyle,
+                      onPressed: working || widget.periodLocked
+                          ? null
+                          : () => unawaited(widget.onExportPeriod!()),
+                      icon: const Icon(Icons.download, size: 17),
+                      label: const Text('Export historical Excel'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  _buildMoreActionsButton(
+                    theme: theme,
+                    compact: false,
+                    showNewPeriodInMenu: !showInlineNewPeriod,
+                    includeToolbarActions: false,
+                  ),
+                ] else if (widget.studentId == null) ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (EmulatorClassroomParticipation.enabled)
+                        OutlinedButton.icon(
+                          style: compactButtonStyle,
+                          onPressed: working || !book.loaded
+                              ? null
+                              : () async {
+                                  final auth = context.read<AuthService>();
+                                  final owner = auth.currentUser?.userId;
+                                  if (owner == null) return;
+                                  final repository =
+                                      EmulatorClassroomParticipation
+                                          .periodRepositoryFor(owner);
+                                  await showDialog<void>(
+                                    context: context,
+                                    builder: (_) =>
+                                        GradebookParticipationDialog(
+                                      repository: repository,
+                                      classId: widget.classId,
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(Icons.fact_check_outlined, size: 17),
+                          label: const Text('Saved participation'),
+                        ),
+                      if (GradeFlowExistingProjectPreview.enabled &&
+                          GradeFlowExistingProjectPreview.syntheticOnly)
+                        OutlinedButton.icon(
+                          style: compactButtonStyle,
+                          onPressed: working || !book.loaded
+                              ? null
+                              : _reviewGradingPeriods,
+                          icon: const Icon(Icons.history, size: 17),
+                          label: const Text('Grading periods demo'),
+                        )
+                      else if (EmulatorClassroomParticipation.periodsAvailable)
+                        OutlinedButton.icon(
+                          key: const ValueKey('gradebook-periods-btn'),
+                          style: compactButtonStyle,
+                          onPressed: working || !book.loaded
+                              ? null
+                              : _openGradingPeriods,
+                          icon: const Icon(Icons.history, size: 17),
+                          label: const Text('Grading periods'),
+                        ),
+                      OutlinedButton.icon(
+                        style: compactButtonStyle,
+                        onPressed: working ? null : importBackup,
+                        icon: const Icon(Icons.upload_file, size: 17),
+                        label: const Text('Import scores'),
+                      ),
+                      OutlinedButton.icon(
+                        style: compactButtonStyle,
+                        onPressed: working ? null : backup,
+                        icon: const Icon(Icons.backup_outlined, size: 17),
+                        label: const Text('Backup'),
+                      ),
+                      FilledButton.icon(
+                        style: compactButtonStyle,
+                        onPressed: working ? null : export,
+                        icon: const Icon(Icons.download, size: 17),
+                        label: const Text('Export Excel'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          if (compact && hasStructuredPeriods) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: _buildPeriodDropdown(compact: true)),
+                const SizedBox(width: 8),
+                if (widget.periodSealed && widget.onExportPeriod != null)
+                  FilledButton.icon(
+                    key: const ValueKey('period-export-historical-btn'),
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: working || widget.periodLocked
+                        ? null
+                        : () => unawaited(widget.onExportPeriod!()),
+                    icon: const Icon(Icons.download, size: 15),
+                    label: const Text(
+                      'Export historical Excel',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  )
+                else
+                  Flexible(child: _buildCompactStatusBadge()),
+              ],
+            ),
+          ],
+          if (widget.periodControls != null) widget.periodControls!,
+          if (alertStrip != null) alertStrip,
+          if (widget.periodBusy)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusBanner(bool compact) {
+    final status = _gradeStatusLabel();
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 12 : 14,
+        vertical: compact ? 6 : 7,
+      ),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xff133c67), Color(0xff14817b)],
+        ),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            Text(
+              '${book.students.length} students',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Text(
+              status,
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            ),
+            const SizedBox(width: 14),
+            Text(
+              'GPA ${fmt(_effectiveCourseworkSplit)}% + Exam ${fmt(100 - _effectiveCourseworkSplit)}%',
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            ),
+            const SizedBox(width: 14),
+            Text(
+              categoryWeightSummary,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.92),
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildArchivedPeriodCardBody(
+    ThemeData theme,
+    double tableMinWidth, {
+    required bool scrollableHeight,
+    required bool compact,
+  }) {
     final p = widget.selectedPeriod!;
     final data = p.dataset;
     final grades = HistoricalGradeExportAdapter().calculate(p);
@@ -2088,9 +2691,11 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
       child: ConstrainedBox(
         constraints: BoxConstraints(minWidth: tableMinWidth),
         child: DataTable(
-          dataRowMinHeight: 44,
-          dataRowMaxHeight: 48,
-          columnSpacing: 14,
+          headingRowHeight: 40,
+          dataRowMinHeight: 42,
+          dataRowMaxHeight: 44,
+          horizontalMargin: compact ? 8 : 12,
+          columnSpacing: compact ? 12 : 16,
           headingRowColor: WidgetStatePropertyAll(
             theme.colorScheme.primary.withValues(alpha: .07),
           ),
@@ -2098,20 +2703,29 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
             const DataColumn(label: Text('Student')),
             const DataColumn(label: Text('Class / Seat')),
             for (final c in activeCategories)
-              DataColumn(label: Text('${c.name} (${fmt(c.weightPercent)}%)')),
-            const DataColumn(label: Text('GPA')),
-            const DataColumn(label: Text('Exam')),
-            const DataColumn(label: Text('Final')),
+              DataColumn(
+                numeric: true,
+                label: Text('${c.name} (${fmt(c.weightPercent)}%)'),
+              ),
+            const DataColumn(numeric: true, label: Text('GPA')),
+            const DataColumn(numeric: true, label: Text('Exam')),
+            const DataColumn(numeric: true, label: Text('Final')),
             for (final a in activeItems)
               DataColumn(
+                numeric: true,
                 label: Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(a.name),
+                    Text(
+                      a.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(height: 1.1),
+                    ),
                     Text(
                       'out of ${fmt(a.maxScore)}',
-                      style: theme.textTheme.bodySmall,
+                      style: theme.textTheme.bodySmall?.copyWith(height: 1.1),
                     ),
                   ],
                 ),
@@ -2128,11 +2742,18 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
                       children: [
                         Text(
                           s.englishFullName,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            height: 1.15,
+                          ),
                         ),
                         Text(
                           '${s.chineseName} · ${s.studentId}',
-                          style: theme.textTheme.bodySmall,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 11,
+                            height: 1.15,
+                          ),
                         ),
                       ],
                     ),
@@ -2169,10 +2790,10 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
           children: [
             Icon(
               Icons.lock_outline,
-              size: 18,
+              size: 16,
               color: theme.colorScheme.primary,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 'Archived period · Read only',
@@ -2183,12 +2804,14 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 2),
         Text(
           '${filteredStudents.length} students · Immutable snapshot (${p.policyVersion == GradingPeriod.nativeCalculationVersion ? 'Native v2' : 'Legacy v1'} calculation policy).',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         if (scrollableHeight)
           Expanded(child: SingleChildScrollView(child: table))
         else
@@ -2201,6 +2824,7 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
     ThemeData theme,
     double tableMinWidth, {
     required bool scrollableHeight,
+    required bool compact,
   }) {
     final rows = visible;
     final assessments =
@@ -2214,14 +2838,25 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
             : null;
     final splitEditable = !_isPeriodMode || widget.periodNativePolicy;
 
+    final compactToolbarBtnStyle = ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+
     final table = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: ConstrainedBox(
         constraints: BoxConstraints(minWidth: tableMinWidth),
         child: DataTable(
-          dataRowMinHeight: 46,
-          dataRowMaxHeight: 50,
-          columnSpacing: 14,
+          headingRowHeight: 40,
+          dataRowMinHeight: compact ? 44 : 42,
+          dataRowMaxHeight: compact ? 46 : 42,
+          horizontalMargin: compact ? 8 : 12,
+          columnSpacing: compact ? 12 : 16,
           headingRowColor: WidgetStatePropertyAll(
             theme.colorScheme.primary.withValues(alpha: .07),
           ),
@@ -2230,37 +2865,49 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
             const DataColumn(label: Text('Class / Seat')),
             if (summary && legacyActiveGrades != null) ...[
               ...book.categories.map(
-                (c) => DataColumn(label: Text(c.name)),
+                (c) => DataColumn(numeric: true, label: Text(c.name)),
               ),
-              const DataColumn(label: Text('GPA')),
-              const DataColumn(label: Text('Exam')),
-              const DataColumn(label: Text('Final')),
+              const DataColumn(numeric: true, label: Text('GPA')),
+              const DataColumn(
+                label: SizedBox(width: 134, child: Center(child: Text('Exam'))),
+              ),
+              const DataColumn(numeric: true, label: Text('Final')),
             ] else if (summary) ...[
               ...GradebookWorkspace.processWeights.keys.map(
-                (k) => DataColumn(label: Text(k)),
+                (k) => DataColumn(numeric: true, label: Text(k)),
               ),
-              const DataColumn(label: Text('GPA')),
-              const DataColumn(label: Text('Exam')),
-              const DataColumn(label: Text('Final')),
+              const DataColumn(numeric: true, label: Text('GPA')),
+              const DataColumn(
+                label: SizedBox(width: 134, child: Center(child: Text('Exam'))),
+              ),
+              const DataColumn(numeric: true, label: Text('Final')),
             ] else ...[
               ...assessments.map(
                 (i) => DataColumn(
-                  label: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(i.name),
-                      Text(
-                        boundIds.contains(i.gradeItemId)
-                            ? 'Private participation'
-                            : 'out of ${fmt(i.maxScore)}',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
+                  label: SizedBox(
+                    width: 134,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Text(
+                          i.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(height: 1.1),
+                        ),
+                        Text(
+                          boundIds.contains(i.gradeItemId)
+                              ? 'Private'
+                              : 'out of ${fmt(i.maxScore)}',
+                          style: theme.textTheme.bodySmall?.copyWith(height: 1.1),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              const DataColumn(label: Text('Average')),
+              const DataColumn(numeric: true, label: Text('Average')),
             ],
           ],
           rows: rows.map((s) {
@@ -2273,11 +2920,18 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
                     children: [
                       Text(
                         s.englishFullName,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          height: 1.15,
+                        ),
                       ),
                       Text(
                         '${s.chineseName} · ${s.studentId}',
-                        style: theme.textTheme.bodySmall,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          height: 1.15,
+                        ),
                       ),
                     ],
                   ),
@@ -2344,123 +2998,199 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
       ),
     );
 
+    final categoryChips = <Widget>[
+      for (final c in book.categories)
+        ChoiceChip(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+          label: Text(c.name),
+          selected: !summary && category == c.categoryId,
+          onSelected: working
+              ? null
+              : (_) => setState(() {
+                    summary = false;
+                    category = c.categoryId;
+                  }),
+        ),
+      ChoiceChip(
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+        label: const Text('Summary'),
+        selected: summary,
+        onSelected: working ? null : (_) => setState(() => summary = true),
+      ),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            ...book.categories.map(
-              (c) => ChoiceChip(
-                label: Text(c.name),
-                selected: !summary && category == c.categoryId,
-                onSelected: working
-                    ? null
-                    : (_) => setState(() {
-                          summary = false;
-                          category = c.categoryId;
-                        }),
+        if (compact)
+          SizedBox(
+            height: 36,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < categoryChips.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    categoryChips[i],
+                  ],
+                ],
               ),
             ),
-            TextButton.icon(
-              onPressed: _isMutatingBlocked ||
-                      dirty.isNotEmpty ||
-                      !book.canUndo
-                  ? null
-                  : () async {
-                      setState(() => working = true);
-                      try {
-                        await book.undoLastEdit();
-                        for (final f in fields.values) {
-                          f.dispose();
-                        }
-                        fields.clear();
-                      } catch (e) {
-                        message('Undo failed: $e');
-                      } finally {
-                        if (mounted) setState(() => working = false);
-                      }
-                    },
-              icon: const Icon(Icons.undo),
-              label: const Text('Undo last edit'),
-            ),
-            if (widget.studentId == null)
-              OutlinedButton.icon(
-                onPressed: _isMutatingBlocked ||
-                        dirty.isNotEmpty ||
-                        _savingFields.isNotEmpty
-                    ? null
-                    : fillColumn,
-                icon: const Icon(Icons.view_column_outlined, size: 18),
-                label: const Text('Fill column'),
-              ),
-            if (widget.studentId == null)
-              OutlinedButton.icon(
-                onPressed: _isMutatingBlocked ||
-                        !splitEditable ||
-                        dirty.isNotEmpty ||
-                        _savingFields.isNotEmpty
-                    ? null
-                    : editOverallWeights,
-                icon: const Icon(Icons.pie_chart_outline, size: 18),
-                label: const Text('GPA / Exam split'),
-              ),
-            if (widget.studentId == null)
-              OutlinedButton.icon(
-                onPressed: _isMutatingBlocked ||
-                        dirty.isNotEmpty ||
-                        _savingFields.isNotEmpty
-                    ? null
-                    : editCategoryWeights,
-                icon: const Icon(Icons.tune, size: 18),
-                label: const Text('Edit category weights'),
-              ),
-            ChoiceChip(
-              label: const Text('Summary'),
-              selected: summary,
-              onSelected: working
-                  ? null
-                  : (_) => setState(() => summary = true),
-            ),
-            if (!summary && category != null)
-              OutlinedButton.icon(
-                onPressed: _isMutatingBlocked ? null : addAssessment,
-                icon: const Icon(Icons.add),
-                label: const Text('Add assessment'),
-              ),
-            if (!summary && hasEditableAssessments && rows.isNotEmpty)
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ...categoryChips,
               TextButton.icon(
-                onPressed: _isMutatingBlocked || dirty.isNotEmpty ? null : paste,
-                icon: const Icon(Icons.content_paste),
-                label: const Text('Paste scores'),
+                style: compactToolbarBtnStyle,
+                onPressed: _isMutatingBlocked ||
+                        dirty.isNotEmpty ||
+                        !book.canUndo
+                    ? null
+                    : _undoLastEditAction,
+                icon: const Icon(Icons.undo, size: 17),
+                label: const Text('Undo last edit'),
               ),
-            TextButton(
-              onPressed: _isMutatingBlocked || dirty.isEmpty
-                  ? null
-                  : () async {
-                      for (final s in book.students) {
-                        for (final i in book.items) {
-                          await commit(s, i);
-                        }
-                        await commit(s, null);
-                      }
-                    },
-              child: const Text('Save unfinished entries'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Enter scores, then press Enter or click outside to save. Blank means missing; zero counts as zero.',
-          style: theme.textTheme.bodySmall,
-        ),
+              if (widget.studentId == null) ...[
+                OutlinedButton.icon(
+                  style: compactToolbarBtnStyle,
+                  onPressed: _isMutatingBlocked ||
+                          dirty.isNotEmpty ||
+                          _savingFields.isNotEmpty
+                      ? null
+                      : fillColumn,
+                  icon: const Icon(Icons.view_column_outlined, size: 17),
+                  label: const Text('Fill column'),
+                ),
+                OutlinedButton.icon(
+                  style: compactToolbarBtnStyle,
+                  onPressed: _isMutatingBlocked ||
+                          !splitEditable ||
+                          dirty.isNotEmpty ||
+                          _savingFields.isNotEmpty
+                      ? null
+                      : editOverallWeights,
+                  icon: const Icon(Icons.pie_chart_outline, size: 17),
+                  label: const Text('GPA / Exam split'),
+                ),
+                OutlinedButton.icon(
+                  style: compactToolbarBtnStyle,
+                  onPressed: _isMutatingBlocked ||
+                          dirty.isNotEmpty ||
+                          _savingFields.isNotEmpty
+                      ? null
+                      : editCategoryWeights,
+                  icon: const Icon(Icons.tune, size: 17),
+                  label: const Text('Edit category weights'),
+                ),
+              ],
+              if (!summary && category != null)
+                OutlinedButton.icon(
+                  style: compactToolbarBtnStyle,
+                  onPressed: _isMutatingBlocked ? null : addAssessment,
+                  icon: const Icon(Icons.add, size: 17),
+                  label: const Text('Add assessment'),
+                ),
+              if (!summary && hasEditableAssessments && rows.isNotEmpty)
+                TextButton.icon(
+                  style: compactToolbarBtnStyle,
+                  onPressed:
+                      _isMutatingBlocked || dirty.isNotEmpty ? null : paste,
+                  icon: const Icon(Icons.content_paste, size: 17),
+                  label: const Text('Paste scores'),
+                ),
+            ],
+          ),
+        const SizedBox(height: 6),
+        if (compact)
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 36,
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search, size: 18),
+                      hintText: 'Find student',
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => setState(() => search = v),
+                  ),
+                ),
+              ),
+              if (dirty.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                FilledButton.tonal(
+                  style: compactToolbarBtnStyle,
+                  onPressed: _isMutatingBlocked ? null : _saveDirtyEntries,
+                  child: const Text('Save unfinished entries'),
+                ),
+              ],
+            ],
+          )
+        else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 220,
+                height: 36,
+                child: TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search, size: 18),
+                    hintText: 'Find student',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => setState(() => search = v),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Enter scores, then press Enter or click outside to save. Blank means missing; zero counts as zero.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (dirty.isNotEmpty)
+                FilledButton.tonal(
+                  style: compactToolbarBtnStyle,
+                  onPressed: _isMutatingBlocked ? null : _saveDirtyEntries,
+                  child: const Text('Save unfinished entries'),
+                )
+              else
+                TextButton(
+                  style: compactToolbarBtnStyle,
+                  onPressed: null,
+                  child: const Text('Save unfinished entries'),
+                ),
+            ],
+          ),
         if ((!_isPeriodMode || widget.periodNativePolicy) &&
             !book.policyMatches)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
+              style: compactToolbarBtnStyle,
               onPressed: _isMutatingBlocked
                   ? null
                   : () async {
@@ -2498,25 +3228,18 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
               ),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: TextField(
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              labelText: 'Find student',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-            onChanged: (v) => setState(() => search = v),
-          ),
-        ),
+        const SizedBox(height: 6),
         if (scrollableHeight)
           Expanded(child: SingleChildScrollView(child: table))
         else
           table,
-        const SizedBox(height: 10),
+        const SizedBox(height: 4),
         Text(
-          '${rows.length} students shown · Category averages require all assessment scores. Final grades require all four categories and an exam.',
+          compact
+              ? '${rows.length} students shown'
+              : '${rows.length} students shown · Category averages require all assessment scores. Final grades require all four categories and an exam.',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall,
         ),
       ],
@@ -2531,6 +3254,16 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final ambient = TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+    final os = _maybeOsController(context);
+    final mq = MediaQuery.of(context);
+    final isPhone = mq.size.shortestSide < 600;
+    final canPinNav = os != null &&
+        !os.presenterMode &&
+        !isPhone &&
+        mq.size.width >= kQuickNavigatorPinBreakpoint;
+    final effectivePinnedNav = canPinNav && os.navigatorPinned;
+    final hasFloatingEdgeHandle =
+        os != null && !os.presenterMode && !effectivePinnedNav;
 
     return Theme(
       data: theme,
@@ -2565,15 +3298,19 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
               child: LayoutBuilder(
                 builder: (context, viewport) {
                   final compact = viewport.maxWidth < 700;
-                  final outerPad = compact ? 8.0 : 12.0;
-                  final contentMaxWidth = (viewport.maxWidth - outerPad * 2)
+                  final outerRightPad = compact ? 8.0 : 12.0;
+                  final outerLeftPad =
+                      hasFloatingEdgeHandle ? 26.0 : outerRightPad;
+                  final outerPadV = compact ? 6.0 : 8.0;
+                  final contentMaxWidth = (viewport.maxWidth -
+                          outerLeftPad -
+                          outerRightPad)
                       .clamp(0.0, 1380.0)
                       .toDouble();
-                  final tableMinWidth = (contentMaxWidth - (compact ? 20 : 28))
+                  final tableMinWidth = (contentMaxWidth - (compact ? 16 : 24))
                       .clamp(0.0, 1320.0)
                       .toDouble();
-                  final pinnedCardLayout =
-                      viewport.maxWidth >= 700 && viewport.maxHeight >= 560;
+                  final pinnedCardLayout = viewport.maxHeight >= 460;
 
                   Widget cardWidget({required bool pinned}) {
                     return Card(
@@ -2582,20 +3319,28 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
                       surfaceTintColor: Colors.transparent,
                       margin: EdgeInsets.zero,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24),
+                        borderRadius: BorderRadius.circular(compact ? 16 : 20),
                       ),
                       child: Padding(
-                        padding: EdgeInsets.all(compact ? 10 : 12),
-                        child: widget.periodSealed && widget.selectedPeriod != null
+                        padding: EdgeInsets.fromLTRB(
+                          compact ? 8 : 12,
+                          compact ? 8 : 10,
+                          compact ? 8 : 12,
+                          compact ? 6 : 8,
+                        ),
+                        child: widget.periodSealed &&
+                                widget.selectedPeriod != null
                             ? _buildArchivedPeriodCardBody(
                                 theme,
                                 tableMinWidth,
                                 scrollableHeight: pinned,
+                                compact: compact,
                               )
                             : _buildEditableCardBody(
                                 theme,
                                 tableMinWidth,
                                 scrollableHeight: pinned,
+                                compact: compact,
                               ),
                       ),
                     );
@@ -2603,9 +3348,11 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
 
                   final bodyChildren = <Widget>[
                     _buildHeader(theme, ambient, contentMaxWidth, compact),
-                    SizedBox(height: compact ? 10 : 14),
-                    _buildStatusBanner(compact),
-                    SizedBox(height: compact ? 10 : 14),
+                    SizedBox(height: compact ? 6 : 6),
+                    if (!compact || !_isPeriodMode) ...[
+                      _buildStatusBanner(compact),
+                      const SizedBox(height: 6),
+                    ],
                     if (loadError != null)
                       Text('Could not load grades: $loadError'),
                     if (!book.loaded && loadError == null)
@@ -2621,7 +3368,12 @@ class _NativeGradebookViewState extends State<NativeGradebookView> {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1380),
                       child: Padding(
-                        padding: EdgeInsets.all(outerPad),
+                        padding: EdgeInsets.fromLTRB(
+                          outerLeftPad,
+                          outerPadV,
+                          outerRightPad,
+                          outerPadV,
+                        ),
                         child: pinnedCardLayout
                             ? Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
