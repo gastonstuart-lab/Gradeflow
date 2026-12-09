@@ -525,6 +525,51 @@ void main() {
     });
 
     testWidgets(
+        'TeachSurface renders Timer without a selected class and without toolbar overlap or clipping',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final auth = _FakeTeacherAuth()..signInAs('teacher-noclass', 'Teacher');
+      final os = GradeFlowOSController();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthService>.value(value: auth),
+            ChangeNotifierProvider<ClassService>(create: (_) => ClassService()),
+            ChangeNotifierProvider<StudentService>(
+                create: (_) => StudentService()),
+            ChangeNotifierProvider<GradeFlowOSController>.value(value: os),
+          ],
+          child: MaterialApp(
+            theme: darkTheme,
+            home: const Scaffold(body: TeachSurface()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ClassroomTimer), findsOneWidget);
+      expect(find.text('No class selected'), findsNothing);
+      final timerRect = tester.getRect(find.byType(ClassroomTimer));
+      expect(timerRect.top, greaterThanOrEqualTo(52));
+      expect(timerRect.bottom, lessThanOrEqualTo(640));
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(find.text('Groups'));
+      await tester.tap(find.text('Groups'));
+      await tester.pumpAndSettle();
+      expect(find.text('No class selected'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Timer'));
+      await tester.tap(find.text('Timer'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClassroomTimer), findsOneWidget);
+      expect(find.text('No class selected'), findsNothing);
+    });
+
+    testWidgets(
         'OSIdleScreen renders custom screensaver background, shows Settings button, and suppresses photo in presenter mode',
         (tester) async {
       final auth = _FakeTeacherAuth()..signInAs('teacher-saver', 'Saver');
