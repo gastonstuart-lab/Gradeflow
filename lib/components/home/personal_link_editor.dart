@@ -22,22 +22,55 @@ const linkIcons = <String, IconData>{
   'star': Icons.star_outline,
 };
 
-class PersonalLinkSymbol extends StatelessWidget {
+class PersonalLinkSymbol extends StatefulWidget {
   const PersonalLinkSymbol(this.link, {super.key});
   final PersonalLink link;
+
+  @override
+  State<PersonalLinkSymbol> createState() => _PersonalLinkSymbolState();
+}
+
+class _PersonalLinkSymbolState extends State<PersonalLinkSymbol> {
+  MemoryImage? _customImage;
+
+  void _updateImage() {
+    final encoded = widget.link.image;
+    _customImage = null;
+    if (encoded == null) return;
+    try {
+      _customImage = MemoryImage(base64Decode(encoded));
+    } on FormatException {
+      // An old or malformed saved image should still show the default icon.
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _updateImage();
+  }
+
+  @override
+  void didUpdateWidget(covariant PersonalLinkSymbol oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.link.image != widget.link.image) _updateImage();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final link = widget.link;
     final colors = Theme.of(context).colorScheme;
     final fallback = Icon(linkIcons[link.icon] ?? Icons.link,
         size: 22, color: colors.primary);
     Widget child = fallback;
-    if (link.image != null) {
-      child = Image.memory(base64Decode(link.image!),
+    final customImage = _customImage;
+    if (customImage != null) {
+      child = Image(image: customImage,
           fit: link.fillImage ? BoxFit.cover : BoxFit.contain,
           width: 44,
           height: 44,
           errorBuilder: (_, __, ___) => fallback);
-    } else if (link.icon == 'website' && link.url != null) {
+    } else if (link.image == null && link.icon == 'website' && link.url != null) {
       final uri = PersonalLinkLibrary.website(link.url!);
       child = Padding(
           padding: const EdgeInsets.all(9),
