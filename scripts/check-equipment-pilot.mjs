@@ -56,7 +56,8 @@ try {
   await otherA.getByRole('button',{name:'Cancel booking'}).click();
   await expect.poll(() => otherA.locator('body').ariaSnapshot()).toContain('Booking cancelled');
   await a.getByRole('button',{name:'Retry request'}).click();
-  await expect.poll(() => a.locator('body').ariaSnapshot()).toContain('Booking cancelled');
+  await expect.poll(() => a.locator('body').ariaSnapshot()).toContain('class-teacher-a · P1 · cancelled');
+  await expect.poll(() => a.locator('body').ariaSnapshot()).not.toContain('Booking reserved');
   for (const page of [a,b]) {
     await expect(page.getByRole('checkbox',{name:'P1 · 1 iPad · 1 laptop',exact:true})).toBeVisible({timeout:15000});
   }
@@ -66,7 +67,7 @@ try {
   await b.screenshot({path:evidence+'/phone-reserved.png'});
   const custody = async (action, expected, slot) => {
     await b.getByRole('button',{name:'Manage devices'}).click();
-    const dialog = b.getByRole('alertdialog', { name: 'Manage devices' });
+    const dialog = b.getByRole('alertdialog');
     if (action !== 'Pick up') {
       await dialog.getByRole('radio',{name:action,exact:true})
         .or(dialog.getByRole('checkbox',{name:action,exact:true}))
