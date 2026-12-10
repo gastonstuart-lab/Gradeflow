@@ -7833,26 +7833,43 @@ class _HomePresenterView extends StatelessWidget {
                     runSpacing: 8,
                     children: [
                       for (final c in classes)
-                        ChoiceChip(
-                          label: Text(
-                            c.className,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: c.classId == primaryClass?.classId
-                                  ? const Color(0xFF0F2537)
-                                  : Colors.white,
+                        Builder(builder: (context) {
+                          final selected = c.classId == primaryClass?.classId;
+                          return Material(
+                            color: selected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => onSelectClass(c.classId),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: selected
+                                        ? Colors.white
+                                        : Colors.white.withValues(alpha: 0.28),
+                                  ),
+                                ),
+                                child: Text(
+                                  c.className,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: selected
+                                        ? const Color(0xFF0F2537)
+                                        : Colors.white,
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                          selected: c.classId == primaryClass?.classId,
-                          selectedColor: Colors.white,
-                          backgroundColor:
-                              Colors.white.withValues(alpha: 0.14),
-                          side: BorderSide(
-                            color: Colors.white.withValues(alpha: 0.22),
-                          ),
-                          onSelected: (_) => onSelectClass(c.classId),
-                        ),
+                          );
+                        }),
                     ],
                   ),
                 ],
