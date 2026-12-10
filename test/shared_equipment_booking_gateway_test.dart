@@ -1,0 +1,122 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
+
+void main() {
+  final slot = <String, dynamic>{
+    'period': 3,
+    'remaining': {'ipad': 8, 'laptop': 2},
+  };
+  final booking = <String, dynamic>{
+    'id': 'booking-1',
+    'date': '2026-12-10',
+    'periods': [3, 4],
+    'classId': 'class-1',
+    'quantities': {'ipad': 10, 'laptop': 2},
+    'status': 'reserved',
+  };
+
+  test('day maps authoritative availability, open flag and own bookings', () async {
+    final sent = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        sent.add(command);
+        return {
+          'date': '2026-12-10',
+          'bookingOpen': true,
+          'slots': [slot],
+          'bookings': [booking],
+        };
+      },
+    );
+    final day = await gateway.loadDay(date: '2026-12-10');
+    expect(sent.single, {
+      'schoolKey': 'pilot-school',
+      'action': 'day',
+      'date': '2026-12-10',
+    });
+    expect(day.bookingOpen, isTrue);
+    expect(day.slots.single.remaining.ipad, 8);
+    expect(day.slots.single.remaining.laptop, 2);
+    expect(day.slots.single.bookingOpen, isTrue);
+    expect(day.ownBookings.single.periods, [3, 4]);
+  });
+
+  test('reserve sends a stable operation ID and mixed period quantities', () async {
+    final sent = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        sent.add(command);
+        return {'booking': booking, 'replayed': false};
+      },
+    );
+    final result = await gateway.reserve(
+      operationId: 'stable-retry-id',
+      date: '2026-12-10',
+      periods: [3, 4],
+      classId: 'class-1',
+      quantities: const SharedEquipmentCounts(ipad: 10, laptop: 2),
+    );
+    expect(result.id, 'booking-1');
+    expect(sent.single, {
+      'schoolKey': 'pilot-school',
+      'action': 'reserve',
+      'operationId': 'stable-retry-id',
+      'date': '2026-12-10',
+      'periods': [3, 4],
+      'classId': 'class-1',
+      'quantities': {'ipad': 10, 'laptop': 2},
+    });
+  });
+
+  test('cancel requires a matching confirmed cancellation', () async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (_) async => {'booking': {...booking, 'status': 'cancelled'}},
+    );
+    await gateway.cancel(operationId: 'cancel-1', bookingId: 'booking-1');
+    final badGateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (_) async => {'booking': booking},
+    );
+    await expectLater(
+      badGateway.cancel(operationId: 'cancel-1', bookingId: 'booking-1'),
+      throwsA(isA<SharedEquipmentFailure>()),
+    );
+  });
+
+  test('uncertain transport never reports success', () async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (_) async => throw StateError('network lost'),
+    );
+    await expectLater(
+      gateway.reserve(
+        operationId: 'retry-this-same-id',
+        date: '2026-12-10',
+        periods: [3],
+        classId: 'class-1',
+        quantities: const SharedEquipmentCounts(ipad: 1, laptop: 0),
+      ),
+      throwsA(isA<SharedEquipmentFailure>()
+          .having((e) => e.code, 'code', 'unconfirmed')),
+    );
+  });
+
+  test('malformed server response fails closed', () async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (_) async => {
+        'date': '2026-12-10',
+        'bookingOpen': true,
+        'slots': [{'period': 3, 'remaining': {'ipad': -1, 'laptop': 2}}],
+        'bookings': [],
+      },
+    );
+    await expectLater(
+      gateway.loadDay(date: '2026-12-10'),
+      throwsA(isA<SharedEquipmentFailure>()),
+    );
+  });
+}
