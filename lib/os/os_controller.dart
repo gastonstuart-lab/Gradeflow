@@ -170,7 +170,7 @@ class GradeFlowOSController extends ChangeNotifier {
 
   void setSurface(OSSurface surface, {String? classId}) {
     final nextClassId = surface == OSSurface.teach && classId == null
-        ? _activeClassId
+        ? (_activeClassId ?? _lastSelectedClassId)
         : classId;
     if (classId != null && classId.isNotEmpty) {
       // A routed Classroom/Class/Gradebook class becomes the default context

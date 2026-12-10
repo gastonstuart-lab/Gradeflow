@@ -557,9 +557,26 @@ class _HomeSurfaceState extends State<HomeSurface> {
                   ).toString(),
                 );
               },
-        onOpenTools: () => context.go(AppRoutes.osTeach),
-        onOpenStudio: () => context.go(AppRoutes.whiteboard),
-        onOpenScreensaver: () => context.go(AppRoutes.osTeach),
+        onOpenTools: () {
+          if (primaryClass != null) {
+            controller.rememberSelectedClass(primaryClass.classId);
+            controller.setSurface(OSSurface.teach, classId: primaryClass.classId);
+          }
+          context.go(AppRoutes.osTeach);
+        },
+        onOpenStudio: () {
+          if (primaryClass != null) {
+            controller.rememberSelectedClass(primaryClass.classId);
+          }
+          context.go(AppRoutes.whiteboard);
+        },
+        onOpenScreensaver: () {
+          if (primaryClass != null) {
+            controller.rememberSelectedClass(primaryClass.classId);
+            controller.setSurface(OSSurface.teach, classId: primaryClass.classId);
+          }
+          context.go(AppRoutes.osTeach);
+        },
         onExitPresenter: () {
           final restoreRoute = controller.exitPresenterMode();
           if (restoreRoute != AppRoutes.osHome) {
