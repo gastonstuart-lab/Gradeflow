@@ -527,10 +527,17 @@ class _HomeSurfaceState extends State<HomeSurface> {
       lastRoutedClassId: controller.lastSelectedClassId,
     );
     if (controller.presenterMode) {
+      final todayMoments = [
+        if (sequence.current != null) sequence.current!,
+        if (sequence.next != null) sequence.next!,
+        if (sequence.following != null) sequence.following!,
+      ];
       return _HomePresenterView(
         key: const ValueKey('home-presenter-view'),
         primaryClass: primaryClass,
         scheduleMomentTitle: moment?.title,
+        isTeachingNow: sequence.current != null,
+        todayMoments: todayMoments,
         onOpenClassroom: primaryClass == null
             ? null
             : () {
@@ -7559,6 +7566,8 @@ class _HomePresenterView extends StatelessWidget {
     super.key,
     required this.primaryClass,
     required this.scheduleMomentTitle,
+    required this.isTeachingNow,
+    required this.todayMoments,
     required this.onOpenClassroom,
     required this.onOpenTools,
     required this.onOpenStudio,
@@ -7567,13 +7576,19 @@ class _HomePresenterView extends StatelessWidget {
 
   final Class? primaryClass;
   final String? scheduleMomentTitle;
+  final bool isTeachingNow;
+  final List<HomeTeachingMoment> todayMoments;
   final VoidCallback? onOpenClassroom;
   final VoidCallback onOpenTools;
   final VoidCallback onOpenStudio;
   final VoidCallback onExitPresenter;
 
+  String _clock(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final classTitle = primaryClass?.className ?? 'Classroom ready';
     final classMeta = primaryClass == null
         ? 'Open Classroom or Teaching Tools when you are ready to project.'
@@ -7584,153 +7599,406 @@ class _HomePresenterView extends StatelessWidget {
               scheduleMomentTitle!,
           ].join(' · ');
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0A0F18),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Container(
-                padding: const EdgeInsets.all(28),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF111A2B),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.10),
+    final pageBg = dark ? const Color(0xFF0B1320) : const Color(0xFFEEF6FB);
+    final cardBg = dark ? const Color(0xFF131E30) : Colors.white;
+    final cardBorder =
+        dark ? Colors.white.withValues(alpha: 0.10) : const Color(0xFFD8E4EC);
+    final titleColor = dark ? Colors.white : const Color(0xFF0F172A);
+    final mutedColor =
+        dark ? Colors.white.withValues(alpha: 0.72) : const Color(0xFF526375);
+
+    Widget buildActionTile({
+      required Key key,
+      required IconData icon,
+      required Color iconBg,
+      required Color iconFg,
+      required String title,
+      required String subtitle,
+      required VoidCallback? onTap,
+    }) {
+      return Material(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: cardBorder),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: iconFg, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: onTap == null ? mutedColor : titleColor,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: mutedColor),
+                      ),
+                    ],
                   ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: OSColors.teachAccent.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color:
-                                  OSColors.teachAccent.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.present_to_all_rounded,
-                                size: 15,
-                                color: OSColors.teachAccent,
-                              ),
-                              SizedBox(width: 6),
-                              Text(
-                                'PRESENTER',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.8,
-                                  color: OSColors.teachAccent,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Spacer(),
-                        OutlinedButton.icon(
-                          key: const ValueKey('home-presenter-exit-btn'),
-                          onPressed: onExitPresenter,
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                          label: const Text('Exit presenter'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.22),
-                            ),
-                          ),
-                        ),
-                      ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final leftColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF132B42), Color(0xFF1D4A66)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x28132B42),
+                blurRadius: 24,
+                offset: Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: OSColors.teachAccent.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: OSColors.teachAccent.withValues(alpha: 0.45),
+                      ),
                     ),
-                    const SizedBox(height: 22),
-                    Text(
-                      classTitle,
+                    child: Text(
+                      isTeachingNow ? 'TEACHING NOW' : 'PRESENTER READY',
                       style: const TextStyle(
-                        fontSize: 28,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        letterSpacing: 0.6,
+                        color: OSColors.teachAccent,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      classMeta.isEmpty
-                          ? 'Private messages, reminders, personal links, and grades are hidden.'
-                          : classMeta,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: Colors.white.withValues(alpha: 0.72),
-                      ),
-                    ),
-                    const SizedBox(height: 26),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        if (onOpenClassroom != null)
-                          FilledButton.icon(
-                            key: const ValueKey('home-presenter-classroom-btn'),
-                            onPressed: onOpenClassroom,
-                            icon: const Icon(Icons.event_seat_rounded),
-                            label: const Text('Open classroom presentation'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: OSColors.teachAccent,
-                              foregroundColor: OSColors.teachBg,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 14,
-                              ),
-                            ),
-                          ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('home-presenter-tools-btn'),
-                          onPressed: onOpenTools,
-                          icon: const Icon(Icons.timer_outlined),
-                          label: const Text('Timer, picker & poll'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.22),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 14,
-                            ),
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('home-presenter-studio-btn'),
-                          onPressed: onOpenStudio,
-                          icon: const Icon(Icons.draw_rounded),
-                          label: const Text('Teaching Studio'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.22),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                classTitle,
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.8,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                classMeta,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.white.withValues(alpha: 0.78),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final twoCols = constraints.maxWidth >= 420;
+            final tiles = [
+              buildActionTile(
+                key: const ValueKey('home-presenter-classroom-btn'),
+                icon: Icons.event_seat_rounded,
+                iconBg: const Color(0xFFE6F4F3),
+                iconFg: const Color(0xFF0F766E),
+                title: 'Open classroom',
+                subtitle: primaryClass == null
+                    ? 'Select a class first'
+                    : 'Seating map & projector spotlight',
+                onTap: onOpenClassroom,
+              ),
+              buildActionTile(
+                key: const ValueKey('home-presenter-tools-btn'),
+                icon: Icons.timer_outlined,
+                iconBg: const Color(0xFFEEF2FF),
+                iconFg: const Color(0xFF4338CA),
+                title: 'Timer, picker & poll',
+                subtitle: 'Fullscreen countdown, groups & vote',
+                onTap: onOpenTools,
+              ),
+              buildActionTile(
+                key: const ValueKey('home-presenter-studio-btn'),
+                icon: Icons.draw_rounded,
+                iconBg: const Color(0xFFE0F2FE),
+                iconFg: const Color(0xFF0369A1),
+                title: 'Teaching Studio',
+                subtitle: 'Whiteboard ink & PDF slides',
+                onTap: onOpenStudio,
+              ),
+            ];
+            if (!twoCols) {
+              return Column(
+                children: [
+                  for (var i = 0; i < tiles.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    tiles[i],
+                  ],
+                ],
+              );
+            }
+            return Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: tiles[0]),
+                    const SizedBox(width: 12),
+                    Expanded(child: tiles[1]),
                   ],
                 ),
+                const SizedBox(height: 12),
+                tiles[2],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+
+    final rightColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cardBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'TODAY\'S CLASSES (PROJECTOR-SAFE)',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.9,
+                  color: mutedColor,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (todayMoments.isEmpty)
+                Text(
+                  'No upcoming timetable periods.',
+                  style: TextStyle(fontSize: 13, color: mutedColor),
+                )
+              else
+                for (var i = 0; i < todayMoments.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: i == 0 && isTeachingNow
+                          ? const Color(0xFFE6F4F3)
+                          : (dark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : const Color(0xFFF6F9FC)),
+                      borderRadius: BorderRadius.circular(12),
+                      border: i == 0 && isTeachingNow
+                          ? Border.all(color: const Color(0xFF99DFD8))
+                          : null,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            todayMoments[i].title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: i == 0 && isTeachingNow
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: i == 0 && isTeachingNow
+                                  ? const Color(0xFF0F4C46)
+                                  : titleColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${_clock(todayMoments[i].startAt)}–${_clock(todayMoments[i].endAt)}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: i == 0 && isTeachingNow
+                                ? const Color(0xFF0F766E)
+                                : mutedColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cardBorder),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.visibility_off_outlined,
+                size: 18,
+                color: Color(0xFF0F766E),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Private messages, reminders, personal links, and grades are hidden.',
+                  style: TextStyle(fontSize: 12, color: mutedColor),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return Scaffold(
+      backgroundColor: pageBg,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1080),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F766E).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color:
+                                const Color(0xFF0F766E).withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.present_to_all_rounded,
+                              size: 15,
+                              color: Color(0xFF0F766E),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'PRESENTER MODE',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                                color: dark
+                                    ? OSColors.teachAccent
+                                    : const Color(0xFF0F766E),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      OutlinedButton.icon(
+                        key: const ValueKey('home-presenter-exit-btn'),
+                        onPressed: onExitPresenter,
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        label: const Text('Exit presenter'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: titleColor,
+                          side: BorderSide(color: cardBorder),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      if (constraints.maxWidth < 780) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            leftColumn,
+                            const SizedBox(height: 14),
+                            rightColumn,
+                          ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 7, child: leftColumn),
+                          const SizedBox(width: 16),
+                          Expanded(flex: 5, child: rightColumn),
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
           ),

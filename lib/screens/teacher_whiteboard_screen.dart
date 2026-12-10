@@ -106,8 +106,7 @@ class _TeacherWhiteboardScreenState extends State<TeacherWhiteboardScreen> {
           'classId': resolvedClassId,
       },
     );
-    final covered = presenterMode ||
-        (os?.navigatorOpen == true && os?.navigatorPinned != true) ||
+    final covered = (os?.navigatorOpen == true && os?.navigatorPinned != true) ||
         os?.launcherOpen == true ||
         os?.shadeOpen == true ||
         os?.assistantOpen == true ||
