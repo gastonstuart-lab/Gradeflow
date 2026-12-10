@@ -136,12 +136,27 @@ Widget _appHarness({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    for (final id in ['teacher-a', 'teacher-b', 'teacher-kbd', 'teacher-reload', 'fresh-launch']) {
+      await const PresenterModeStore().saveForUser(id, active: false);
+    }
     RepositoryFactory.useLocal();
   });
 
   group('PresenterModePolicy & PresenterModeStore', () {
+    test('fresh launch ignores the legacy durable Presenter preference', () async {
+      SharedPreferences.setMockInitialValues({
+        'presenter_mode_state:v1:fresh-launch':
+            '{"active":true,"returnRoute":"/os/home"}',
+      });
+      final controller = GradeFlowOSController();
+      addTearDown(controller.dispose);
+      await controller.ensurePresenterHydrated('fresh-launch');
+      expect(controller.presenterMode, isFalse);
+      expect(controller.presenterReturnRoute, isNull);
+    });
+
     test('allows only classroom-safe routes and redirects private routes', () {
       expect(
         PresenterModePolicy.presenterRedirectFor(Uri.parse('/os/home')),
@@ -308,7 +323,7 @@ void main() {
       expect(controller.presenterMode, isFalse);
       expect(controller.presenterReturnRoute, isNull);
 
-      // Switching back to teacher-a hydrates persisted presenter mode on reload.
+      // Switching back to teacher-a restores Presenter in the same session.
       controller.bindSelectionToUser('teacher-a');
       await Future<void>.delayed(Duration.zero);
       expect(controller.presenterMode, isTrue);
@@ -608,7 +623,7 @@ void main() {
     });
 
     testWidgets(
-        'reloading with persisted presenter mode redirects away from private routes cleanly',
+        'reloading in the same presenter session redirects away from private routes cleanly',
         (tester) async {
       final user = _teacher('teacher-reload');
       final auth = _PresenterTestAuth(user);

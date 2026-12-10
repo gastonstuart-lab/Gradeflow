@@ -24,6 +24,7 @@ void main() {
     required DateTime now, required HomeTeachingSequence sequence,
     Class? selected, DateTime? previous, ValueChanged<String>? onSelect,
     double width = 520,
+    List<Class>? allClasses,
   }) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -36,7 +37,7 @@ void main() {
                 scheduledClass: sequence.current == null ? null : a,
                 nextClass: sequence.next == null ? null : b,
                 previousLessonEnd: previous, selectedClass: selected ?? a,
-                classes: [a, b], onSelectClass: onSelect ?? (_) {},
+                classes: allClasses ?? [a, b], onSelectClass: onSelect ?? (_) {},
               ),
             ),
           ),
@@ -92,7 +93,9 @@ void main() {
     expect(find.text('Tools selected: Grade 11B'), findsOneWidget);
     expect(find.text('CURRENT LESSON'), findsOneWidget);
     expect(find.text('Grade 10A'), findsNWidgets(2));
-    await tester.tap(find.text('Grade 10A').last);
+    await tester.ensureVisible(find.byKey(const ValueKey('presenter-class:a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('presenter-class:a')));
     expect(tapped, 'a');
     expect(tester.takeException(), isNull);
   });
@@ -104,4 +107,38 @@ void main() {
     expect(find.text('Grade 11B · Science'), findsOneWidget);
     expect(find.byKey(const ValueKey('presenter-lesson-minutes')), findsNothing);
   });
+  testWidgets('many classes stay in a single ordered horizontal strip',
+      (tester) async {
+    final classes = List.generate(10, (i) =>
+        sample('class-$i', 'Class ${i + 1} long name', 'Science'));
+    String? tapped;
+    Future<void> render(DateTime now, Class selected) => show(
+        tester, now: now, sequence: const HomeTeachingSequence(),
+        selected: selected, allClasses: classes, width: 304,
+        onSelect: (id) => tapped = id);
+    await render(start, classes.first);
+    await tester.pumpAndSettle();
+    final strip = find.byKey(const ValueKey('presenter-class-strip'));
+    final scroll = tester.widget<SingleChildScrollView>(strip).controller!;
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    final first = find.byKey(const ValueKey('presenter-class:class-0'));
+    final second = find.byKey(const ValueKey('presenter-class:class-1'));
+    expect(tester.getCenter(first).dy, tester.getCenter(second).dy);
+    expect(tester.getCenter(first).dx, lessThan(tester.getCenter(second).dx));
+    await tester.tap(find.byKey(const ValueKey('presenter-classes-next')));
+    await tester.pumpAndSettle();
+    final offset = scroll.offset;
+    expect(offset, greaterThan(0));
+    await render(start.add(const Duration(minutes: 1)), classes.first);
+    await tester.pumpAndSettle();
+    expect(scroll.offset, closeTo(offset, 0.01));
+    await render(start.add(const Duration(minutes: 2)), classes.last);
+    await tester.pumpAndSettle();
+    final last = find.byKey(const ValueKey('presenter-class:class-9'));
+    expect(tester.getRect(strip).contains(tester.getCenter(last)), isTrue);
+    await tester.tap(last);
+    expect(tapped, 'class-9');
+    expect(tester.takeException(), isNull);
+  });
+
 }
