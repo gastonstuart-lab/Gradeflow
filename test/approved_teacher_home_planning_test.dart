@@ -133,6 +133,28 @@ void main() {
         find.byKey(const ValueKey('home-needs-attention-list')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'Your week uses side-by-side triage and timeline with status badges on desktop',
+      (tester) async {
+    _setViewport(tester, const Size(1440, 900));
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    await _pumpHome(tester, [
+      _item('Overdue cover', today.subtract(const Duration(days: 2)),
+          kind: 'task'),
+      _item('Club Time', today.add(const Duration(days: 1)),
+          kind: 'school_event'),
+    ]);
+
+    expect(find.text('1 overdue'), findsOneWidget);
+    expect(find.text('1 upcoming'), findsOneWidget);
+    final tasks = find.byKey(const ValueKey('home-needs-attention-list'));
+    final events = find.byKey(const ValueKey('home-coming-up-list'));
+    expect(tester.getTopLeft(events).dx,
+        greaterThan(tester.getTopLeft(tasks).dx));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 void _setViewport(WidgetTester tester, Size size) {

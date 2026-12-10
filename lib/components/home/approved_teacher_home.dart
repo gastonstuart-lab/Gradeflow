@@ -795,20 +795,72 @@ class ApprovedTeacherHome extends StatelessWidget {
   String _shortPlanningDate(DateTime date) =>
       '${date.day} ${_months[date.month - 1].substring(0, 3)}';
 
-  Widget _planningLine(
+  String _monthAbbr(DateTime date) =>
+      _months[date.month - 1].substring(0, 3).toUpperCase();
+
+  Widget _planningBadge(
     BuildContext context, {
-    required IconData icon,
+    required String label,
     required Color accent,
+  }) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: _dark(context) ? 0.20 : 0.11),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: accent.withValues(alpha: _dark(context) ? 0.34 : 0.22),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: accent,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+
+  Widget _triageTaskRow(
+    BuildContext context, {
     required String title,
     required String dateLabel,
-  }) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
+    required bool overdue,
+  }) {
+    final accent = overdue
+        ? (_dark(context) ? const Color(0xfff5a65b) : const Color(0xffc05b1c))
+        : (_dark(context) ? const Color(0xff5eead4) : const Color(0xff0f766e));
+    final surface = _dark(context)
+        ? Colors.white.withValues(alpha: overdue ? 0.05 : 0.03)
+        : (overdue ? const Color(0xfffff7ed) : const Color(0xfff4f8fb));
+    final border = overdue
+        ? accent.withValues(alpha: _dark(context) ? 0.28 : 0.22)
+        : (_dark(context)
+            ? Colors.white.withValues(alpha: 0.08)
+            : const Color(0xffe1ebf3));
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: border),
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 17, color: accent),
-            const SizedBox(width: 10),
+            Container(
+              width: 3,
+              height: 28,
+              margin: const EdgeInsets.only(top: 2, right: 8),
+              decoration: BoxDecoration(
+                color: accent,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,20 +872,149 @@ class ApprovedTeacherHome extends StatelessWidget {
                     style: TextStyle(
                       color: _text(context),
                       fontWeight: FontWeight.w600,
-                      fontSize: 13.5,
+                      fontSize: 12.5,
+                      height: 1.25,
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    dateLabel,
-                    style: TextStyle(color: _subtle(context), fontSize: 11.5),
+                  Row(
+                    children: [
+                      Icon(
+                        overdue
+                            ? Icons.schedule_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 12,
+                        color: accent,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          dateLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: overdue ? accent : _subtle(context),
+                            fontSize: 11,
+                            fontWeight:
+                                overdue ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
+
+  Widget _timelineEventRow(
+    BuildContext context, {
+    required DateTime start,
+    DateTime? end,
+    required bool isSchoolEvent,
+    required String title,
+    required String subtitle,
+    required bool isLast,
+  }) {
+    final accent = isSchoolEvent
+        ? (_dark(context) ? const Color(0xff38bdf8) : const Color(0xff0e7490))
+        : (_dark(context) ? const Color(0xff818cf8) : const Color(0xff4f46e5));
+    final chipBg = _dark(context)
+        ? accent.withValues(alpha: 0.16)
+        : accent.withValues(alpha: 0.09);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLast ? 2 : 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            decoration: BoxDecoration(
+              color: chipBg,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: accent.withValues(alpha: _dark(context) ? 0.30 : 0.18),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${start.day}',
+                  style: TextStyle(
+                    color: _text(context),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    height: 1.05,
+                  ),
+                ),
+                Text(
+                  _monthAbbr(start),
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _text(context),
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                    height: 1.25,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Icon(
+                      isSchoolEvent
+                          ? Icons.school_outlined
+                          : Icons.event_note_outlined,
+                      size: 12,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        end == null
+                            ? subtitle
+                            : '${_shortPlanningDate(start)} – ${_shortPlanningDate(end)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _subtle(context),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _reminders(BuildContext context, DateTime now,
       {required bool bounded}) {
@@ -842,6 +1023,8 @@ class ApprovedTeacherHome extends StatelessWidget {
     final upcoming =
         HomePlanningSummary.comingUp(reminders, now, limit: bounded ? null : 4);
     final today = DateTime(now.year, now.month, now.day);
+    final overdueCount =
+        tasks.where((task) => task.timestamp.isBefore(today)).length;
     final attention = _planningSection(
       context,
       bounded: bounded,
@@ -850,16 +1033,21 @@ class ApprovedTeacherHome extends StatelessWidget {
       title: 'Needs attention',
       emptyMessage: 'No urgent tasks. Add to-dos in Planner.',
       count: tasks.length,
+      badgeAccent: overdueCount > 0
+          ? (_dark(context) ? const Color(0xfff5a65b) : const Color(0xffc05b1c))
+          : (_dark(context)
+              ? const Color(0xff5eead4)
+              : const Color(0xff0f766e)),
       itemAt: (index) {
         final task = tasks[index];
-        return _planningLine(
+        final overdue = task.timestamp.isBefore(today);
+        return _triageTaskRow(
           context,
-          icon: Icons.check_circle_outline,
-          accent: const Color(0xffb17620),
           title: task.text,
-          dateLabel: task.timestamp.isBefore(today)
+          dateLabel: overdue
               ? 'Overdue · ${_shortPlanningDate(task.timestamp)}'
               : 'Due ${_shortPlanningDate(task.timestamp)}',
+          overdue: overdue,
         );
       },
     );
@@ -871,18 +1059,18 @@ class ApprovedTeacherHome extends StatelessWidget {
       title: 'Coming up · next 14 days',
       emptyMessage: 'No upcoming school events or other dated reminders.',
       count: upcoming.length,
+      badgeAccent:
+          _dark(context) ? const Color(0xff38bdf8) : const Color(0xff0e7490),
       itemAt: (index) {
         final event = upcoming[index];
-        return _planningLine(
+        return _timelineEventRow(
           context,
-          icon: event.isSchoolEvent
-              ? Icons.school_outlined
-              : Icons.event_note_outlined,
-          accent: const Color(0xff16829a),
+          start: event.timestamp,
+          end: event.endDate,
+          isSchoolEvent: event.isSchoolEvent,
           title: event.text,
-          dateLabel: event.endDate == null
-              ? _shortPlanningDate(event.timestamp)
-              : '${_shortPlanningDate(event.timestamp)} – ${_shortPlanningDate(event.endDate!)}',
+          subtitle: event.isSchoolEvent ? 'School event' : 'Planned reminder',
+          isLast: index == upcoming.length - 1,
         );
       },
     );
@@ -902,9 +1090,70 @@ class ApprovedTeacherHome extends StatelessWidget {
                   : 'Planner information unavailable'),
             )
           else ...[
-            if (bounded) Expanded(child: attention) else attention,
-            Divider(height: bounded ? 10 : 22),
-            if (bounded) Expanded(child: comingUp) else comingUp,
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (overdueCount > 0)
+                  _planningBadge(
+                    context,
+                    label: '$overdueCount overdue',
+                    accent: _dark(context)
+                        ? const Color(0xfff5a65b)
+                        : const Color(0xffc05b1c),
+                  )
+                else if (tasks.isNotEmpty)
+                  _planningBadge(
+                    context,
+                    label: '${tasks.length} to-do',
+                    accent: _dark(context)
+                        ? const Color(0xff5eead4)
+                        : const Color(0xff0f766e),
+                  ),
+                _planningBadge(
+                  context,
+                  label:
+                      '${upcoming.length} upcoming',
+                  accent: _dark(context)
+                      ? const Color(0xff38bdf8)
+                      : const Color(0xff0e7490),
+                ),
+              ],
+            ),
+            SizedBox(height: bounded ? 6 : 10),
+            if (bounded)
+              Expanded(
+                child: LayoutBuilder(builder: (context, constraints) {
+                  if (constraints.maxWidth < 340) {
+                    return Column(
+                      children: [
+                        Expanded(child: attention),
+                        const Divider(height: 10),
+                        Expanded(child: comingUp),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: attention),
+                      VerticalDivider(
+                        width: 18,
+                        thickness: 1,
+                        color: _dark(context)
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : const Color(0xffdce8f3),
+                      ),
+                      Expanded(child: comingUp),
+                    ],
+                  );
+                }),
+              )
+            else ...[
+              attention,
+              const Divider(height: 22),
+              comingUp,
+            ],
           ],
           if (bounded && (loading || !remindersAvailable)) const Spacer(),
           if (!bounded) const SizedBox(height: 10),
@@ -935,6 +1184,7 @@ class ApprovedTeacherHome extends StatelessWidget {
     required String title,
     required String emptyMessage,
     required int count,
+    required Color badgeAccent,
     required Widget Function(int) itemAt,
   }) {
     final empty = Padding(
@@ -949,19 +1199,33 @@ class ApprovedTeacherHome extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
-          Icon(icon, size: 18, color: _subtle(context)),
-          const SizedBox(width: 8),
+          Icon(icon, size: 16, color: badgeAccent),
+          const SizedBox(width: 6),
           Expanded(
             child: Text(
               title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: _text(context),
                 fontWeight: FontWeight.w800,
-                fontSize: 14,
+                fontSize: 13,
               ),
             ),
           ),
+          if (count > 0) ...[
+            const SizedBox(width: 6),
+            Text(
+              '$count',
+              style: TextStyle(
+                color: _subtle(context),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ]),
+        SizedBox(height: bounded ? 6 : 8),
         if (bounded)
           Expanded(
             child: _PlanningList(
