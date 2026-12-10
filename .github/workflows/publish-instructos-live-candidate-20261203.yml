@@ -131,7 +131,8 @@ jobs:
             test/classroom_surface_test.dart \
             test/connected_academic_classroom_test.dart \
             test/grading_period_participation_store_test.dart
-          flutter build web --release --no-wasm-dry-run --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true
+          flutter test --no-pub --platform chrome test/whiteboard_workspace_browser_test.dart
+          flutter build web --release --no-wasm-dry-run --no-pub --dart-define=GRADEFLOW_LIVE_CLASSROOM_V2=true --dart-define=GRADEFLOW_CLOUD_GRADING_PERIODS=true --dart-define=GRADEFLOW_CLOUD_CLASSROOM_PARTICIPATION=true --dart-define=GRADEFLOW_STUDIO_RELEASE="$GITHUB_SHA"
           npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
           npm --prefix teacher-tools-preview run build
           rm -rf build/web/teaching-studio

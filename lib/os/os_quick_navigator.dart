@@ -240,7 +240,11 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
     final route = dest.route;
     if (router != null && route != null) {
       if (dest.id == QuickNavigatorId.whiteboard) {
-        final activeClassId = (controller.activeClassId ?? '').trim();
+        // Retain the last selected class when opening from a non-class workspace.
+        final activeClassId = (controller.activeClassId ??
+                controller.lastSelectedClassId ??
+                '')
+            .trim();
         final target = Uri(
           path: route,
           queryParameters: {

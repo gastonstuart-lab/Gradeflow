@@ -16,6 +16,7 @@ flutter test test/native_period_review_test.dart
 flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --target lib/main.dart --base-href / \
   --dart-define=GRADEFLOW_EXISTING_PROJECT_PREVIEW=true \
   --dart-define=GRADEFLOW_EXISTING_PROJECT_PREVIEW_CHANNEL=classroom-experience-review \
-  --dart-define=GRADEFLOW_SYNTHETIC_REVIEW_ONLY=true
+  --dart-define=GRADEFLOW_SYNTHETIC_REVIEW_ONLY=true \
+  --dart-define=GRADEFLOW_STUDIO_RELEASE="$(git rev-parse HEAD)"
 sed -i '/<meta name="google-signin-client_id"/d' build/web/index.html
 bash scripts/package-classroom-preview.sh
