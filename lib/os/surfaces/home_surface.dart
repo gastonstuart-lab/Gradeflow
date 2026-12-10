@@ -8309,35 +8309,6 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                             onOpenStudio: onOpenStudio,
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 9,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cardBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: cardBorder),
-                          ),
-                          child: Wrap(
-                            spacing: 12,
-                            runSpacing: 4,
-                            alignment: WrapAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Private messages, reminders, personal links, and grades are hidden.',
-                                style:
-                                    TextStyle(fontSize: 12, color: mutedColor),
-                              ),
-                              Text(
-                                'Alt+P to toggle',
-                                style:
-                                    TextStyle(fontSize: 12, color: mutedColor),
-                              ),
-                            ],
-                          ),
-                        ),
                       ],
                     ),
                   ),
