@@ -535,9 +535,17 @@ class _HomeSurfaceState extends State<HomeSurface> {
       return _HomePresenterView(
         key: const ValueKey('home-presenter-view'),
         primaryClass: primaryClass,
+        classes: classes,
         scheduleMomentTitle: moment?.title,
         isTeachingNow: sequence.current != null,
         todayMoments: todayMoments,
+        onSelectClass: (classId) {
+          setState(() {
+            _selectedHomeClassId = classId;
+            _manualScheduleKey = scheduleKey;
+          });
+          controller.rememberSelectedClass(classId);
+        },
         onOpenClassroom: primaryClass == null
             ? null
             : () {
@@ -551,6 +559,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
               },
         onOpenTools: () => context.go(AppRoutes.osTeach),
         onOpenStudio: () => context.go(AppRoutes.whiteboard),
+        onOpenScreensaver: () => context.go(AppRoutes.osTeach),
         onExitPresenter: () {
           final restoreRoute = controller.exitPresenterMode();
           if (restoreRoute != AppRoutes.osHome) {
@@ -7565,30 +7574,64 @@ class _HomePresenterView extends StatelessWidget {
   const _HomePresenterView({
     super.key,
     required this.primaryClass,
+    required this.classes,
     required this.scheduleMomentTitle,
     required this.isTeachingNow,
     required this.todayMoments,
+    required this.onSelectClass,
     required this.onOpenClassroom,
     required this.onOpenTools,
     required this.onOpenStudio,
+    required this.onOpenScreensaver,
     required this.onExitPresenter,
   });
 
   final Class? primaryClass;
+  final List<Class> classes;
   final String? scheduleMomentTitle;
   final bool isTeachingNow;
   final List<HomeTeachingMoment> todayMoments;
+  final ValueChanged<String> onSelectClass;
   final VoidCallback? onOpenClassroom;
   final VoidCallback onOpenTools;
   final VoidCallback onOpenStudio;
+  final VoidCallback onOpenScreensaver;
   final VoidCallback onExitPresenter;
 
   String _clock(DateTime d) =>
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
+  String _dateLabel(DateTime d) {
+    const weekdays = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    return '${weekdays[d.weekday - 1]} · ${d.day} ${months[d.month - 1]}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final now = DateTime.now();
     final classTitle = primaryClass?.className ?? 'Classroom ready';
     final classMeta = primaryClass == null
         ? 'Open Classroom or Teaching Tools when you are ready to project.'
@@ -7607,7 +7650,7 @@ class _HomePresenterView extends StatelessWidget {
     final mutedColor =
         dark ? Colors.white.withValues(alpha: 0.72) : const Color(0xFF526375);
 
-    Widget buildActionTile({
+    Widget buildLaunchCard({
       required Key key,
       required IconData icon,
       required Color iconBg,
@@ -7618,51 +7661,50 @@ class _HomePresenterView extends StatelessWidget {
     }) {
       return Material(
         color: cardBg,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         child: InkWell(
           key: key,
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           child: Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(color: cardBorder),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
                     color: iconBg,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Icon(icon, color: iconFg, size: 22),
+                  child: Icon(icon, color: iconFg, size: 24),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: onTap == null ? mutedColor : titleColor,
-                        ),
+                const SizedBox(height: 18),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: onTap == null ? mutedColor : titleColor,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: mutedColor),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: mutedColor),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -7671,241 +7713,328 @@ class _HomePresenterView extends StatelessWidget {
       );
     }
 
-    final leftColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF132B42), Color(0xFF1D4A66)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x28132B42),
-                blurRadius: 24,
-                offset: Offset(0, 10),
-              ),
-            ],
+    final clockStageCard = Container(
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0F2537), Color(0xFF164E63)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x280F2537),
+            blurRadius: 28,
+            offset: Offset(0, 12),
           ),
-          child: Column(
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: OSColors.teachAccent.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: OSColors.teachAccent.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Text(
-                      isTeachingNow ? 'TEACHING NOW' : 'PRESENTER READY',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: OSColors.teachAccent,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
               Text(
-                classTitle,
+                _dateLabel(now).toUpperCase(),
                 style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.8,
-                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                  color: Color(0xFF99F6E4),
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               Text(
-                classMeta,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.white.withValues(alpha: 0.78),
+                _clock(now),
+                style: const TextStyle(
+                  fontSize: 60,
+                  height: 1.0,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -2.0,
+                  color: Colors.white,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: OSColors.teachAccent.withValues(alpha: 0.20),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: OSColors.teachAccent.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Text(
+                  isTeachingNow ? 'TEACHING NOW' : 'PRESENTER READY',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                    color: OSColors.teachAccent,
+                  ),
                 ),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final twoCols = constraints.maxWidth >= 420;
-            final tiles = [
-              buildActionTile(
-                key: const ValueKey('home-presenter-classroom-btn'),
-                icon: Icons.event_seat_rounded,
-                iconBg: const Color(0xFFE6F4F3),
-                iconFg: const Color(0xFF0F766E),
-                title: 'Open classroom',
-                subtitle: primaryClass == null
-                    ? 'Select a class first'
-                    : 'Seating map & projector spotlight',
-                onTap: onOpenClassroom,
+          const SizedBox(height: 24),
+          Container(
+            padding: const EdgeInsets.only(top: 20),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
               ),
-              buildActionTile(
-                key: const ValueKey('home-presenter-tools-btn'),
-                icon: Icons.timer_outlined,
-                iconBg: const Color(0xFFEEF2FF),
-                iconFg: const Color(0xFF4338CA),
-                title: 'Timer, picker & poll',
-                subtitle: 'Fullscreen countdown, groups & vote',
-                onTap: onOpenTools,
-              ),
-              buildActionTile(
-                key: const ValueKey('home-presenter-studio-btn'),
-                icon: Icons.draw_rounded,
-                iconBg: const Color(0xFFE0F2FE),
-                iconFg: const Color(0xFF0369A1),
-                title: 'Teaching Studio',
-                subtitle: 'Whiteboard ink & PDF slides',
-                onTap: onOpenStudio,
-              ),
-            ];
-            if (!twoCols) {
-              return Column(
-                children: [
-                  for (var i = 0; i < tiles.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 10),
-                    tiles[i],
-                  ],
-                ],
-              );
-            }
-            return Column(
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(child: tiles[0]),
-                    const SizedBox(width: 12),
-                    Expanded(child: tiles[1]),
-                  ],
+                Text(
+                  classTitle,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.6,
+                    color: Colors.white,
+                  ),
                 ),
-                const SizedBox(height: 12),
-                tiles[2],
+                const SizedBox(height: 4),
+                Text(
+                  classMeta,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Colors.white.withValues(alpha: 0.80),
+                  ),
+                ),
+                if (classes.length > 1) ...[
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in classes)
+                        ChoiceChip(
+                          label: Text(
+                            c.className,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: c.classId == primaryClass?.classId
+                                  ? const Color(0xFF0F2537)
+                                  : Colors.white,
+                            ),
+                          ),
+                          selected: c.classId == primaryClass?.classId,
+                          selectedColor: Colors.white,
+                          backgroundColor:
+                              Colors.white.withValues(alpha: 0.14),
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                          onSelected: (_) => onSelectClass(c.classId),
+                        ),
+                    ],
+                  ),
+                ],
               ],
-            );
-          },
-        ),
-      ],
+            ),
+          ),
+        ],
+      ),
     );
 
-    final rightColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    Widget buildLaunchpadRight({required bool twoCols}) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!twoCols)
+              Column(
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    if (i > 0) const SizedBox(height: 12),
+                    [
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-classroom-btn'),
+                        icon: Icons.event_seat_rounded,
+                        iconBg: const Color(0xFFE6F4F3),
+                        iconFg: const Color(0xFF0F766E),
+                        title: 'Open classroom',
+                        subtitle: primaryClass == null
+                            ? 'Select a class to project'
+                            : 'Seating map & projector-safe spotlight',
+                        onTap: onOpenClassroom,
+                      ),
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-tools-btn'),
+                        icon: Icons.timer_outlined,
+                        iconBg: const Color(0xFFEEF2FF),
+                        iconFg: const Color(0xFF4338CA),
+                        title: 'Timer, picker & poll',
+                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        onTap: onOpenTools,
+                      ),
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-studio-btn'),
+                        icon: Icons.draw_rounded,
+                        iconBg: const Color(0xFFE0F2FE),
+                        iconFg: const Color(0xFF0369A1),
+                        title: 'Teaching Studio',
+                        subtitle: 'Whiteboard ink & PDF lesson slides',
+                        onTap: onOpenStudio,
+                      ),
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-screensaver-btn'),
+                        icon: Icons.groups_rounded,
+                        iconBg: const Color(0xFFFEF3C7),
+                        iconFg: const Color(0xFFB45309),
+                        title: 'Groups & quick poll',
+                        subtitle: 'Random pairs & live classroom vote',
+                        onTap: onOpenScreensaver,
+                      ),
+                    ][i],
+                  ],
+                ],
+              )
+            else ...[
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-classroom-btn'),
+                        icon: Icons.event_seat_rounded,
+                        iconBg: const Color(0xFFE6F4F3),
+                        iconFg: const Color(0xFF0F766E),
+                        title: 'Open classroom',
+                        subtitle: primaryClass == null
+                            ? 'Select a class to project'
+                            : 'Seating map & projector-safe spotlight',
+                        onTap: onOpenClassroom,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-tools-btn'),
+                        icon: Icons.timer_outlined,
+                        iconBg: const Color(0xFFEEF2FF),
+                        iconFg: const Color(0xFF4338CA),
+                        title: 'Timer, picker & poll',
+                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        onTap: onOpenTools,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-studio-btn'),
+                        icon: Icons.draw_rounded,
+                        iconBg: const Color(0xFFE0F2FE),
+                        iconFg: const Color(0xFF0369A1),
+                        title: 'Teaching Studio',
+                        subtitle: 'Whiteboard ink & PDF lesson slides',
+                        onTap: onOpenStudio,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-screensaver-btn'),
+                        icon: Icons.groups_rounded,
+                        iconBg: const Color(0xFFFEF3C7),
+                        iconFg: const Color(0xFFB45309),
+                        title: 'Groups & quick poll',
+                        subtitle: 'Random pairs & live classroom vote',
+                        onTap: onOpenScreensaver,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
         Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: cardBorder),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                'TODAY\'S CLASSES (PROJECTOR-SAFE)',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
-                  color: mutedColor,
-                ),
-              ),
-              const SizedBox(height: 12),
               if (todayMoments.isEmpty)
                 Text(
                   'No upcoming timetable periods.',
-                  style: TextStyle(fontSize: 13, color: mutedColor),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: mutedColor,
+                  ),
                 )
               else
-                for (var i = 0; i < todayMoments.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: i == 0 && isTeachingNow
-                          ? const Color(0xFFE6F4F3)
-                          : (dark
-                              ? Colors.white.withValues(alpha: 0.05)
-                              : const Color(0xFFF6F9FC)),
-                      borderRadius: BorderRadius.circular(12),
-                      border: i == 0 && isTeachingNow
-                          ? Border.all(color: const Color(0xFF99DFD8))
-                          : null,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            todayMoments[i].title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: i == 0 && isTeachingNow
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: i == 0 && isTeachingNow
-                                  ? const Color(0xFF0F4C46)
-                                  : titleColor,
-                            ),
-                          ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < todayMoments.length; i++)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${_clock(todayMoments[i].startAt)}–${_clock(todayMoments[i].endAt)}',
+                        decoration: BoxDecoration(
+                          color: i == 0 && isTeachingNow
+                              ? const Color(0xFFE6F4F3)
+                              : (dark
+                                  ? Colors.white.withValues(alpha: 0.06)
+                                  : const Color(0xFFF1F5F9)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${todayMoments[i].title} · ${_clock(todayMoments[i].startAt)}–${_clock(todayMoments[i].endAt)}',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                             color: i == 0 && isTeachingNow
                                 ? const Color(0xFF0F766E)
-                                : mutedColor,
+                                : titleColor,
                           ),
                         ),
-                      ],
+                      ),
+                  ],
+                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.visibility_off_outlined,
+                    size: 16,
+                    color: Color(0xFF0F766E),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Projector-safe',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F766E),
                     ),
                   ),
                 ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: cardBorder),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.visibility_off_outlined,
-                size: 18,
-                color: Color(0xFF0F766E),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Private messages, reminders, personal links, and grades are hidden.',
-                  style: TextStyle(fontSize: 12, color: mutedColor),
-                ),
               ),
             ],
           ),
@@ -7916,92 +8045,124 @@ class _HomePresenterView extends StatelessWidget {
     return Scaffold(
       backgroundColor: pageBg,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1080),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0F766E).withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color:
-                                const Color(0xFF0F766E).withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+        child: LayoutBuilder(
+          builder: (context, viewport) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(28, 20, 28, 24),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (viewport.maxHeight - 44).clamp(0.0, double.infinity),
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1320),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
                           children: [
-                            const Icon(
-                              Icons.present_to_all_rounded,
-                              size: 15,
-                              color: Color(0xFF0F766E),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F766E)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: const Color(0xFF0F766E)
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.present_to_all_rounded,
+                                    size: 15,
+                                    color: Color(0xFF0F766E),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'PRESENTER MODE',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.6,
+                                      color: dark
+                                          ? OSColors.teachAccent
+                                          : const Color(0xFF0F766E),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'PRESENTER MODE',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.6,
-                                color: dark
-                                    ? OSColors.teachAccent
-                                    : const Color(0xFF0F766E),
+                            const Spacer(),
+                            OutlinedButton.icon(
+                              key: const ValueKey('home-presenter-exit-btn'),
+                              onPressed: onExitPresenter,
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              label: const Text('Exit presenter'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: titleColor,
+                                side: BorderSide(color: cardBorder),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      const Spacer(),
-                      OutlinedButton.icon(
-                        key: const ValueKey('home-presenter-exit-btn'),
-                        onPressed: onExitPresenter,
-                        icon: const Icon(Icons.close_rounded, size: 16),
-                        label: const Text('Exit presenter'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: titleColor,
-                          side: BorderSide(color: cardBorder),
+                        const SizedBox(height: 22),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            if (constraints.maxWidth < 860) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  clockStageCard,
+                                  const SizedBox(height: 16),
+                                  buildLaunchpadRight(
+                                    twoCols: constraints.maxWidth >= 460,
+                                  ),
+                                ],
+                              );
+                            }
+                            return IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(flex: 5, child: clockStageCard),
+                                  const SizedBox(width: 20),
+                                  Expanded(
+                                    flex: 7,
+                                    child: buildLaunchpadRight(twoCols: true),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      if (constraints.maxWidth < 780) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        const SizedBox(height: 18),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            leftColumn,
-                            const SizedBox(height: 14),
-                            rightColumn,
+                            Text(
+                              'Private messages, reminders, personal links, and grades are hidden.',
+                              style: TextStyle(fontSize: 12, color: mutedColor),
+                            ),
+                            Text(
+                              'Alt+P to toggle',
+                              style: TextStyle(fontSize: 12, color: mutedColor),
+                            ),
                           ],
-                        );
-                      }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 7, child: leftColumn),
-                          const SizedBox(width: 16),
-                          Expanded(flex: 5, child: rightColumn),
-                        ],
-                      );
-                    },
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
