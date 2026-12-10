@@ -37,7 +37,14 @@ import 'package:gradeflow/services/dashboard_weather_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/instructos_assistant_service.dart';
 import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
+import 'package:gradeflow/models/personal_link_library.dart';
+import 'package:gradeflow/repositories/personal_link_store.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/services/firebase_service.dart';
+import 'package:gradeflow/services/personal_link_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class HomeSurface extends StatefulWidget {
   const HomeSurface({super.key, this.showClassicTools = false});
@@ -8223,7 +8230,16 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                             );
                           },
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
+                        _PresenterWithinReachBar(
+                          cardBg: cardBg,
+                          cardBorder: cardBorder,
+                          titleColor: titleColor,
+                          mutedColor: mutedColor,
+                          onOpenClassroom: onOpenClassroom,
+                          onOpenStudio: onOpenStudio,
+                        ),
+                        const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -8278,6 +8294,270 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
         ),
         Positioned.fill(child: scaffold),
       ],
+    );
+  }
+}
+
+class _PresenterWithinReachBar extends StatefulWidget {
+  const _PresenterWithinReachBar({
+    required this.cardBg,
+    required this.cardBorder,
+    required this.titleColor,
+    required this.mutedColor,
+    required this.onOpenClassroom,
+    required this.onOpenStudio,
+  });
+
+  final Color cardBg;
+  final Color cardBorder;
+  final Color titleColor;
+  final Color mutedColor;
+  final VoidCallback? onOpenClassroom;
+  final VoidCallback onOpenStudio;
+
+  @override
+  State<_PresenterWithinReachBar> createState() =>
+      _PresenterWithinReachBarState();
+}
+
+class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
+  static const _privateToolIds = {'tool:grades', 'tool:students'};
+  static const _prefsKeyPrefix = 'presenter_within_reach_ids_v1:';
+
+  PersonalLinkController? _linkController;
+  String? _ownerId;
+  Set<String>? _selectedIds;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final owner = Provider.of<AuthService?>(context)?.currentUser?.userId;
+    if (owner == _ownerId) return;
+    _ownerId = owner;
+    _linkController?.dispose();
+    _linkController = null;
+    if (owner != null &&
+        (FirebaseService.isAvailable ||
+            GradeFlowExistingProjectPreview.syntheticOnly)) {
+      _linkController = PersonalLinkController(
+        owner,
+        FirebaseService.isAvailable
+            ? FirestorePersonalLinkStore()
+            : LocalPersonalLinkStore(),
+        isCurrent: () => mounted && _ownerId == owner,
+      );
+      unawaited(_linkController!.load());
+    }
+    unawaited(_loadSelectedIds(owner));
+  }
+
+  @override
+  void dispose() {
+    _linkController?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSelectedIds(String? owner) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList('$_prefsKeyPrefix${owner ?? 'anon'}');
+      if (!mounted || _ownerId != owner) return;
+      setState(() {
+        _selectedIds = saved?.toSet();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveSelectedIds(Set<String> ids) async {
+    setState(() => _selectedIds = ids);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        '$_prefsKeyPrefix${_ownerId ?? 'anon'}',
+        ids.toList(),
+      );
+    } catch (_) {}
+  }
+
+  List<PersonalLink> get _availableLinks {
+    final lib = _linkController?.book ?? PersonalLinkLibrary.initial();
+    return lib.links
+        .where((l) => !_privateToolIds.contains(l.id))
+        .toList(growable: false);
+  }
+
+  List<PersonalLink> get _visibleLinks {
+    final available = _availableLinks;
+    final selected = _selectedIds;
+    if (selected == null) {
+      return available.where((l) => l.pinned).toList(growable: false);
+    }
+    return available
+        .where((l) => selected.contains(l.id))
+        .toList(growable: false);
+  }
+
+  Future<void> _openLink(PersonalLink link) async {
+    if (link.id == 'tool:classroom') {
+      widget.onOpenClassroom?.call();
+      return;
+    }
+    if (link.id == 'tool:whiteboard') {
+      widget.onOpenStudio();
+      return;
+    }
+    final rawUrl = link.url?.trim() ?? '';
+    if (rawUrl.isEmpty) return;
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _chooseLinks() async {
+    final available = _availableLinks;
+    final initial = _selectedIds ??
+        available.where((l) => l.pinned).map((l) => l.id).toSet();
+    final draft = Set<String>.from(initial);
+
+    final saved = await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Within reach (Presenter Mode)'),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Choose which links appear on the projector bar. Grades and student rosters stay hidden.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final link in available)
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(link.name),
+                      subtitle: (link.url ?? '').isNotEmpty
+                          ? Text(
+                              link.url!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : null,
+                      value: draft.contains(link.id),
+                      onChanged: (checked) {
+                        setLocal(() {
+                          if (checked == true) {
+                            draft.add(link.id);
+                          } else {
+                            draft.remove(link.id);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, draft),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != null && mounted) {
+      await _saveSelectedIds(saved);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _linkController;
+    return ListenableBuilder(
+      listenable: controller ?? ChangeNotifier(),
+      builder: (context, _) {
+        final links = _visibleLinks;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: widget.cardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: widget.cardBorder),
+          ),
+          child: Row(
+            children: [
+              Text(
+                'WITHIN REACH',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.9,
+                  color: widget.mutedColor,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: links.isEmpty
+                    ? Text(
+                        'No links selected for Presenter Mode.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: widget.mutedColor,
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < links.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 8),
+                              ActionChip(
+                                avatar: Icon(
+                                  links[i].id == 'tool:classroom'
+                                      ? Icons.event_seat_rounded
+                                      : links[i].id == 'tool:whiteboard'
+                                          ? Icons.draw_rounded
+                                          : Icons.open_in_new_rounded,
+                                  size: 15,
+                                  color: const Color(0xFF0F766E),
+                                ),
+                                label: Text(
+                                  links[i].name,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: widget.titleColor,
+                                  ),
+                                ),
+                                onPressed: () => _openLink(links[i]),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 10),
+              TextButton.icon(
+                key: const ValueKey('presenter-choose-links-btn'),
+                onPressed: _chooseLinks,
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: const Text('Choose links'),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
