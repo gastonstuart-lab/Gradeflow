@@ -15,11 +15,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 import 'package:gradeflow/widgets/teacher_appearance_studio.dart';
 import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/components/home/teacher_home_integration_panel.dart';
 import 'package:gradeflow/components/home/home_teaching_class_context.dart';
+import 'package:gradeflow/components/home/presenter_lesson_card.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_app_model.dart';
@@ -36,7 +38,17 @@ import 'package:gradeflow/services/dashboard_weather_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/instructos_assistant_service.dart';
 import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
+import 'package:gradeflow/components/home/personal_link_editor.dart';
+import 'package:gradeflow/components/home/presenter_link_selection.dart';
+import 'package:gradeflow/integrations/connected_destinations.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
+import 'package:gradeflow/models/personal_link_library.dart';
+import 'package:gradeflow/repositories/personal_link_store.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/services/firebase_service.dart';
+import 'package:gradeflow/services/personal_link_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class HomeSurface extends StatefulWidget {
   const HomeSurface({super.key, this.showClassicTools = false});
@@ -527,10 +539,48 @@ class _HomeSurfaceState extends State<HomeSurface> {
       lastRoutedClassId: controller.lastSelectedClassId,
     );
     if (controller.presenterMode) {
+      final todayMoments = [
+        if (sequence.current != null) sequence.current!,
+        if (sequence.next != null) sequence.next!,
+        if (sequence.following != null) sequence.following!,
+      ];
+      // The timetable and the manually selected teaching class are separate.
+      DateTime? previousLessonEnd;
+      if (timetable != null) {
+        final day = DateTime(now.year, now.month, now.day);
+        for (final entry in timetable.classes) {
+          if (entry.dayOfWeek != now.weekday - 1 ||
+              entry.startMinutes < 0 ||
+              entry.endMinutes > 1440 ||
+              entry.endMinutes <= entry.startMinutes) {
+            continue;
+          }
+          final end = day.add(Duration(minutes: entry.endMinutes));
+          if (!end.isAfter(now) &&
+              (previousLessonEnd == null || end.isAfter(previousLessonEnd))) {
+            previousLessonEnd = end;
+          }
+        }
+      }
       return _HomePresenterView(
         key: const ValueKey('home-presenter-view'),
         primaryClass: primaryClass,
-        scheduleMomentTitle: moment?.title,
+        classes: classes.where((c) =>
+            c.teacherId == signedInTeacherId && !c.isArchived).toList(),
+        sequence: sequence,
+        scheduledClass: sequence.current == null ? null : scheduledClass,
+        nextClass: resolveScheduledTeachingClass(
+            sequence.next, classes, signedInTeacherId),
+        previousLessonEnd: previousLessonEnd,
+        isTeachingNow: sequence.current != null,
+        todayMoments: todayMoments,
+        onSelectClass: (classId) {
+          setState(() {
+            _selectedHomeClassId = classId;
+            _manualScheduleKey = scheduleKey;
+          });
+          controller.rememberSelectedClass(classId);
+        },
         onOpenClassroom: primaryClass == null
             ? null
             : () {
@@ -542,8 +592,26 @@ class _HomeSurfaceState extends State<HomeSurface> {
                   ).toString(),
                 );
               },
-        onOpenTools: () => context.go(AppRoutes.osTeach),
-        onOpenStudio: () => context.go(AppRoutes.whiteboard),
+        onOpenTools: () {
+          if (primaryClass != null) {
+            controller.rememberSelectedClass(primaryClass.classId);
+            controller.setSurface(OSSurface.teach, classId: primaryClass.classId);
+          }
+          context.go(AppRoutes.osTeach);
+        },
+        onOpenStudio: () {
+          if (primaryClass != null) {
+            controller.rememberSelectedClass(primaryClass.classId);
+          }
+          context.go(AppRoutes.whiteboard);
+        },
+        onOpenScreensaver: () {
+          if (primaryClass != null) {
+            controller.rememberSelectedClass(primaryClass.classId);
+            controller.setSurface(OSSurface.teach, classId: primaryClass.classId);
+          }
+          context.go(AppRoutes.osTeach);
+        },
         onExitPresenter: () {
           final restoreRoute = controller.exitPresenterMode();
           if (restoreRoute != AppRoutes.osHome) {
@@ -7554,188 +7622,1003 @@ String _trimLine(String value, int maxLength) {
 }
 
 
-class _HomePresenterView extends StatelessWidget {
+class _HomePresenterView extends StatefulWidget {
   const _HomePresenterView({
     super.key,
     required this.primaryClass,
-    required this.scheduleMomentTitle,
+    required this.classes,
+    required this.sequence,
+    required this.scheduledClass,
+    required this.nextClass,
+    required this.previousLessonEnd,
+    required this.isTeachingNow,
+    required this.todayMoments,
+    required this.onSelectClass,
     required this.onOpenClassroom,
     required this.onOpenTools,
     required this.onOpenStudio,
+    required this.onOpenScreensaver,
     required this.onExitPresenter,
   });
 
   final Class? primaryClass;
-  final String? scheduleMomentTitle;
+  final List<Class> classes;
+  final HomeTeachingSequence sequence;
+  final Class? scheduledClass;
+  final Class? nextClass;
+  final DateTime? previousLessonEnd;
+  final bool isTeachingNow;
+  final List<HomeTeachingMoment> todayMoments;
+  final ValueChanged<String> onSelectClass;
   final VoidCallback? onOpenClassroom;
   final VoidCallback onOpenTools;
   final VoidCallback onOpenStudio;
+  final VoidCallback onOpenScreensaver;
   final VoidCallback onExitPresenter;
 
   @override
-  Widget build(BuildContext context) {
-    final classTitle = primaryClass?.className ?? 'Classroom ready';
-    final classMeta = primaryClass == null
-        ? 'Open Classroom or Teaching Tools when you are ready to project.'
-        : [
-            if ((primaryClass?.subject ?? '').trim().isNotEmpty)
-              primaryClass!.subject,
-            if ((scheduleMomentTitle ?? '').trim().isNotEmpty)
-              scheduleMomentTitle!,
-          ].join(' · ');
+  State<_HomePresenterView> createState() => _HomePresenterViewState();
+}
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0A0F18),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Container(
-                padding: const EdgeInsets.all(28),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF111A2B),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.10),
+class _HomePresenterViewState extends State<_HomePresenterView> {
+  static final ValueNotifier<Offset?> _presenterPointer =
+      ValueNotifier<Offset?>(null);
+
+  Timer? _clockTimer;
+  int _lastMinute = DateTime.now().minute;
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      final currentMinute = DateTime.now().minute;
+      if (currentMinute != _lastMinute && mounted) {
+        setState(() {
+          _lastMinute = currentMinute;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
+
+  String _clock(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final primaryClass = widget.primaryClass;
+    final classes = widget.classes;
+    final isTeachingNow = widget.isTeachingNow;
+    final todayMoments = widget.todayMoments;
+    final onSelectClass = widget.onSelectClass;
+    final onOpenClassroom = widget.onOpenClassroom;
+    final onOpenTools = widget.onOpenTools;
+    final onOpenStudio = widget.onOpenStudio;
+    final onOpenScreensaver = widget.onOpenScreensaver;
+    final onExitPresenter = widget.onExitPresenter;
+
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final appearance = Provider.of<TeacherAppearanceController?>(context);
+    final hasAmbient = TeacherAppearanceController.hasVisibleAmbient(appearance);
+    final now = DateTime.now();
+    final pageBg = dark ? const Color(0xFF0B1320) : const Color(0xFFEEF6FB);
+    final cardBg = dark
+        ? const Color(0xFF131E30).withValues(alpha: hasAmbient ? 0.78 : 1.0)
+        : Colors.white.withValues(alpha: hasAmbient ? 0.80 : 1.0);
+    final cardBorder = dark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: hasAmbient ? 0.82 : 1.0);
+    final fallbackBorder =
+        dark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFD8E4EC);
+    final effectiveBorder = hasAmbient ? cardBorder : fallbackBorder;
+    final titleColor = dark ? Colors.white : const Color(0xFF0F172A);
+    final mutedColor =
+        dark ? Colors.white.withValues(alpha: 0.72) : const Color(0xFF526375);
+
+    Widget buildLaunchCard({
+      required Key key,
+      required IconData icon,
+      required Color iconBg,
+      required Color iconFg,
+      required String title,
+      required String subtitle,
+      required String badge,
+      required VoidCallback? onTap,
+    }) {
+      final cardContent = Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: effectiveBorder, width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.22 : 0.06),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, color: iconFg, size: 24),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (dark ? Colors.white : iconFg).withValues(alpha: 0.09),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badge,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: dark ? Colors.white70 : iconFg,
+                    ),
                   ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: onTap == null ? mutedColor : titleColor,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: mutedColor),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 18,
+                  color: onTap == null ? mutedColor : iconFg,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: hasAmbient ? 14 : 0,
+            sigmaY: hasAmbient ? 14 : 0,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: key,
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(24),
+              child: cardContent,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final clockStageCard = PresenterLessonCard(
+      now: now,
+      sequence: widget.sequence,
+      scheduledClass: widget.scheduledClass,
+      nextClass: widget.nextClass,
+      previousLessonEnd: widget.previousLessonEnd,
+      selectedClass: primaryClass,
+      classes: classes,
+      onSelectClass: onSelectClass,
+    );
+
+    Widget buildLaunchpadRight({required bool twoCols}) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!twoCols)
+              Column(
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    if (i > 0) const SizedBox(height: 12),
+                    [
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-classroom-btn'),
+                        icon: Icons.event_seat_rounded,
+                        iconBg: const Color(0xFFE6F4F3),
+                        iconFg: const Color(0xFF0F766E),
+                        title: 'Open classroom',
+                        subtitle: primaryClass == null
+                            ? 'Select a class to project'
+                            : 'Seating map & projector-safe spotlight',
+                        badge: 'Seating · Map',
+                        onTap: onOpenClassroom,
+                      ),
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-tools-btn'),
+                        icon: Icons.timer_outlined,
+                        iconBg: const Color(0xFFEEF2FF),
+                        iconFg: const Color(0xFF4338CA),
+                        title: 'Timer, picker & poll',
+                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        badge: '1m · 3m · 5m',
+                        onTap: onOpenTools,
+                      ),
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-studio-btn'),
+                        icon: Icons.draw_rounded,
+                        iconBg: const Color(0xFFE0F2FE),
+                        iconFg: const Color(0xFF0369A1),
+                        title: 'Teaching Studio',
+                        subtitle: 'Whiteboard ink & PDF lesson slides',
+                        badge: 'Ink · PDF',
+                        onTap: onOpenStudio,
+                      ),
+                      buildLaunchCard(
+                        key: const ValueKey('home-presenter-screensaver-btn'),
+                        icon: Icons.groups_rounded,
+                        iconBg: const Color(0xFFFEF3C7),
+                        iconFg: const Color(0xFFB45309),
+                        title: 'Groups & quick poll',
+                        subtitle: 'Random pairs & live classroom vote',
+                        badge: 'Pairs · Vote',
+                        onTap: onOpenScreensaver,
+                      ),
+                    ][i],
+                  ],
+                ],
+              )
+            else ...[
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-classroom-btn'),
+                        icon: Icons.event_seat_rounded,
+                        iconBg: const Color(0xFFE6F4F3),
+                        iconFg: const Color(0xFF0F766E),
+                        title: 'Open classroom',
+                        subtitle: primaryClass == null
+                            ? 'Select a class to project'
+                            : 'Seating map & projector-safe spotlight',
+                        badge: 'Seating · Map',
+                        onTap: onOpenClassroom,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-tools-btn'),
+                        icon: Icons.timer_outlined,
+                        iconBg: const Color(0xFFEEF2FF),
+                        iconFg: const Color(0xFF4338CA),
+                        title: 'Timer, picker & poll',
+                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        badge: '1m · 3m · 5m',
+                        onTap: onOpenTools,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-studio-btn'),
+                        icon: Icons.draw_rounded,
+                        iconBg: const Color(0xFFE0F2FE),
+                        iconFg: const Color(0xFF0369A1),
+                        title: 'Teaching Studio',
+                        subtitle: 'Whiteboard ink & PDF lesson slides',
+                        badge: 'Ink · PDF',
+                        onTap: onOpenStudio,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: buildLaunchCard(
+                        key: const ValueKey('home-presenter-screensaver-btn'),
+                        icon: Icons.groups_rounded,
+                        iconBg: const Color(0xFFFEF3C7),
+                        iconFg: const Color(0xFFB45309),
+                        title: 'Groups & quick poll',
+                        subtitle: 'Random pairs & live classroom vote',
+                        badge: 'Pairs · Vote',
+                        onTap: onOpenScreensaver,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cardBorder),
+          ),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (todayMoments.isEmpty)
+                Text(
+                  'No upcoming timetable periods.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: mutedColor,
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < todayMoments.length; i++)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: i == 0 && isTeachingNow
+                              ? const Color(0xFFE6F4F3)
+                              : (dark
+                                  ? Colors.white.withValues(alpha: 0.06)
+                                  : const Color(0xFFF1F5F9)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${todayMoments[i].title} · ${_clock(todayMoments[i].startAt)}–${_clock(todayMoments[i].endAt)}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: i == 0 && isTeachingNow
+                                ? const Color(0xFF0F766E)
+                                : titleColor,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.visibility_off_outlined,
+                    size: 16,
+                    color: Color(0xFF0F766E),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Projector-safe',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F766E),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final scaffold = Scaffold(
+      backgroundColor: hasAmbient ? Colors.transparent : pageBg,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, viewport) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(28, 20, 28, 24),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (viewport.maxHeight - 44).clamp(0.0, double.infinity),
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1320),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: OSColors.teachAccent.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color:
-                                  OSColors.teachAccent.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.present_to_all_rounded,
-                                size: 15,
-                                color: OSColors.teachAccent,
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
                               ),
-                              SizedBox(width: 6),
-                              Text(
-                                'PRESENTER',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.8,
-                                  color: OSColors.teachAccent,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F766E)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: const Color(0xFF0F766E)
+                                      .withValues(alpha: 0.35),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        const Spacer(),
-                        OutlinedButton.icon(
-                          key: const ValueKey('home-presenter-exit-btn'),
-                          onPressed: onExitPresenter,
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                          label: const Text('Exit presenter'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.22),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.present_to_all_rounded,
+                                    size: 15,
+                                    color: Color(0xFF0F766E),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'PRESENTER MODE',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.6,
+                                      color: dark
+                                          ? OSColors.teachAccent
+                                          : const Color(0xFF0F766E),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                            const Spacer(),
+                            OutlinedButton.icon(
+                              key: const ValueKey('home-presenter-exit-btn'),
+                              onPressed: onExitPresenter,
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              label: const Text('Exit presenter'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: titleColor,
+                                side: BorderSide(color: cardBorder),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            if (constraints.maxWidth < 860) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  clockStageCard,
+                                  const SizedBox(height: 16),
+                                  buildLaunchpadRight(
+                                    twoCols: constraints.maxWidth >= 460,
+                                  ),
+                                ],
+                              );
+                            }
+                            return IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(flex: 5, child: clockStageCard),
+                                  const SizedBox(width: 20),
+                                  Expanded(
+                                    flex: 7,
+                                    child: buildLaunchpadRight(twoCols: true),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 18),
+                        Center(
+                          child: _PresenterWithinReachBar(
+                            cardBg: cardBg,
+                            cardBorder: effectiveBorder,
+                            titleColor: titleColor,
+                            mutedColor: mutedColor,
+                            hasAmbient: hasAmbient,
+                            onOpenClassroom: onOpenClassroom,
+                            onOpenStudio: onOpenStudio,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 22),
-                    Text(
-                      classTitle,
-                      style: const TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    if (!hasAmbient) return scaffold;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ColoredBox(color: pageBg),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: TeacherAppearanceOverlay(
+              pointer: _presenterPointer,
+              attenuation: 0.95,
+            ),
+          ),
+        ),
+        Positioned.fill(child: scaffold),
+      ],
+    );
+  }
+}
+
+class _PresenterWithinReachBar extends StatefulWidget {
+  const _PresenterWithinReachBar({
+    required this.cardBg,
+    required this.cardBorder,
+    required this.titleColor,
+    required this.mutedColor,
+    required this.hasAmbient,
+    required this.onOpenClassroom,
+    required this.onOpenStudio,
+  });
+
+  final Color cardBg;
+  final Color cardBorder;
+  final Color titleColor;
+  final Color mutedColor;
+  final bool hasAmbient;
+  final VoidCallback? onOpenClassroom;
+  final VoidCallback onOpenStudio;
+
+  @override
+  State<_PresenterWithinReachBar> createState() =>
+      _PresenterWithinReachBarState();
+}
+
+class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
+  static const _prefsKeyPrefix = 'presenter_within_reach_ids_v1:';
+
+  final ChangeNotifier _fallbackListenable = ChangeNotifier();
+  PersonalLinkController? _linkController;
+  String? _ownerId;
+  Set<String>? _selectedIds;
+  bool _selectionLoaded = false;
+  int _ownerGeneration = 0;
+
+  bool _isOwner(String? owner, int generation) =>
+      mounted && _ownerId == owner && _ownerGeneration == generation &&
+      context.read<AuthService?>()?.currentUser?.userId == owner;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final owner = Provider.of<AuthService?>(context)?.currentUser?.userId;
+    if (owner == _ownerId && _ownerGeneration != 0) return;
+    _ownerId = owner;
+    final generation = ++_ownerGeneration;
+    _selectedIds = null;
+    _selectionLoaded = false;
+    _linkController?.dispose();
+    _linkController = null;
+    if (owner != null &&
+        (FirebaseService.isAvailable ||
+            GradeFlowExistingProjectPreview.syntheticOnly)) {
+      _linkController = PersonalLinkController(
+        owner,
+        FirebaseService.isAvailable
+            ? FirestorePersonalLinkStore()
+            : LocalPersonalLinkStore(),
+        isCurrent: () => _isOwner(owner, generation),
+      );
+      unawaited(_linkController!.load());
+    }
+    unawaited(_loadSelectedIds(owner, generation));
+  }
+
+  @override
+  void dispose() {
+    _linkController?.dispose();
+    _fallbackListenable.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSelectedIds(String? owner, int generation) async {
+    Set<String>? saved;
+    try {
+      if (owner != null) {
+        final prefs = await SharedPreferences.getInstance();
+        saved = prefs.getStringList('$_prefsKeyPrefix$owner')?.toSet();
+      }
+    } catch (_) {
+      // A failed read falls back to safe built-ins only.
+    }
+    if (!_isOwner(owner, generation)) return;
+    setState(() {
+      _selectedIds = saved;
+      _selectionLoaded = true;
+    });
+  }
+
+  Future<void> _saveSelectedIds(
+      Set<String> ids, String? owner, int generation) async {
+    if (!_isOwner(owner, generation) || owner == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!_isOwner(owner, generation)) return;
+      final ok = await prefs.setStringList('$_prefsKeyPrefix$owner', ids.toList());
+      if (!ok) throw StateError('Selection was not saved');
+      if (_isOwner(owner, generation)) {
+        setState(() => _selectedIds = ids);
+      }
+    } catch (_) {
+      if (_isOwner(owner, generation)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save Presenter links. Try again.')),
+        );
+      }
+    }
+  }
+
+  List<PersonalLink> get _availableLinks => presenterEligibleLinks(
+      _linkController?.book ?? PersonalLinkLibrary.initial());
+
+  List<PersonalLink> get _visibleLinks {
+    if (!_selectionLoaded || _ownerId == null) return const [];
+    return presenterVisibleLinks(
+        _linkController?.book ?? PersonalLinkLibrary.initial(), _selectedIds);
+  }
+
+  Future<void> _openLink(PersonalLink link) async {
+    if (!_isOwner(_ownerId, _ownerGeneration) ||
+        !_visibleLinks.any((item) => item.id == link.id)) return;
+    if (link.id == 'tool:classroom') {
+      widget.onOpenClassroom?.call();
+      return;
+    }
+    if (link.id == 'tool:studio') {
+      widget.onOpenStudio();
+      return;
+    }
+    final owner = _ownerId;
+    final generation = _ownerGeneration;
+    try {
+      final connected = link.id == 'tool:ied'
+          ? ConnectedDestinations.iedStudio
+          : link.id == 'tool:science'
+              ? ConnectedDestinations.iedScienceHub
+              : null;
+      final bool opened;
+      if (connected != null) {
+        opened = await ConnectedDestinationLauncher().open(connected) ==
+            ConnectedDestinationLaunchResult.opened;
+      } else {
+        opened = await launchUrl(PersonalLinkLibrary.website(link.url ?? ''),
+            mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank');
+      }
+      if (!opened) throw StateError('Could not open link');
+    } catch (_) {
+      if (_isOwner(owner, generation)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open this link.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _chooseLinks() async {
+    final owner = _ownerId;
+    final generation = _ownerGeneration;
+    final auth = context.read<AuthService?>();
+    final controller = _linkController;
+    if (owner == null || !_selectionLoaded || !_isOwner(owner, generation)) return;
+    final draft = Set<String>.from(_selectedIds ?? presenterDefaultLinkIds);
+    var query = '';
+
+    Widget guard(Widget Function() builder) {
+      if (auth == null) return const SizedBox.shrink();
+      return ListenableBuilder(
+        listenable: auth,
+        builder: (context, _) => _isOwner(owner, generation)
+            ? builder()
+            : AlertDialog(
+                title: const Text('Account changed'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+      );
+    }
+
+    final saved = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => guard(() => ListenableBuilder(
+        listenable: controller ?? _fallbackListenable,
+        builder: (_, __) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final links = _availableLinks.where((link) =>
+                link.name.toLowerCase().contains(query.toLowerCase()) ||
+                link.category.toLowerCase().contains(query.toLowerCase())).toList();
+
+            Widget choice(PersonalLink link) => CheckboxListTile(
+              key: ValueKey('presenter-link-choice:${link.id}'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              secondary: PersonalLinkSymbol(link.copy(
+                  icon: link.icon == 'website' ? 'globe' : link.icon)),
+              title: Text(link.name),
+              value: draft.contains(link.id),
+              onChanged: (checked) => setLocal(() {
+                if (checked == true) {
+                  draft.add(link.id);
+                } else {
+                  draft.remove(link.id);
+                }
+              }),
+            );
+
+            return AlertDialog(
+              title: const Text('Within reach (Presenter Mode)'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Choose links from your Home library for the projector. Your normal Home shortcuts stay unchanged.',
+                        style: TextStyle(fontSize: 13),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      classMeta.isEmpty
-                          ? 'Private messages, reminders, personal links, and grades are hidden.'
-                          : classMeta,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: Colors.white.withValues(alpha: 0.72),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const ValueKey('presenter-link-search'),
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search),
+                          hintText: 'Search existing Home links',
+                          isDense: true,
+                        ),
+                        onChanged: (value) => setLocal(() => query = value.trim()),
                       ),
-                    ),
-                    const SizedBox(height: 26),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        if (onOpenClassroom != null)
-                          FilledButton.icon(
-                            key: const ValueKey('home-presenter-classroom-btn'),
-                            onPressed: onOpenClassroom,
-                            icon: const Icon(Icons.event_seat_rounded),
-                            label: const Text('Open classroom presentation'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: OSColors.teachAccent,
-                              foregroundColor: OSColors.teachBg,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 14,
+                      const SizedBox(height: 12),
+                      if (controller?.loading == true)
+                        const LinearProgressIndicator(),
+                      if (controller != null && controller.error != null) ...[
+                        Text(controller.error!),
+                        TextButton(onPressed: controller.load,
+                            child: const Text('Retry')),
+                      ],
+                      if (controller == null)
+                        const Text('Shared library unavailable. Built-in tools only.'),
+                      if (links.any((link) => link.builtIn)) ...[
+                        const Text('Teaching tools',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        for (final link in links.where((link) => link.builtIn))
+                          choice(link),
+                      ],
+                      const SizedBox(height: 8),
+                      const Text('Your Home links',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      for (final link in links.where((link) => !link.builtIn))
+                        choice(link),
+                      if (!links.any((link) => !link.builtIn) &&
+                          controller?.loading != true)
+                        Text(query.isEmpty ? 'No saved personal links yet.'
+                            : 'No matching personal links.'),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Grades and student rosters stay hidden. Choose personal links or open external pages only when safe to project.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                if (controller?.canEdit == true)
+                  TextButton.icon(
+                    onPressed: () async {
+                      if (!_isOwner(owner, generation) || controller == null ||
+                          !controller.canEdit) return;
+                      final lib = controller.book;
+                      final created = await showDialog<PersonalLink>(
+                        context: ctx,
+                        builder: (_) => guard(() => PersonalLinkEditor(
+                          categories: [...lib.categories],
+                          existingLinks: [...lib.links],
+                        )),
+                      );
+                      if (created == null || !_isOwner(owner, generation) ||
+                          !controller.canEdit) return;
+                      final ok = await controller.change((b) {
+                        if (!b.categories.contains(created.category)) {
+                          b.categories.add(created.category);
+                        }
+                        b.links.insert(0, created);
+                      });
+                      if (ok && ctx.mounted && _isOwner(owner, generation)) {
+                        setLocal(() => draft.add(created.id));
+                      }
+                    },
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Add new link'),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: controller?.loading == true ||
+                          controller?.busy == true ||
+                          controller?.error != null
+                      ? null
+                      : () => Navigator.pop(ctx, draft.intersection(
+                          _availableLinks.map((link) => link.id).toSet())),
+                  child: const Text('Save selection'),
+                ),
+              ],
+            );
+          },
+        ),
+      )),
+    );
+    if (saved != null && _isOwner(owner, generation)) {
+      await _saveSelectedIds(saved, owner, generation);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _linkController;
+    return ListenableBuilder(
+      listenable: controller ?? _fallbackListenable,
+      builder: (context, _) {
+        final links = _visibleLinks;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(
+              sigmaX: widget.hasAmbient ? 18 : 0,
+              sigmaY: widget.hasAmbient ? 18 : 0,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: widget.cardBg,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: widget.cardBorder, width: 1.2),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (links.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          'No links selected',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: widget.mutedColor,
+                          ),
+                        ),
+                      )
+                    else
+                      for (var i = 0; i < links.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        Tooltip(
+                          message: links[i].name,
+                          child: SizedBox(
+                            width: 72,
+                            child: Material(
+                              color: Colors.transparent,
+                              borderRadius: BorderRadius.circular(14),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => _openLink(links[i]),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                    horizontal: 4,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      PersonalLinkSymbol(links[i]),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        links[i].name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: widget.titleColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('home-presenter-tools-btn'),
-                          onPressed: onOpenTools,
-                          icon: const Icon(Icons.timer_outlined),
-                          label: const Text('Timer, picker & poll'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.22),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 14,
-                            ),
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('home-presenter-studio-btn'),
-                          onPressed: onOpenStudio,
-                          icon: const Icon(Icons.draw_rounded),
-                          label: const Text('Teaching Studio'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.22),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 14,
-                            ),
-                          ),
                         ),
                       ],
+                    Container(
+                      width: 1,
+                      height: 36,
+                      margin: const EdgeInsets.symmetric(horizontal: 10),
+                      color: widget.cardBorder,
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('presenter-choose-links-btn'),
+                      onPressed: _selectionLoaded && _ownerId != null ? _chooseLinks : null,
+                      icon: const Icon(Icons.tune_rounded, size: 16),
+                      label: const Text('Links'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

@@ -312,130 +312,175 @@ class ApprovedTeacherHome extends StatelessWidget {
                             ]))))),
           Padding(
               padding: EdgeInsets.all(
-                  phone ? 14 : (isTight ? 10 : (isCompact ? 16 : 20))),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (phone)
-                      Row(children: [
-                        if (classes.isNotEmpty && !loading)
-                          Expanded(child: _classSelector(context, item))
-                        else
-                          const Spacer(),
-                        if (onCustomiseHome != null)
-                          IconButton(
-                            tooltip: 'Personalise',
-                            onPressed: onCustomiseHome,
-                            icon: const Icon(Icons.palette_outlined,
-                                color: Colors.white),
-                          ),
-                      ])
-                    else
-                      SizedBox(
-                          width: double.infinity,
-                          child: Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 16,
-                            runSpacing: 12,
-                            children: [
-                              const Text('TEACHER HOME',
-                                  style: TextStyle(
-                                      color: Color(0xffaee3e1),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 1.8)),
-                              if (classes.isNotEmpty && !loading)
-                                SizedBox(
-                                    width: 220,
-                                    child: _classSelector(context, item,
-                                        compact: isCompact)),
-                              if (onCustomiseHome != null)
-                                TextButton.icon(
-                                  onPressed: onCustomiseHome,
-                                  icon: const Icon(Icons.palette_outlined,
-                                      size: 18),
-                                  label: const Text('Personalise'),
-                                  style: TextButton.styleFrom(
-                                      foregroundColor: Colors.white,
-                                      minimumSize: isCompact
-                                          ? const Size(0, 34)
-                                          : null,
-                                      tapTargetSize: isCompact
-                                          ? MaterialTapTargetSize.shrinkWrap
-                                          : null),
-                                ),
-                            ],
-                          )),
-                    if (timetable != null) _scheduleStatus(compact: isTight),
-                    SizedBox(
-                        height: phone || isTight ? 4 : (isCompact ? 10 : 18)),
-                    Row(children: [
-                      Expanded(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          child: Text(
-                            loading
-                                ? 'Loading your classes…'
-                                : item?.className ?? 'No class selected',
-                            key: ValueKey('home-class-title-${item?.classId}'),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: phone ? 27 : (isCompact ? 28 : 32),
-                              height: 1.05,
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -1.4,
+                  phone ? 14 : (isTight ? 12 : (isCompact ? 16 : 20))),
+              child: phone
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          if (classes.isNotEmpty && !loading)
+                            Expanded(child: _classSelector(context, item))
+                          else
+                            const Spacer(),
+                          if (onCustomiseHome != null)
+                            IconButton(
+                              tooltip: 'Personalise',
+                              onPressed: onCustomiseHome,
+                              icon: const Icon(Icons.palette_outlined,
+                                  color: Colors.white),
                             ),
+                        ]),
+                        if (timetable != null) _scheduleStatus(compact: true),
+                        const SizedBox(height: 6),
+                        _classTitleRow(item, loading, phone, isCompact),
+                        const SizedBox(height: 2),
+                        details,
+                        const SizedBox(height: 10),
+                        actions,
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 7,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('TEACHER HOME',
+                                      style: TextStyle(
+                                          color: Color(0xffaee3e1),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 1.8)),
+                                  if (timetable != null)
+                                    _scheduleStatus(
+                                      compact: isCompact || isTight,
+                                      showProgressBar: true,
+                                    ),
+                                ],
+                              ),
+                              SizedBox(height: isTight ? 8 : 12),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _classTitleRow(
+                                      item, loading, phone, isCompact),
+                                  SizedBox(height: isCompact ? 4 : 6),
+                                  details,
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      if (classes.length > 1 && !loading) ...[
-                        IconButton(
-                          tooltip: 'Previous class',
-                          onPressed: () => _moveClass(-1),
-                          icon: const Icon(Icons.chevron_left_rounded,
-                              color: Colors.white),
-                        ),
-                        Text(
-                          '${classes.indexWhere((c) => c.classId == item?.classId) + 1} / ${classes.length}',
-                          style: const TextStyle(
-                            color: Color(0xffd6e6ef),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Wrap(
+                                alignment: WrapAlignment.end,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (classes.isNotEmpty && !loading)
+                                    SizedBox(
+                                        width: isCompact ? 190 : 220,
+                                        child: _classSelector(context, item,
+                                            compact: isCompact)),
+                                  if (onCustomiseHome != null)
+                                    TextButton.icon(
+                                      onPressed: onCustomiseHome,
+                                      icon: const Icon(Icons.palette_outlined,
+                                          size: 18),
+                                      label: Text(
+                                          isCompact ? 'Theme' : 'Personalise'),
+                                      style: TextButton.styleFrom(
+                                          foregroundColor: Colors.white,
+                                          minimumSize: isCompact
+                                              ? const Size(0, 34)
+                                              : null,
+                                          tapTargetSize: isCompact
+                                              ? MaterialTapTargetSize.shrinkWrap
+                                              : null),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              Align(
+                                alignment: Alignment.bottomRight,
+                                child: actions,
+                              ),
+                            ],
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'Next class',
-                          onPressed: () => _moveClass(1),
-                          icon: const Icon(Icons.chevron_right_rounded,
-                              color: Colors.white),
                         ),
                       ],
-                    ]),
-                    SizedBox(height: phone ? 2 : (isCompact ? 4 : 9)),
-                    if (isCompact)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(child: details),
-                          const SizedBox(width: 12),
-                          actions,
-                        ],
-                      )
-                    else ...[
-                      details,
-                      SizedBox(height: phone ? 10 : 20),
-                      actions,
-                    ],
-                  ])),
+                    )),
         ]),
       ),
     );
   }
 
-  Widget _scheduleStatus({bool compact = false}) {
+  Widget _classTitleRow(
+      Class? item, bool loading, bool phone, bool isCompact) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Flexible(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: Text(
+              loading
+                  ? 'Loading your classes…'
+                  : item?.className ?? 'No class selected',
+              key: ValueKey('home-class-title-${item?.classId}'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: phone ? 27 : (isCompact ? 30 : 35),
+                height: 1.04,
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -1.3,
+              ),
+            ),
+          ),
+        ),
+        if (classes.length > 1 && !loading) ...[
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: 'Previous class',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _moveClass(-1),
+            icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
+          ),
+          Text(
+            '${classes.indexWhere((c) => c.classId == item?.classId) + 1} / ${classes.length}',
+            style: const TextStyle(
+              color: Color(0xffd6e6ef),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Next class',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _moveClass(1),
+            icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _scheduleStatus({bool compact = false, bool showProgressBar = false}) {
     final now = DateTime.now();
     final sequence = HomeTeachingSequence.fromSchedule(timetable!.classes, now,
         combineConsecutivePeriods: combineConsecutivePeriods);
@@ -452,8 +497,13 @@ class ApprovedTeacherHome extends StatelessWidget {
     final followingLabel = following == null ? null :
         'Next: ${following.title} · ${clock(following.startAt)}';
     final isFollowing = scheduledClassId != null && primaryClass?.classId == scheduledClassId;
+    final totalSecs = moment.endAt.difference(moment.startAt).inSeconds;
+    final elapsedSecs = now.difference(moment.startAt).inSeconds;
+    final progress = (current != null && totalSecs > 0)
+        ? (elapsedSecs / totalSecs).clamp(0.0, 1.0)
+        : null;
     return Padding(
-      padding: EdgeInsets.only(top: compact ? 6 : 12),
+      padding: EdgeInsets.only(top: compact ? 6 : 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
           Container(
@@ -479,8 +529,26 @@ class ApprovedTeacherHome extends StatelessWidget {
         Text('${moment.title} · ${clock(moment.startAt)}–${clock(moment.endAt)}',
           maxLines: 2, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white70, fontSize: 13)),
-        if (followingLabel != null) Text(followingLabel, maxLines: 1,
-          overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        if (showProgressBar && progress != null) ...[
+          const SizedBox(height: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 5,
+                backgroundColor: Colors.white.withValues(alpha: 0.16),
+                valueColor: const AlwaysStoppedAnimation<Color>(Color(0xff5eead4)),
+              ),
+            ),
+          ),
+        ],
+        if (followingLabel != null) ...[
+          const SizedBox(height: 3),
+          Text(followingLabel, maxLines: 1,
+            overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ],
         if (scheduledClassId == null)
           const Text('Schedule entry not linked to a unique saved class.',
             style: TextStyle(color: Colors.white70, fontSize: 12))
