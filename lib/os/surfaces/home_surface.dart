@@ -37,6 +37,7 @@ import 'package:gradeflow/services/dashboard_weather_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/instructos_assistant_service.dart';
 import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
+import 'package:gradeflow/components/home/personal_link_editor.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/personal_link_library.dart';
 import 'package:gradeflow/repositories/personal_link_store.dart';
@@ -8489,71 +8490,100 @@ class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
       builder: (context, _) {
         final links = _visibleLinks;
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
           decoration: BoxDecoration(
             color: widget.cardBg,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(color: widget.cardBorder),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'WITHIN REACH',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
-                  color: widget.mutedColor,
-                ),
+              Row(
+                children: [
+                  Text(
+                    'WITHIN REACH',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.9,
+                      color: widget.mutedColor,
+                    ),
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    key: const ValueKey('presenter-choose-links-btn'),
+                    onPressed: _chooseLinks,
+                    icon: const Icon(Icons.tune_rounded, size: 16),
+                    label: const Text('Choose links'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: links.isEmpty
-                    ? Text(
-                        'No links selected for Presenter Mode.',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: widget.mutedColor,
-                        ),
-                      )
-                    : SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (var i = 0; i < links.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 8),
-                              ActionChip(
-                                avatar: Icon(
-                                  links[i].id == 'tool:classroom'
-                                      ? Icons.event_seat_rounded
-                                      : links[i].id == 'tool:whiteboard'
-                                          ? Icons.draw_rounded
-                                          : Icons.open_in_new_rounded,
-                                  size: 15,
-                                  color: const Color(0xFF0F766E),
+              const SizedBox(height: 6),
+              if (links.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    'No links selected for Presenter Mode.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: widget.mutedColor,
+                    ),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 82,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: links.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final link = links[i];
+                      return Tooltip(
+                        message: link.name,
+                        child: SizedBox(
+                          width: 82,
+                          child: Material(
+                            color: Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => _openLink(link),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                  horizontal: 4,
                                 ),
-                                label: Text(
-                                  links[i].name,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: widget.titleColor,
-                                  ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    PersonalLinkSymbol(link),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      link.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: widget.titleColor,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                onPressed: () => _openLink(links[i]),
                               ),
-                            ],
-                          ],
+                            ),
+                          ),
                         ),
-                      ),
-              ),
-              const SizedBox(width: 10),
-              TextButton.icon(
-                key: const ValueKey('presenter-choose-links-btn'),
-                onPressed: _chooseLinks,
-                icon: const Icon(Icons.tune_rounded, size: 16),
-                label: const Text('Choose links'),
-              ),
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
         );
