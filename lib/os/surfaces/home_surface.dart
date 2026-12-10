@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 import 'package:gradeflow/widgets/teacher_appearance_studio.dart';
 import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
@@ -7645,9 +7646,14 @@ class _HomePresenterView extends StatelessWidget {
     return '${weekdays[d.weekday - 1]} · ${d.day} ${months[d.month - 1]}';
   }
 
+  static final ValueNotifier<Offset?> _presenterPointer =
+      ValueNotifier<Offset?>(null);
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final appearance = Provider.of<TeacherAppearanceController?>(context);
+    final hasAmbient = TeacherAppearanceController.hasVisibleAmbient(appearance);
     final now = DateTime.now();
     final classTitle = primaryClass?.className ?? 'Classroom ready';
     final classMeta = primaryClass == null
@@ -7660,9 +7666,11 @@ class _HomePresenterView extends StatelessWidget {
           ].join(' · ');
 
     final pageBg = dark ? const Color(0xFF0B1320) : const Color(0xFFEEF6FB);
-    final cardBg = dark ? const Color(0xFF131E30) : Colors.white;
+    final cardBg = dark
+        ? const Color(0xFF131E30).withValues(alpha: hasAmbient ? 0.88 : 1.0)
+        : Colors.white.withValues(alpha: hasAmbient ? 0.92 : 1.0);
     final cardBorder =
-        dark ? Colors.white.withValues(alpha: 0.10) : const Color(0xFFD8E4EC);
+        dark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFD8E4EC);
     final titleColor = dark ? Colors.white : const Color(0xFF0F172A);
     final mutedColor =
         dark ? Colors.white.withValues(alpha: 0.72) : const Color(0xFF526375);
@@ -8076,8 +8084,8 @@ class _HomePresenterView extends StatelessWidget {
       ],
     );
 
-    return Scaffold(
-      backgroundColor: pageBg,
+    final scaffold = Scaffold(
+      backgroundColor: hasAmbient ? Colors.transparent : pageBg,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, viewport) {
@@ -8199,6 +8207,23 @@ class _HomePresenterView extends StatelessWidget {
           },
         ),
       ),
+    );
+    if (!hasAmbient) return scaffold;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ColoredBox(color: pageBg),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: TeacherAppearanceOverlay(
+              pointer: _presenterPointer,
+              attenuation: 0.95,
+            ),
+          ),
+        ),
+        Positioned.fill(child: scaffold),
+      ],
     );
   }
 }
