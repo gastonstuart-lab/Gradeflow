@@ -10,7 +10,8 @@ library;
 import 'dart:convert';
 
 import 'package:gradeflow/nav.dart';
-import 'package:gradeflow/services/dashboard_preferences_service.dart';
+import 'presenter_session_storage_stub.dart'
+    if (dart.library.js_interop) 'presenter_session_storage_web.dart' as session;
 
 class PresenterModePolicy {
   const PresenterModePolicy._();
@@ -147,32 +148,22 @@ class PresenterModePolicy {
   }
 }
 
+/// Active presentation belongs to a single browser tab/app process, not a
+/// durable teacher preference. Fresh launches start at normal Home; a reload
+/// in the same presenting tab retains the privacy guard.
 class PresenterModeStore {
-  const PresenterModeStore({
-    this.preferences = const DashboardPreferencesService(),
-  });
+  const PresenterModeStore();
 
-  static const String _stateBaseKey = 'presenter_mode_state:v1';
-
-  final DashboardPreferencesService preferences;
+  static const String _stateBaseKey = 'presenter_mode_session:v2';
 
   Future<({bool active, String? returnRoute})> loadForUser(
     String? userId,
   ) async {
     final cleanUid = (userId ?? '').trim();
-    if (cleanUid.isEmpty) {
-      return (active: false, returnRoute: null);
-    }
+    if (cleanUid.isEmpty) return (active: false, returnRoute: null);
     try {
-      final raw = await preferences.readScopedString(
-        scopedKey: preferences.scopedKey(
-          baseKey: _stateBaseKey,
-          userId: cleanUid,
-        ),
-      );
-      if (raw == null || raw.trim().isEmpty) {
-        return (active: false, returnRoute: null);
-      }
+      final raw = session.readPresenterSession('$_stateBaseKey:$cleanUid');
+      if (raw == null || raw.isEmpty) return (active: false, returnRoute: null);
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic> || decoded['active'] != true) {
         return (active: false, returnRoute: null);
@@ -181,8 +172,7 @@ class PresenterModeStore {
       return (
         active: true,
         returnRoute: PresenterModePolicy.sanitizeReturnLocation(
-          rawReturn is String ? rawReturn : null,
-        ),
+            rawReturn is String ? rawReturn : null),
       );
     } catch (_) {
       return (active: false, returnRoute: null);
@@ -197,20 +187,15 @@ class PresenterModeStore {
     final cleanUid = (userId ?? '').trim();
     if (cleanUid.isEmpty) return;
     try {
-      await preferences.writeString(
-        key: preferences.scopedKey(
-          baseKey: _stateBaseKey,
-          userId: cleanUid,
-        ),
-        value: jsonEncode(<String, Object?>{
-          'active': active,
-          'returnRoute': active
-              ? PresenterModePolicy.sanitizeReturnLocation(returnRoute)
-              : '',
-        }),
+      session.writePresenterSession(
+        '$_stateBaseKey:$cleanUid',
+        active ? jsonEncode(<String, Object?>{
+          'active': true,
+          'returnRoute': PresenterModePolicy.sanitizeReturnLocation(returnRoute),
+        }) : null,
       );
     } catch (_) {
-      // In-memory state stays authoritative even when local prefs fail.
+      // The active controller remains authoritative if storage is unavailable.
     }
   }
 }

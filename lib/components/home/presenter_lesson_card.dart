@@ -298,39 +298,149 @@ class PresenterLessonCard extends StatelessWidget {
           ],
           if (classes.length > 1) ...[
             const SizedBox(height: 11),
-            Wrap(
-              spacing: 7, runSpacing: 7,
-              children: [
-                for (final c in classes)
-                  Semantics(
-                    selected: c.classId == selected?.classId,
-                    button: true,
-                    child: Material(
-                      color: c.classId == selected?.classId
-                          ? Colors.white : Colors.white.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
-                      child: InkWell(
-                        onTap: () => onSelectClass(c.classId),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 34, maxWidth: 165),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-                          ),
-                          child: Text(c.className, maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                                color: c.classId == selected?.classId
-                                    ? const Color(0xFF0F2537) : Colors.white)),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+            _PresenterClassStrip(
+              classes: classes,
+              selectedId: selected?.classId,
+              onSelect: onSelectClass,
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Keep the class chooser one row tall on both projector and narrow layouts.
+/// Its controller belongs to the strip, not the ticking lesson clock.
+class _PresenterClassStrip extends StatefulWidget {
+  const _PresenterClassStrip({
+    required this.classes,
+    required this.selectedId,
+    required this.onSelect,
+  });
+
+  final List<Class> classes;
+  final String? selectedId;
+  final ValueChanged<String> onSelect;
+
+  @override
+  State<_PresenterClassStrip> createState() => _PresenterClassStripState();
+}
+
+class _PresenterClassStripState extends State<_PresenterClassStrip> {
+  final _scroll = ScrollController();
+  final _selectedKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _revealSelected();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PresenterClassStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldIndex = oldWidget.classes.indexWhere(
+        (c) => c.classId == oldWidget.selectedId);
+    final newIndex = widget.classes.indexWhere(
+        (c) => c.classId == widget.selectedId);
+    if (oldWidget.selectedId != widget.selectedId || oldIndex != newIndex) {
+      _revealSelected();
+    }
+  }
+
+  void _revealSelected() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final object = _selectedKey.currentContext?.findRenderObject();
+      if (object == null || !object.attached) return;
+      // Scroll only this strip; never move the entire Presenter Home.
+      _scroll.position.ensureVisible(
+        object, alignment: 0.5, duration: Duration.zero,
+      );
+    });
+  }
+
+  void _page(int direction) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final target = (_scroll.offset + direction * position.viewportDimension * 0.8)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    _scroll.animateTo(target, duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Widget _arrow(int direction) => IconButton(
+        key: ValueKey(direction < 0
+            ? 'presenter-classes-prev' : 'presenter-classes-next'),
+        tooltip: direction < 0 ? 'Scroll classes left' : 'Scroll classes right',
+        onPressed: () => _page(direction),
+        icon: Icon(direction < 0 ? Icons.chevron_left : Icons.chevron_right,
+            color: const Color(0xFFC6DFE8), size: 22),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 32, height: 40),
+        visualDensity: VisualDensity.compact,
+      );
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          _arrow(-1),
+          Expanded(
+            child: SingleChildScrollView(
+              key: const ValueKey('presenter-class-strip'),
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < widget.classes.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 7),
+                    _chip(widget.classes[i]),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          _arrow(1),
+        ],
+      );
+
+  Widget _chip(Class c) {
+    final selected = c.classId == widget.selectedId;
+    return Semantics(
+      key: selected ? _selectedKey : ValueKey(c.classId),
+      selected: selected,
+      button: true,
+      child: Tooltip(
+        message: c.className,
+        child: Material(
+          color: selected ? Colors.white : Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            key: ValueKey('presenter-class:${c.classId}'),
+            onTap: () => widget.onSelect(c.classId),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 34, maxWidth: 165),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+              ),
+              child: Text(c.className, maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                      color: selected ? const Color(0xFF0F2537) : Colors.white)),
+            ),
+          ),
+        ),
       ),
     );
   }
