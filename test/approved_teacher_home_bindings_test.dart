@@ -571,12 +571,14 @@ void main() {
     final tallShelfBottom = tester.getBottomLeft(shelf).dy;
     expect(tester.getBottomLeft(week).dy, closeTo(tallShelfBottom, 1));
 
-    // Shrink the left column by returning to the shorter scheduled class.
+    // Switching to the shorter scheduled class redistributes the freed height
+    // across the left cards so both columns keep filling the available viewport
+    // space and remain aligned.
     await tester.tap(find.text('Return to scheduled class'));
     await tester.pumpAndSettle();
 
     final shrunkShelfBottom = tester.getBottomLeft(shelf).dy;
-    expect(shrunkShelfBottom, lessThan(tallShelfBottom));
+    expect(shrunkShelfBottom, closeTo(tallShelfBottom, 1));
     expect(tester.getBottomLeft(week).dy, closeTo(shrunkShelfBottom, 1));
 
     // Collapsing Within reach keeps Your week stationary.

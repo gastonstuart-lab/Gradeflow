@@ -269,8 +269,10 @@ class _ShelfState extends State<_Shelf> {
             color: colors.surface,
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: colors.outlineVariant)),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child: LayoutBuilder(
+          builder: (context, cardConstraints) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
           LayoutBuilder(
               builder: (context, size) => Wrap(
                       alignment: WrapAlignment.spaceBetween,
@@ -359,6 +361,7 @@ class _ShelfState extends State<_Shelf> {
           if (c?.busy == true)
             const Text('Saving…', style: TextStyle(fontSize: 12)),
           if (!collapsed) ...[
+            if (cardConstraints.hasBoundedHeight) const Spacer(),
             if (pinned.isEmpty)
               const Padding(
                   padding: EdgeInsets.all(12),
@@ -498,8 +501,10 @@ class _ShelfState extends State<_Shelf> {
                             icon: const Icon(Icons.push_pin_outlined, size: 16),
                             label: const Text('Unpin')),
                       ])),
+            if (cardConstraints.hasBoundedHeight) const Spacer(),
           ],
-        ]));
+        ])),
+      );
   }
 
   Future<void> library() async {

@@ -26,6 +26,7 @@ class TeacherHomePresentation extends StatefulWidget {
     this.classCardBuilder,
     this.teachingDayBuilder,
     this.shortcutsBuilder,
+    this.desktopLayoutSignature,
   });
 
   final String teacherName;
@@ -41,6 +42,7 @@ class TeacherHomePresentation extends StatefulWidget {
   final HomeSlotBuilder? classCardBuilder;
   final HomeSlotBuilder? teachingDayBuilder;
   final HomeSlotBuilder? shortcutsBuilder;
+  final String? desktopLayoutSignature;
 
   static bool compactDesktop(Size size) =>
       size.width >= 972 && size.height < 860;
@@ -352,8 +354,13 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
                       return SliverToBoxAdapter(
                         child: useTwoColumns
                             ? _DesktopHomeColumns(
-                                main: main,
+                                classCard: classCardWidget,
+                                teachingDay: teachingDayWidget,
+                                shortcuts: shortcutsWidget,
+                                gap: phone ? 10 : gap,
                                 compact: compact,
+                                tight: tight,
+                                layoutSignature: widget.desktopLayoutSignature,
                                 maxHeight: available,
                                 minHeight: minimum,
                                 onOverflow: (neededHeight) =>
@@ -421,11 +428,18 @@ class HomeShelfCollapseNotification extends Notification {
   final bool collapsed;
 }
 
-/// Measure the existing left stack to keep the planning column aligned.
+/// Measure the existing left stack and distribute available viewport height
+/// proportionally across the three left-hand cards while keeping the right
+/// planning column aligned (and stationary when Within reach is collapsed).
 class _DesktopHomeColumns extends StatefulWidget {
   const _DesktopHomeColumns({
-    required this.main,
+    required this.classCard,
+    required this.teachingDay,
+    required this.shortcuts,
+    required this.gap,
     required this.compact,
+    required this.tight,
+    this.layoutSignature,
     required this.maxHeight,
     required this.minHeight,
     required this.onOverflow,
@@ -433,8 +447,13 @@ class _DesktopHomeColumns extends StatefulWidget {
     required this.reminders,
   });
 
-  final Widget main;
+  final Widget classCard;
+  final Widget? teachingDay;
+  final Widget shortcuts;
+  final double gap;
   final bool compact;
+  final bool tight;
+  final String? layoutSignature;
   final double maxHeight;
   final double minHeight;
   final ValueChanged<double> onOverflow;
@@ -447,20 +466,43 @@ class _DesktopHomeColumns extends StatefulWidget {
 
 class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
   final _leftKey = GlobalKey();
-  double _expandedHeight = 0;
+  final _heroKey = GlobalKey();
+  final _railKey = GlobalKey();
+  final _shelfKey = GlobalKey();
+
+  double _targetHeight = 0;
+  double? _heroHeight;
+  double? _railHeight;
+  double? _shelfHeight;
   double? _measuredWidth;
+  double? _measuredMaxHeight;
   bool _measurementScheduled = false;
   bool _shelfCollapsed = false;
 
   @override
   void didUpdateWidget(covariant _DesktopHomeColumns oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_shelfCollapsed &&
-        (widget.compact != oldWidget.compact ||
-            (widget.maxHeight - oldWidget.maxHeight).abs() > 0.5)) {
-      _expandedHeight = 0;
-      _measuredWidth = null;
+    if (widget.compact != oldWidget.compact ||
+        widget.tight != oldWidget.tight ||
+        widget.layoutSignature != oldWidget.layoutSignature ||
+        (widget.gap - oldWidget.gap).abs() > 0.5 ||
+        (widget.maxHeight - oldWidget.maxHeight).abs() > 0.5 ||
+        (widget.teachingDay == null) != (oldWidget.teachingDay == null)) {
+      _resetMeasurement();
     }
+  }
+
+  void _resetMeasurement() {
+    if (_shelfCollapsed) {
+      _measuredMaxHeight = widget.maxHeight;
+      return;
+    }
+    _targetHeight = 0;
+    _heroHeight = null;
+    _railHeight = null;
+    _shelfHeight = null;
+    _measuredWidth = null;
+    _measuredMaxHeight = null;
   }
 
   void _scheduleMeasurement() {
@@ -469,28 +511,58 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measurementScheduled = false;
       if (!mounted) return;
-      final size = _leftKey.currentContext?.size;
-      if (size == null) return;
+      final leftSize = _leftKey.currentContext?.size;
+      if (leftSize == null) return;
+
+      // Keep the right column stationary when Within reach is intentionally
+      // collapsed.
+      if (_shelfCollapsed && _targetHeight > 0) {
+        return;
+      }
+
+      // If already distributed for this exact width and maxHeight, verify the
+      // natural/unconstrained case only when unallocated.
+      if (_heroHeight != null &&
+          _measuredWidth != null &&
+          (leftSize.width - _measuredWidth!).abs() <= 0.5 &&
+          _measuredMaxHeight != null &&
+          (widget.maxHeight - _measuredMaxHeight!).abs() <= 0.5) {
+        return;
+      }
+
+      final heroNatural = _heroKey.currentContext?.size?.height;
+      final railNatural = widget.teachingDay != null
+          ? _railKey.currentContext?.size?.height
+          : 0.0;
+      final shelfNatural = _shelfKey.currentContext?.size?.height;
+      if (heroNatural == null || railNatural == null || shelfNatural == null) {
+        return;
+      }
+
+      final gaps = widget.teachingDay != null ? widget.gap * 2 : widget.gap;
+      final naturalTotal = heroNatural + railNatural + shelfNatural + gaps;
+
       // Switch to the usable stacked layout when the left stack runs out of
       // room above the floating dock instead of overflowing into it.
-      if (size.height > widget.maxHeight + 0.5) {
-        widget.onOverflow(size.height);
+      if (naturalTotal > widget.maxHeight + 0.5) {
+        widget.onOverflow(naturalTotal);
         return;
       }
-      // Keep the right column stationary when Within reach is intentionally
-      // collapsed; otherwise track the true expanded left-column height so
-      // both columns stay aligned even when the left stack shrinks.
-      if (_shelfCollapsed && _expandedHeight > 0) {
-        return;
-      }
-      final expandedHeight = size.height;
-      if ((expandedHeight - _expandedHeight).abs() <= 0.5 &&
-          size.width == _measuredWidth) {
-        return;
-      }
+
+      final targetHeight = math.max(naturalTotal, widget.maxHeight);
+      final extra = math.max(0.0, targetHeight - naturalTotal);
+      final hasRail = widget.teachingDay != null;
+      final heroShare = extra * (hasRail ? 0.42 : 0.56);
+      final railShare = extra * (hasRail ? 0.30 : 0.0);
+      final shelfShare = extra - heroShare - railShare;
+
       setState(() {
-        _measuredWidth = size.width;
-        _expandedHeight = expandedHeight;
+        _measuredWidth = leftSize.width;
+        _measuredMaxHeight = widget.maxHeight;
+        _targetHeight = targetHeight;
+        _heroHeight = heroNatural + heroShare;
+        _railHeight = hasRail ? railNatural + railShare : null;
+        _shelfHeight = shelfNatural + shelfShare;
       });
     });
   }
@@ -498,9 +570,38 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
   @override
   Widget build(BuildContext context) {
     _scheduleMeasurement();
-    final targetHeight =
-        _expandedHeight > 0 ? _expandedHeight : widget.minHeight;
-    final height = targetHeight.clamp(0.0, widget.maxHeight).toDouble();
+    final effectiveTarget =
+        _targetHeight > 0 ? _targetHeight : widget.minHeight;
+    final height = effectiveTarget.clamp(0.0, widget.maxHeight).toDouble();
+    final allocated = _heroHeight != null && _shelfHeight != null;
+    final calendarHeight = math.min(
+      280.0,
+      math.min(height * .48, math.max(0.0, height - 180.0)),
+    );
+
+    final hero = allocated
+        ? SizedBox(
+            height: _heroHeight,
+            child: KeyedSubtree(key: _heroKey, child: widget.classCard),
+          )
+        : KeyedSubtree(key: _heroKey, child: widget.classCard);
+
+    final rail = widget.teachingDay == null
+        ? null
+        : (allocated && _railHeight != null
+            ? SizedBox(
+                height: _railHeight,
+                child: KeyedSubtree(key: _railKey, child: widget.teachingDay!),
+              )
+            : KeyedSubtree(key: _railKey, child: widget.teachingDay!));
+
+    final shelf = allocated && !_shelfCollapsed
+        ? SizedBox(
+            height: _shelfHeight,
+            child: KeyedSubtree(key: _shelfKey, child: widget.shortcuts),
+          )
+        : KeyedSubtree(key: _shelfKey, child: widget.shortcuts);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -508,16 +609,35 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
           flex: 3,
           child: NotificationListener<HomeShelfCollapseNotification>(
             onNotification: (notification) {
-              _shelfCollapsed = notification.collapsed;
-              _scheduleMeasurement();
+              setState(() {
+                _shelfCollapsed = notification.collapsed;
+              });
+              if (!notification.collapsed) {
+                _scheduleMeasurement();
+              }
               return false;
             },
             child: NotificationListener<SizeChangedLayoutNotification>(
               onNotification: (_) {
-                _scheduleMeasurement();
+                if (!_shelfCollapsed && _heroHeight == null) {
+                  _scheduleMeasurement();
+                }
                 return false;
               },
-              child: SizeChangedLayoutNotifier(key: _leftKey, child: widget.main),
+              child: SizeChangedLayoutNotifier(
+                key: _leftKey,
+                child: Column(
+                  children: [
+                    hero,
+                    SizedBox(height: widget.gap),
+                    if (rail != null) ...[
+                      rail,
+                      SizedBox(height: widget.gap),
+                    ],
+                    shelf,
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -527,12 +647,7 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
           child: SizedBox(
             height: height,
             child: Column(children: [
-              SizedBox(
-                  height: math.min(
-                    280.0,
-                    math.min(height * .54, math.max(0.0, height - 160.0)),
-                  ),
-                  child: widget.calendar),
+              SizedBox(height: calendarHeight, child: widget.calendar),
               const SizedBox(height: 12),
               Expanded(child: widget.reminders),
             ]),

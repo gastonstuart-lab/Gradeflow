@@ -68,7 +68,13 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
         border: Border.all(color: dark
             ? const Color(0xFF294658) : const Color(0xFFD9E6EE)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: constraints.hasBoundedHeight
+              ? MainAxisAlignment.spaceBetween
+              : MainAxisAlignment.start,
+          children: [
         Row(children: [
           Text('Your classes', style: TextStyle(
               color: ink, fontSize: 15, fontWeight: FontWeight.w800)),
@@ -166,7 +172,8 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
           SizedBox(height: widget.compact ? 5 : 8),
           _status(muted),
         ],
-      ]),
+        ]),
+      ),
     );
   }
 
