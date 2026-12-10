@@ -516,6 +516,12 @@ void main() {
           .tap(find.byKey(const ValueKey('equipment-open-repairs-btn')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Checked out: 1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('equipment-admin-qr-labels')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('equipment-print-all-ipads')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('equipment-print-all-laptops')),
+          findsOneWidget);
     });
   });
 }

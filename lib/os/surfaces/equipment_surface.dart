@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/equipment.dart';
@@ -1586,6 +1590,8 @@ class _RepairsAndCustodySheet extends StatelessWidget {
                       ),
                     ),
                   ),
+              const SizedBox(height: 14),
+              _AdminQrLabelsCard(items: equipment.items),
             ],
             const SizedBox(height: 16),
             Text(
@@ -1849,6 +1855,231 @@ class _QuickLessonBookCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AdminQrLabelsCard extends StatefulWidget {
+  const _AdminQrLabelsCard({required this.items});
+
+  final List<EquipmentItem> items;
+
+  @override
+  State<_AdminQrLabelsCard> createState() => _AdminQrLabelsCardState();
+}
+
+class _AdminQrLabelsCardState extends State<_AdminQrLabelsCard> {
+  late String _selectedDeviceId;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDeviceId =
+        widget.items.isNotEmpty ? widget.items.first.deviceId : 'IPAD-01';
+  }
+
+  Future<void> _printLabels(List<EquipmentItem> targetItems, String title) async {
+    final doc = pw.Document();
+    const perPage = 12;
+    for (var i = 0; i < targetItems.length; i += perPage) {
+      final chunk = targetItems.sublist(
+        i,
+        (i + perPage).clamp(0, targetItems.length),
+      );
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          build: (_) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                'GradeFlow Equipment QR Labels · $title',
+                style: pw.TextStyle(
+                  fontSize: 12,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.SizedBox(height: 12),
+              pw.Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final item in chunk)
+                    pw.Container(
+                      width: 170,
+                      padding: const pw.EdgeInsets.all(10),
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border.all(color: PdfColors.grey400),
+                        borderRadius: pw.BorderRadius.circular(8),
+                      ),
+                      child: pw.Row(
+                        children: [
+                          pw.BarcodeWidget(
+                            barcode: pw.Barcode.qrCode(),
+                            data: item.qrPayload,
+                            width: 48,
+                            height: 48,
+                          ),
+                          pw.SizedBox(width: 8),
+                          pw.Expanded(
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(
+                                  item.label,
+                                  style: pw.TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: pw.FontWeight.bold,
+                                  ),
+                                ),
+                                pw.Text(
+                                  '${item.cartName} · ${item.slotLabel}',
+                                  style: const pw.TextStyle(fontSize: 8),
+                                ),
+                                pw.Text(
+                                  item.deviceId,
+                                  style: const pw.TextStyle(
+                                    fontSize: 8,
+                                    color: PdfColors.grey700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedItem = widget.items
+            .where((i) => i.deviceId == _selectedDeviceId)
+            .firstOrNull ??
+        widget.items.firstOrNull;
+    final ipads = widget.items
+        .where((i) => i.type == EquipmentType.ipad)
+        .toList(growable: false);
+    final laptops = widget.items
+        .where((i) => i.type == EquipmentType.laptop)
+        .toList(growable: false);
+
+    return Card(
+      key: const ValueKey('equipment-admin-qr-labels'),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Printable QR Labels (Admin)',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Print a single replacement sticker or batch-print all iPad/Laptop QR labels.',
+            ),
+            const SizedBox(height: 10),
+            if (selectedItem != null)
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFD8E4EC)),
+                    ),
+                    child: QrImageView(
+                      data: selectedItem.qrPayload,
+                      size: 54,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: const ValueKey('equipment-admin-label-select'),
+                      initialValue: selectedItem.deviceId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Single device label',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final item in widget.items)
+                          DropdownMenuItem(
+                            value: item.deviceId,
+                            child: Text(
+                              '${item.label} · ${item.slotLabel}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedDeviceId = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (selectedItem != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('equipment-print-single-label'),
+                    onPressed: () => _printLabels(
+                      [selectedItem],
+                      selectedItem.label,
+                    ),
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                    label: Text('Print ${selectedItem.label}'),
+                  ),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('equipment-print-all-ipads'),
+                  onPressed: ipads.isEmpty
+                      ? null
+                      : () => _printLabels(ipads, 'All iPads (${ipads.length})'),
+                  icon: const Icon(Icons.print_outlined, size: 17),
+                  label: Text('All iPads (${ipads.length})'),
+                ),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('equipment-print-all-laptops'),
+                  onPressed: laptops.isEmpty
+                      ? null
+                      : () => _printLabels(
+                          laptops, 'All Laptops (${laptops.length})'),
+                  icon: const Icon(Icons.print_outlined, size: 17),
+                  label: Text('All Laptops (${laptops.length})'),
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('equipment-print-all-devices'),
+                  onPressed: widget.items.isEmpty
+                      ? null
+                      : () => _printLabels(
+                          widget.items, 'All Devices (${widget.items.length})'),
+                  icon: const Icon(Icons.print_rounded, size: 17),
+                  label: Text('All (${widget.items.length})'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
