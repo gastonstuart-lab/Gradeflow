@@ -1,0 +1,214 @@
+/** Isolated Equipment pilot. Not exported from functions/src/index.ts. */
+import {createHash} from "node:crypto";
+import {App} from "firebase-admin/app";
+import {getAuth} from "firebase-admin/auth";
+import {getFirestore, FieldValue, DocumentData, Transaction} from "firebase-admin/firestore";
+import {
+  EquipmentQuantities, EquipmentSlotState, EquipmentReservationError,
+  equipmentSlotKey, remainingEquipment, reserveEquipmentInSlot, cancelEquipmentInSlot,
+} from "./equipment_reservations";
+
+export const PILOT_PROJECT = "demo-gradeflow-equipment";
+const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+function fail(code: "invalid" | "denied" | "conflict" | "capacity", message: string): never {
+  throw new EquipmentReservationError(code, message);
+}
+function id(value: unknown): string {
+  if (typeof value !== "string" || !idPattern.test(value) ||
+      ["__proto__", "constructor", "prototype"].includes(value)) fail("invalid", "Invalid identifier.");
+  return value;
+}
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail("invalid", "Expected an object.");
+  return value as Record<string, unknown>;
+}
+function assertKeys(obj: Record<string, unknown>, keys: string[]): void {
+  if (Object.keys(obj).some(k => !keys.includes(k))) fail("invalid", "Unexpected request field.");
+}
+function qty(value: unknown): EquipmentQuantities {
+  const x = record(value);
+  assertKeys(x, ["ipad", "laptop"]);
+  if (typeof x.ipad !== "number" || typeof x.laptop !== "number" ||
+      !Number.isSafeInteger(x.ipad) || !Number.isSafeInteger(x.laptop) ||
+      x.ipad < 0 || x.laptop < 0 || x.ipad > 48 || x.laptop > 15 ||
+      x.ipad + x.laptop === 0) fail("invalid", "Invalid equipment counts.");
+  return {ipad: x.ipad, laptop: x.laptop};
+}
+function date(value: unknown): string {
+  if (typeof value !== "string") fail("invalid", "Invalid date.");
+  equipmentSlotKey({schoolId: "pilot", date: value, period: 1});
+  return value;
+}
+function periods(value: unknown): number[] {
+  if (!Array.isArray(value) || !value.length || value.length > 8 ||
+      value.some(p => typeof p !== "number" || !Number.isInteger(p) || p < 1 || p > 8) ||
+      new Set(value).size !== value.length) fail("invalid", "Invalid periods.");
+  return [...value].sort((a,b) => a-b);
+}
+type Command =
+  | {action:"reserve"; operationId:string; schoolKey:string; date:string; periods:number[];
+      classId:string; quantities:EquipmentQuantities}
+  | {action:"cancel"; operationId:string; schoolKey:string; bookingId:string}
+  | {action:"availability"; schoolKey:string; date:string; periods:number[]};
+function command(raw: unknown): Command {
+  const x = record(raw);
+  const schoolKey = id(x.schoolKey);
+  if (x.action === "reserve") {
+    assertKeys(x, ["action","operationId","schoolKey","date","periods","classId","quantities"]);
+    return {action:x.action, operationId:id(x.operationId), schoolKey, date:date(x.date),
+      periods:periods(x.periods), classId:id(x.classId), quantities:qty(x.quantities)};
+  }
+  if (x.action === "cancel") {
+    assertKeys(x, ["action","operationId","schoolKey","bookingId"]);
+    return {action:x.action, operationId:id(x.operationId), schoolKey, bookingId:id(x.bookingId)};
+  }
+  if (x.action === "availability") {
+    assertKeys(x, ["action","schoolKey","date","periods"]);
+    return {action:x.action, schoolKey, date:date(x.date), periods:periods(x.periods)};
+  }
+  return fail("invalid", "Unknown operation.");
+}
+type Booking = {id:string; teacherId:string; classId:string; date:string; periods:number[];
+  quantities:EquipmentQuantities; status:"reserved"|"cancelled"};
+type Response = {booking:Booking; replayed:boolean} |
+  {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
+
+function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
+  if (config?.enabled !== true || config?.schemaVersion !== 1 ||
+      !Array.isArray(config.inventory) || config.inventory.length > 63)
+    fail("denied", "Verified pilot inventory is unavailable.");
+  const seen = new Set<string>();
+  const counts = {ipad:0,laptop:0};
+  for (const raw of config.inventory) {
+    const item = record(raw);
+    const key = id(item.id);
+    if (seen.has(key) || (item.type !== "ipad" && item.type !== "laptop") ||
+        (item.status !== "ready" && item.status !== "quarantined" && item.status !== "maintenance"))
+      fail("conflict", "Invalid inventory configuration.");
+    seen.add(key);
+    if (item.status === "ready") counts[item.type]++;
+  }
+  if (counts.ipad > 48 || counts.laptop > 15) fail("conflict", "Inventory exceeds pilot limits.");
+  return counts;
+}
+function assertLesson(classData:DocumentData|undefined, timetable:DocumentData|undefined,
+  config:DocumentData, uid:string, c:Extract<Command,{action:"reserve"}>):void {
+  if (!classData || classData.teacherId !== uid || classData.classId !== c.classId ||
+      classData.isArchived === true || classData.isDeleted === true)
+    fail("denied", "Class is unavailable or outside this teacher's account.");
+  if (timetable?.ownerId !== uid || timetable?.schemaVersion !== 1 ||
+      !Array.isArray(timetable.versions) || !Array.isArray(config.periods) ||
+      config.periods.length !== 8) fail("denied", "Confirmed timetable or period configuration missing.");
+  const version = timetable.versions.find((v:DocumentData) => v?.id === timetable.selectedId);
+  if (!version || !Array.isArray(version.lessons)) fail("denied", "No confirmed timetable.");
+  // Date-only arithmetic: Monday = 0; no browser or server timezone dependency.
+  const weekday = (new Date(c.date+"T00:00:00Z").getUTCDay()+6)%7;
+  for (const p of c.periods) {
+    const slot = config.periods[p-1];
+    if (!slot || slot.period !== p || !Number.isInteger(slot.start) ||
+        !Number.isInteger(slot.end) || slot.start < 0 || slot.end > 1440 ||
+        slot.end <= slot.start ||
+        !version.lessons.some((l:DocumentData) => l?.classId === c.classId &&
+          l.day === weekday && l.start === slot.start && l.end === slot.end))
+      fail("denied", "No matching linked lesson in the selected period.");
+  }
+}
+function slotState(data:DocumentData|undefined, schoolId:string, day:string, period:number,
+  capacity:EquipmentQuantities):EquipmentSlotState {
+  const slot = {schoolId,date:day,period};
+  if (!data) return {slot,capacity,bookings:{}};
+  if (data.schemaVersion !== 1 || data.slot?.schoolId !== schoolId ||
+      data.slot?.date !== day || data.slot?.period !== period ||
+      !data.bookings || typeof data.bookings !== "object" || Array.isArray(data.bookings))
+    fail("conflict","Slot ledger integrity failure.");
+  const bookings = data.bookings as EquipmentSlotState["bookings"];
+  if (Object.keys(bookings).length > 200) fail("conflict","Pilot ledger limit reached.");
+  return {slot,capacity,bookings};
+}
+
+/** Only accepts verified Auth-emulator ID tokens, and can only use the dedicated local project. */
+export function isolatedEquipmentPilot(app: App) {
+  if (app.options.projectId !== PILOT_PROJECT ||
+      process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:18186" ||
+      process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:19096")
+    throw new Error("Equipment pilot must run on its dedicated local emulators.");
+  const db = getFirestore(app);
+  return async (token: string | undefined, raw:unknown):Promise<Response> => {
+    if (!token) fail("denied","Sign in is required.");
+    let uid:string;
+    try { uid = id((await getAuth(app).verifyIdToken(token)).uid); }
+    catch { return fail("denied","Sign in is required."); }
+    const c = command(raw);
+    const root = db.collection("schools").doc(c.schoolKey);
+    const configRef = root.collection("equipmentPilot").doc("config");
+    const accessRef = db.collection("communicationAccess").doc(uid);
+    const grantRef = root.collection("equipmentPilotGrants").doc(uid);
+    const actor = {id:uid,schoolId:c.schoolKey};
+    return db.runTransaction(async (tx:Transaction):Promise<Response> => {
+      const [access,grant,configSnap] = await Promise.all([
+        tx.get(accessRef),tx.get(grantRef),tx.get(configRef)]);
+      const membership = access.data();
+      if (membership?.active !== true || membership.schoolKey !== c.schoolKey ||
+          !["teacher","deptLead","admin"].includes(membership.role) ||
+          grant.data()?.active !== true || grant.data()?.teacherId !== uid)
+        fail("denied","Active equipment pilot school access is required.");
+      const config = configSnap.data();
+      const capacity = verifiedInventory(config);
+      const ledger = (day:string,p:number) => root.collection("equipmentPilotSlots").doc(day+"-p"+p);
+      if (c.action === "availability") {
+        const slots = await Promise.all(c.periods.map(async p => {
+          const snap = await tx.get(ledger(c.date,p));
+          return {period:p,remaining:remainingEquipment(slotState(snap.data(),c.schoolKey,c.date,p,capacity))};
+        }));
+        return {date:c.date,slots};
+      }
+      const opKey = hash(uid+":"+c.operationId);
+      const digest = hash(JSON.stringify(c));
+      const receipt = root.collection("equipmentPilotReceipts").doc(opKey);
+      const bookingId = c.action === "reserve" ? opKey : c.bookingId;
+      const bookingRef = root.collection("equipmentPilotBookings").doc(bookingId);
+      const [prior,bookingSnap] = await Promise.all([tx.get(receipt),tx.get(bookingRef)]);
+      if (prior.exists) {
+        if (prior.data()?.digest !== digest || prior.data()?.teacherId !== uid)
+          fail("conflict","Operation ID was already used.");
+        const current = bookingSnap.data() as Booking|undefined;
+        if (!current || current.teacherId !== uid) fail("conflict","Receipt integrity failure.");
+        return {booking:current,replayed:true};
+      }
+      let booking:Booking;
+      if (c.action === "reserve") {
+        if (bookingSnap.exists) fail("conflict","Booking ID already exists.");
+        const [cls,tt] = await Promise.all([
+          tx.get(db.collection("users").doc(uid).collection("classes").doc(c.classId)),
+          tx.get(db.collection("users").doc(uid).collection("teacherTimetableSync").doc("current")),
+        ]);
+        assertLesson(cls.data(),tt.data(),config!,uid,c);
+        booking = {id:bookingId,teacherId:uid,classId:c.classId,date:c.date,
+          periods:c.periods,quantities:c.quantities,status:"reserved"};
+      } else {
+        const existing = bookingSnap.data() as Booking|undefined;
+        if (!existing || existing.teacherId !== uid) fail("denied","Booking is not yours.");
+        if (existing.status !== "reserved" && existing.status !== "cancelled")
+          fail("conflict","Only uncollected reservations can be cancelled.");
+        booking = {...existing,status:"cancelled"};
+      }
+      // Read every slot before writing any, so a failed period aborts the entire operation.
+      const refs = booking.periods.map(p => ledger(booking.date,p));
+      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+      const next = snapshots.map((snap,i) => {
+        const state = slotState(snap.data(),c.schoolKey,booking.date,booking.periods[i],capacity);
+        if (c.action === "cancel") return cancelEquipmentInSlot(state,actor,bookingId);
+        if (Object.keys(state.bookings).length >= 200) fail("conflict","Pilot ledger limit reached.");
+        return reserveEquipmentInSlot(state,actor,{id:bookingId,classId:booking.classId,
+          quantities:booking.quantities}).state;
+      });
+      next.forEach((state,i) => tx.set(refs[i],{...state,schemaVersion:1}));
+      tx.set(bookingRef,booking);
+      tx.create(receipt,{teacherId:uid,digest,bookingId,action:c.action});
+      tx.create(root.collection("equipmentPilotEvents").doc(opKey),
+        {teacherId:uid,bookingId,action:c.action,at:FieldValue.serverTimestamp()});
+      return {booking,replayed:false};
+    });
+  };
+}
