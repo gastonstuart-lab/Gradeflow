@@ -19,3 +19,52 @@ html:has(.inside-workspace),body:has(.inside-workspace){background:transparent}
 .inside-workspace .studio-header{justify-content:flex-end}
 .inside-workspace .editors{margin-inline:0}
 .inside-workspace .status{align-self:flex-start;background:var(--panel);border-radius:8px;padding:5px 10px;margin-block-end:3px}
+
+/* Compact Studio chrome. The drawing and PDF layers keep their existing size
+   and lifecycle; closed menus consume no additional canvas height. */
+.studio-controls{position:relative;z-index:20}
+.studio-header.compact-studio-bar{justify-content:flex-start;gap:8px;padding:6px 12px;min-height:52px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px}
+.compact-studio-bar .brand{flex:none;margin-right:6px;gap:8px}
+.compact-studio-bar .brand-mark{width:32px;height:32px;font-size:17px;border-radius:10px}
+.compact-studio-bar h1{font-size:16px}
+.compact-studio-bar .brand p{display:none}
+.compact-studio-bar .tabs{flex:none}
+.compact-studio-bar .tabs button{padding:7px 12px}
+.compact-studio-bar button{min-height:36px;padding:7px 10px}
+.compact-document-actions,.compact-header-actions{display:flex;align-items:center;gap:6px;min-width:0}
+.compact-header-actions{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.compact-document-actions .filename{max-width:clamp(70px,14vw,220px)}
+.studio-menu{position:relative;flex:none}
+.studio-menu-panel{position:absolute;z-index:26;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 10px 30px #0003}
+.document-menu{top:calc(100% + 6px);left:0;min-width:170px;display:flex;flex-direction:column;gap:4px}
+.document-menu button{text-align:left;width:100%;background:var(--panel)}
+.view-menu{left:auto;right:0}
+.timer-summary{font-size:15px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--accent);white-space:nowrap;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 10px}
+.teaching-panel{right:12px;top:calc(100% + 5px);width:min(340px,calc(100vw - 24px));max-height:calc(100vh - 75px);overflow:auto}
+.teaching-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px 8px;font-size:13px}
+.teaching-panel .teaching-tools{display:flex;flex-wrap:wrap;gap:6px;min-height:0;overflow:visible;padding:4px;border:0}
+.teaching-panel .clock{min-width:80px}
+.teaching-panel .divider{display:none}
+.teaching-panel .tool-label{width:auto;font-size:9px}
+.teaching-panel .teaching-tools button{padding:7px 9px;min-height:36px}
+.teaching-panel.teaching-pinned{position:fixed;top:auto;bottom:42px;right:auto;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);max-height:45vh}
+.teaching-pinned .teaching-panel-heading{padding:0 4px 4px}
+.teaching-pinned .teaching-panel-heading strong{display:none}
+.teaching-pinned .teaching-tools{justify-content:center}
+.focus-mode .teaching-panel.teaching-pinned{position:absolute;top:calc(100% + 5px);bottom:auto;right:12px;left:auto;transform:none}
+.focus-mode .compact-studio-bar{border-radius:0}
+.focus-timer-summary{position:fixed;bottom:20px;right:172px;z-index:30;box-shadow:0 3px 18px #0003;pointer-events:none}
+.focus-mode.controls-open .focus-timer-summary{bottom:78px}
+@media(max-width:720px){
+  .studio-header.compact-studio-bar{gap:5px;padding:5px 8px}
+  .compact-header-actions{margin-left:0}
+  .compact-studio-bar button{padding:6px 8px}
+  .compact-document-actions .filename{display:none}
+  .compact-studio-bar .brand{width:100%}
+  .inside-workspace .compact-studio-bar .brand{display:none}
+}
+@media(max-width:420px){
+  .compact-studio-bar button{font-size:12px}
+  .compact-studio-bar .tabs button{padding:6px 9px}
+  .teaching-panel.teaching-pinned{bottom:48px;width:calc(100vw - 24px)}
+}
