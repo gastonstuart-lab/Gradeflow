@@ -7714,10 +7714,14 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
 
     final pageBg = dark ? const Color(0xFF0B1320) : const Color(0xFFEEF6FB);
     final cardBg = dark
-        ? const Color(0xFF131E30).withValues(alpha: hasAmbient ? 0.88 : 1.0)
-        : Colors.white.withValues(alpha: hasAmbient ? 0.92 : 1.0);
-    final cardBorder =
+        ? const Color(0xFF131E30).withValues(alpha: hasAmbient ? 0.78 : 1.0)
+        : Colors.white.withValues(alpha: hasAmbient ? 0.80 : 1.0);
+    final cardBorder = dark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: hasAmbient ? 0.82 : 1.0);
+    final fallbackBorder =
         dark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFD8E4EC);
+    final effectiveBorder = hasAmbient ? cardBorder : fallbackBorder;
     final titleColor = dark ? Colors.white : const Color(0xFF0F172A);
     final mutedColor =
         dark ? Colors.white.withValues(alpha: 0.72) : const Color(0xFF526375);
@@ -7729,23 +7733,28 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
       required Color iconFg,
       required String title,
       required String subtitle,
+      required String badge,
       required VoidCallback? onTap,
     }) {
-      return Material(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(24),
-        child: InkWell(
-          key: key,
-          onTap: onTap,
+      final cardContent = Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: cardBg,
           borderRadius: BorderRadius.circular(24),
-          child: Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: cardBorder),
+          border: Border.all(color: effectiveBorder, width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.22 : 0.06),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Container(
@@ -7757,28 +7766,77 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                   ),
                   child: Icon(icon, color: iconFg, size: 24),
                 ),
-                const SizedBox(height: 18),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: onTap == null ? mutedColor : titleColor,
-                      ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (dark ? Colors.white : iconFg).withValues(alpha: 0.09),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badge,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: dark ? Colors.white70 : iconFg,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: mutedColor),
-                    ),
-                  ],
+                  ),
                 ),
               ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: onTap == null ? mutedColor : titleColor,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: mutedColor),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 18,
+                  color: onTap == null ? mutedColor : iconFg,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: hasAmbient ? 14 : 0,
+            sigmaY: hasAmbient ? 14 : 0,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: key,
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(24),
+              child: cardContent,
             ),
           ),
         ),
@@ -7953,6 +8011,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         subtitle: primaryClass == null
                             ? 'Select a class to project'
                             : 'Seating map & projector-safe spotlight',
+                        badge: 'Seating · Map',
                         onTap: onOpenClassroom,
                       ),
                       buildLaunchCard(
@@ -7962,6 +8021,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         iconFg: const Color(0xFF4338CA),
                         title: 'Timer, picker & poll',
                         subtitle: 'Fullscreen countdown, groups & live vote',
+                        badge: '1m · 3m · 5m',
                         onTap: onOpenTools,
                       ),
                       buildLaunchCard(
@@ -7971,6 +8031,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         iconFg: const Color(0xFF0369A1),
                         title: 'Teaching Studio',
                         subtitle: 'Whiteboard ink & PDF lesson slides',
+                        badge: 'Ink · PDF',
                         onTap: onOpenStudio,
                       ),
                       buildLaunchCard(
@@ -7980,6 +8041,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         iconFg: const Color(0xFFB45309),
                         title: 'Groups & quick poll',
                         subtitle: 'Random pairs & live classroom vote',
+                        badge: 'Pairs · Vote',
                         onTap: onOpenScreensaver,
                       ),
                     ][i],
@@ -8001,6 +8063,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         subtitle: primaryClass == null
                             ? 'Select a class to project'
                             : 'Seating map & projector-safe spotlight',
+                        badge: 'Seating · Map',
                         onTap: onOpenClassroom,
                       ),
                     ),
@@ -8013,6 +8076,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         iconFg: const Color(0xFF4338CA),
                         title: 'Timer, picker & poll',
                         subtitle: 'Fullscreen countdown, groups & live vote',
+                        badge: '1m · 3m · 5m',
                         onTap: onOpenTools,
                       ),
                     ),
@@ -8032,6 +8096,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         iconFg: const Color(0xFF0369A1),
                         title: 'Teaching Studio',
                         subtitle: 'Whiteboard ink & PDF lesson slides',
+                        badge: 'Ink · PDF',
                         onTap: onOpenStudio,
                       ),
                     ),
@@ -8044,6 +8109,7 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         iconFg: const Color(0xFFB45309),
                         title: 'Groups & quick poll',
                         subtitle: 'Random pairs & live classroom vote',
+                        badge: 'Pairs · Vote',
                         onTap: onOpenScreensaver,
                       ),
                     ),
@@ -8231,14 +8297,17 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                             );
                           },
                         ),
-                        const SizedBox(height: 16),
-                        _PresenterWithinReachBar(
-                          cardBg: cardBg,
-                          cardBorder: cardBorder,
-                          titleColor: titleColor,
-                          mutedColor: mutedColor,
-                          onOpenClassroom: onOpenClassroom,
-                          onOpenStudio: onOpenStudio,
+                        const SizedBox(height: 18),
+                        Center(
+                          child: _PresenterWithinReachBar(
+                            cardBg: cardBg,
+                            cardBorder: effectiveBorder,
+                            titleColor: titleColor,
+                            mutedColor: mutedColor,
+                            hasAmbient: hasAmbient,
+                            onOpenClassroom: onOpenClassroom,
+                            onOpenStudio: onOpenStudio,
+                          ),
                         ),
                         const SizedBox(height: 14),
                         Container(
@@ -8305,6 +8374,7 @@ class _PresenterWithinReachBar extends StatefulWidget {
     required this.cardBorder,
     required this.titleColor,
     required this.mutedColor,
+    required this.hasAmbient,
     required this.onOpenClassroom,
     required this.onOpenStudio,
   });
@@ -8313,6 +8383,7 @@ class _PresenterWithinReachBar extends StatefulWidget {
   final Color cardBorder;
   final Color titleColor;
   final Color mutedColor;
+  final bool hasAmbient;
   final VoidCallback? onOpenClassroom;
   final VoidCallback onOpenStudio;
 
@@ -8489,102 +8560,103 @@ class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
       listenable: controller ?? ChangeNotifier(),
       builder: (context, _) {
         final links = _visibleLinks;
-        return Container(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-          decoration: BoxDecoration(
-            color: widget.cardBg,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: widget.cardBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    'WITHIN REACH',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.9,
-                      color: widget.mutedColor,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    key: const ValueKey('presenter-choose-links-btn'),
-                    onPressed: _chooseLinks,
-                    icon: const Icon(Icons.tune_rounded, size: 16),
-                    label: const Text('Choose links'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(
+              sigmaX: widget.hasAmbient ? 18 : 0,
+              sigmaY: widget.hasAmbient ? 18 : 0,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: widget.cardBg,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: widget.cardBorder, width: 1.2),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              if (links.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    'No links selected for Presenter Mode.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: widget.mutedColor,
-                    ),
-                  ),
-                )
-              else
-                SizedBox(
-                  height: 82,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: links.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
-                    itemBuilder: (context, i) {
-                      final link = links[i];
-                      return Tooltip(
-                        message: link.name,
-                        child: SizedBox(
-                          width: 82,
-                          child: Material(
-                            color: Colors.transparent,
-                            borderRadius: BorderRadius.circular(14),
-                            child: InkWell(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (links.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          'No links selected',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: widget.mutedColor,
+                          ),
+                        ),
+                      )
+                    else
+                      for (var i = 0; i < links.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        Tooltip(
+                          message: links[i].name,
+                          child: SizedBox(
+                            width: 72,
+                            child: Material(
+                              color: Colors.transparent,
                               borderRadius: BorderRadius.circular(14),
-                              onTap: () => _openLink(link),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
-                                  horizontal: 4,
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    PersonalLinkSymbol(link),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      link.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: widget.titleColor,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => _openLink(links[i]),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                    horizontal: 4,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      PersonalLinkSymbol(links[i]),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        links[i].name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: widget.titleColor,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      );
-                    },
-                  ),
+                      ],
+                    Container(
+                      width: 1,
+                      height: 36,
+                      margin: const EdgeInsets.symmetric(horizontal: 10),
+                      color: widget.cardBorder,
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('presenter-choose-links-btn'),
+                      onPressed: _chooseLinks,
+                      icon: const Icon(Icons.tune_rounded, size: 16),
+                      label: const Text('Links'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
                 ),
-            ],
+              ),
+            ),
           ),
         );
       },
