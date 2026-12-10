@@ -257,9 +257,14 @@ class EquipmentService extends ChangeNotifier {
   }) {
     final idx = _bookings.indexWhere((b) => b.bookingId == bookingId);
     if (idx == -1) {
-      return const EquipmentActionResult(ok: false, message: 'Booking not found.');
+      return const EquipmentActionResult(
+          ok: false, message: 'Booking not found.');
     }
     final booking = _bookings[idx];
+    if (booking.teacherId != actorTeacherId) {
+      return const EquipmentActionResult(
+        ok: false, message: 'This booking belongs to another teacher.');
+    }
     if (booking.outstandingCount > 0) {
       return const EquipmentActionResult(
         ok: false,
@@ -284,7 +289,8 @@ class EquipmentService extends ChangeNotifier {
       action: 'cancelled',
       bookingId: booking.bookingId,
       className: booking.className,
-      detail: 'Cancelled ${booking.requestedQuantity} ${booking.resourceType.pluralLabel} booking.',
+      detail:
+          'Cancelled ${booking.requestedQuantity} ${booking.resourceType.pluralLabel} booking.',
     );
     _commit();
     return EquipmentActionResult(
@@ -299,16 +305,21 @@ class EquipmentService extends ChangeNotifier {
   EquipmentActionResult checkoutDeviceToBooking({
     required String bookingId,
     required String qrOrDeviceInput,
-    required String studentId,
-    required String studentName,
+    String? studentId,
+    String? studentName,
     required String actorTeacherId,
     required String actorTeacherName,
   }) {
     final bookingIdx = _bookings.indexWhere((b) => b.bookingId == bookingId);
     if (bookingIdx == -1) {
-      return const EquipmentActionResult(ok: false, message: 'Booking not found.');
+      return const EquipmentActionResult(
+          ok: false, message: 'Booking not found.');
     }
     final booking = _bookings[bookingIdx];
+    if (booking.teacherId != actorTeacherId) {
+      return const EquipmentActionResult(
+          ok: false, message: 'This booking belongs to another teacher.');
+    }
     if (booking.status == EquipmentBookingStatus.cancelled ||
         booking.status == EquipmentBookingStatus.completed) {
       return const EquipmentActionResult(
@@ -327,7 +338,8 @@ class EquipmentService extends ChangeNotifier {
     if (deviceId == null) {
       return const EquipmentActionResult(
         ok: false,
-        message: 'Unrecognized device code. Scan GF-EQ:<DEVICE-ID> or enter e.g. iPad 01.',
+        message:
+            'Unrecognized device code. Scan GF-EQ:<DEVICE-ID> or enter e.g. iPad 01.',
       );
     }
     final itemIdx = _items.indexWhere((i) => i.deviceId == deviceId);
@@ -368,12 +380,15 @@ class EquipmentService extends ChangeNotifier {
             '${item.label} is currently checked out to ${item.assignedClassName ?? 'another class'}.',
       );
     }
-    final trimmedStudent = studentName.trim();
-    if (studentId.trim().isEmpty || trimmedStudent.isEmpty) {
+    final trimmedStudent = studentName?.trim();
+    final assignedStudentId = studentId?.trim();
+    if ((studentId != null || studentName != null) &&
+        (assignedStudentId == null ||
+            assignedStudentId.isEmpty ||
+            trimmedStudent == null ||
+            trimmedStudent.isEmpty)) {
       return const EquipmentActionResult(
-        ok: false,
-        message: 'Assign 1 lead student from the class roster before checkout.',
-      );
+          ok: false, message: 'Incomplete student assignment.');
     }
 
     final now = DateTime.now();
@@ -384,7 +399,7 @@ class EquipmentService extends ChangeNotifier {
       assignedTeacherName: booking.teacherName,
       assignedClassId: booking.classId,
       assignedClassName: booking.className,
-      leadStudentId: studentId.trim(),
+      leadStudentId: assignedStudentId,
       leadStudentName: trimmedStudent,
       updatedAt: now,
     );
@@ -393,10 +408,9 @@ class EquipmentService extends ChangeNotifier {
     final nextCheckedOut = [...booking.checkedOutDeviceIds, item.deviceId];
     final nextAssignments = {
       ...booking.studentAssignments,
-      item.deviceId: EquipmentStudentAssignment(
-        studentId: studentId.trim(),
-        studentName: trimmedStudent,
-      ),
+      if (assignedStudentId != null && trimmedStudent != null)
+        item.deviceId: EquipmentStudentAssignment(
+            studentId: assignedStudentId, studentName: trimmedStudent),
     };
     final updatedBooking = booking.copyWith(
       checkedOutDeviceIds: nextCheckedOut,
@@ -416,15 +430,89 @@ class EquipmentService extends ChangeNotifier {
       leadStudentName: trimmedStudent,
       slotLabel: item.slotLabel,
       detail:
-          '${item.label} (${item.slotLabel}) checked out to $trimmedStudent · ${booking.className}.',
+          '${item.label} collected by the teacher for ${booking.className}.',
     );
     _commit();
     return EquipmentActionResult(
       ok: true,
-      message: '${item.label} checked out to $trimmedStudent.',
+      message: '${item.label} collected. Assign it in class.',
       booking: updatedBooking,
       item: updatedItem,
     );
+  }
+
+  /// Records classroom assignment after the teacher has collected the device.
+  EquipmentActionResult assignCollectedDevice({
+    required String bookingId,
+    required String deviceId,
+    required Student student,
+    required String actorTeacherId,
+    required String actorTeacherName,
+  }) {
+    final bookingIdx = _bookings.indexWhere(
+        (b) => b.bookingId == bookingId && b.teacherId == actorTeacherId);
+    final itemIdx = _items.indexWhere(
+        (i) => i.deviceId == deviceId && i.assignedBookingId == bookingId);
+    if (bookingIdx < 0 || itemIdx < 0) {
+      return const EquipmentActionResult(
+          ok: false, message: 'Not a device in your active booking.');
+    }
+    final booking = _bookings[bookingIdx];
+    final item = _items[itemIdx];
+    final name = student.englishFullName.trim().isNotEmpty
+        ? student.englishFullName.trim()
+        : student.chineseName.trim();
+    if ((booking.status != EquipmentBookingStatus.active &&
+            booking.status != EquipmentBookingStatus.overdue) ||
+        (item.status != EquipmentStatus.checkedOut &&
+            item.status != EquipmentStatus.overdue) ||
+        !booking.checkedOutDeviceIds.contains(deviceId) ||
+        booking.returnedDeviceIds.contains(deviceId) ||
+        student.classId != booking.classId ||
+        student.studentId.trim().isEmpty ||
+        name.isEmpty) {
+      return const EquipmentActionResult(
+          ok: false,
+          message:
+              'Choose a student in this booking’s class for an outstanding device.');
+    }
+    if (booking.studentAssignments[deviceId]?.studentId == student.studentId) {
+      return EquipmentActionResult(
+          ok: true,
+          message: 'Already assigned to this student.',
+          booking: booking,
+          item: item);
+    }
+    final at = DateTime.now();
+    final updatedItem = item.copyWith(
+        leadStudentId: student.studentId, leadStudentName: name, updatedAt: at);
+    final updatedBooking = booking.copyWith(
+      studentAssignments: {
+        ...booking.studentAssignments,
+        deviceId: EquipmentStudentAssignment(
+            studentId: student.studentId, studentName: name),
+      },
+      updatedAt: at,
+    );
+    _items[itemIdx] = updatedItem;
+    _bookings[bookingIdx] = updatedBooking;
+    _recordEvent(
+      actorTeacherId: actorTeacherId,
+      actorTeacherName: actorTeacherName,
+      action: 'assigned_in_class',
+      deviceId: deviceId,
+      bookingId: bookingId,
+      className: booking.className,
+      leadStudentName: name,
+      slotLabel: item.slotLabel,
+      detail: '${item.label} assigned in class.',
+    );
+    _commit();
+    return EquipmentActionResult(
+        ok: true,
+        message: '${item.label} assigned.',
+        booking: updatedBooking,
+        item: updatedItem);
   }
 
   /// Helper matching a [Student] directly without embedding PII into QR codes.
@@ -474,7 +562,18 @@ class EquipmentService extends ChangeNotifier {
       );
     }
     final item = _items[itemIdx];
-    final bookingId = item.assignedBookingId ?? expectedBookingId;
+    if ((item.status != EquipmentStatus.checkedOut &&
+            item.status != EquipmentStatus.overdue) ||
+        item.assignedBookingId == null ||
+        item.assignedTeacherId != actorTeacherId) {
+      return const EquipmentActionResult(
+        ok: false, message: 'This device is not in your active custody.');
+    }
+    if (confirmedSlotLabel == null || confirmedSlotLabel.trim().isEmpty) {
+      return const EquipmentActionResult(
+        ok: false, message: 'Confirm the device’s charging slot before returning.');
+    }
+    final bookingId = item.assignedBookingId;
     if (expectedBookingId != null &&
         item.assignedBookingId != null &&
         item.assignedBookingId != expectedBookingId) {
@@ -484,10 +583,8 @@ class EquipmentService extends ChangeNotifier {
             '${item.label} belongs to ${item.assignedClassName ?? 'another booking'}, not this checkout.',
       );
     }
-    if (confirmedSlotLabel != null &&
-        confirmedSlotLabel.trim().isNotEmpty &&
-        confirmedSlotLabel.trim().toUpperCase() !=
-            item.slotLabel.toUpperCase()) {
+    if (confirmedSlotLabel.trim().toUpperCase() !=
+        item.slotLabel.toUpperCase()) {
       return EquipmentActionResult(
         ok: false,
         message:
@@ -499,9 +596,8 @@ class EquipmentService extends ChangeNotifier {
     final quarantined = condition.triggersQuarantine;
     final cleanNote = issueNote?.trim();
     final updatedItem = item.copyWith(
-      status: quarantined
-          ? EquipmentStatus.quarantined
-          : EquipmentStatus.available,
+      status:
+          quarantined ? EquipmentStatus.quarantined : EquipmentStatus.available,
       condition: condition,
       assignedBookingId: null,
       assignedTeacherId: null,
@@ -533,9 +629,8 @@ class EquipmentService extends ChangeNotifier {
         );
         updatedBooking = booking.copyWith(
           returnedDeviceIds: returnedSet,
-          status: allReturned
-              ? EquipmentBookingStatus.completed
-              : booking.status,
+          status:
+              allReturned ? EquipmentBookingStatus.completed : booking.status,
           updatedAt: now,
         );
         _bookings[bookingIdx] = updatedBooking;
@@ -581,7 +676,8 @@ class EquipmentService extends ChangeNotifier {
     bool changed = false;
     for (int i = 0; i < _bookings.length; i++) {
       final b = _bookings[i];
-      if (b.status != EquipmentBookingStatus.active || b.outstandingCount == 0) {
+      if (b.status != EquipmentBookingStatus.active ||
+          b.outstandingCount == 0) {
         continue;
       }
       final isPastDate = b.dateKey.compareTo(todayKey) < 0;
@@ -621,10 +717,12 @@ class EquipmentService extends ChangeNotifier {
     if (!canManageMaintenance(actor)) {
       return const EquipmentActionResult(
         ok: false,
-        message: 'Access restricted: equipment admin authorization is required.',
+        message:
+            'Access restricted: equipment admin authorization is required.',
       );
     }
-    final normalized = parseEquipmentQrPayload(deviceId) ?? deviceId.trim().toUpperCase();
+    final normalized =
+        parseEquipmentQrPayload(deviceId) ?? deviceId.trim().toUpperCase();
     final idx = _items.indexWhere((item) => item.deviceId == normalized);
     if (idx == -1) {
       return EquipmentActionResult(
@@ -638,7 +736,8 @@ class EquipmentService extends ChangeNotifier {
             targetStatus == EquipmentStatus.maintenance)) {
       return EquipmentActionResult(
         ok: false,
-        message: '${item.label} is still checked out and must be returned first.',
+        message:
+            '${item.label} is still checked out and must be returned first.',
       );
     }
 
@@ -659,7 +758,8 @@ class EquipmentService extends ChangeNotifier {
     _recordEvent(
       actorTeacherId: actor!.userId,
       actorTeacherName: actor.fullName,
-      action: targetStatus == EquipmentStatus.available ? 'repaired' : 'flagged',
+      action:
+          targetStatus == EquipmentStatus.available ? 'repaired' : 'flagged',
       deviceId: restored.deviceId,
       slotLabel: restored.slotLabel,
       detail:
@@ -737,7 +837,8 @@ class EquipmentService extends ChangeNotifier {
         ..clear()
         ..addAll(
           itemsRaw.map(
-            (raw) => EquipmentItem.fromJson(Map<String, dynamic>.from(raw as Map)),
+            (raw) =>
+                EquipmentItem.fromJson(Map<String, dynamic>.from(raw as Map)),
           ),
         );
     } else {

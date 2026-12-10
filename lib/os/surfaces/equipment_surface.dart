@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/equipment.dart';
@@ -13,7 +17,7 @@ import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 import 'package:provider/provider.dart';
 
-enum _TeacherFlowStep { reserve, collect, returnDevices }
+enum _TeacherFlowStep { reserve, collect, assign, returnDevices }
 
 class EquipmentSurface extends StatefulWidget {
   /// Demo/local-only Equipment prototype gate. Production builds fail closed
@@ -43,14 +47,16 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
   _TeacherFlowStep _step = _TeacherFlowStep.reserve;
   late DateTime _selectedDate;
   late int _selectedPeriod;
+  bool _multiPeriodMode = false;
+  final Set<int> _selectedPeriods = <int>{};
   EquipmentType _selectedType = EquipmentType.ipad;
   int _quantity = 10;
   String? _selectedClassId;
   String? _activeBookingId;
-  String? _selectedLeadStudentId;
   EquipmentReturnCondition _returnCondition = EquipmentReturnCondition.good;
 
   final TextEditingController _notesCtrl = TextEditingController();
+  final TextEditingController _quickScanCtrl = TextEditingController();
   final TextEditingController _checkoutQrCtrl = TextEditingController();
   final TextEditingController _returnQrCtrl = TextEditingController();
   final TextEditingController _returnSlotCtrl = TextEditingController();
@@ -82,6 +88,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
   @override
   void dispose() {
     _notesCtrl.dispose();
+    _quickScanCtrl.dispose();
     _checkoutQrCtrl.dispose();
     _returnQrCtrl.dispose();
     _returnSlotCtrl.dispose();
@@ -261,61 +268,92 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
         (user?.fullName.trim().isNotEmpty ?? false) ? user!.fullName : 'Teacher';
 
     final classes = classService.activeClasses;
-    final Class? selectedClass = classes
-            .where((c) => c.classId == _selectedClassId)
-            .firstOrNull ??
-        classes.firstOrNull;
-    if (selectedClass != null && _loadedRosterClassId != selectedClass.classId) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _ensureRosterLoaded(selectedClass.classId);
-      });
-    }
-
+    final Class? selectedClass =
+        classes.where((c) => c.classId == _selectedClassId).firstOrNull ??
+            classes.firstOrNull;
     final dayBookings = equipment.bookings
         .where((b) =>
+            b.teacherId == teacherId &&
             b.dateKey == _dateKey &&
             b.status != EquipmentBookingStatus.cancelled &&
             b.status != EquipmentBookingStatus.completed)
         .toList(growable: false);
 
     final activeBooking = equipment.bookings
-            .where((b) => b.bookingId == _activeBookingId)
+            .where((b) =>
+                b.teacherId == teacherId && b.bookingId == _activeBookingId)
             .firstOrNull ??
         dayBookings.firstOrNull ??
         equipment.bookings
             .where(
               (b) =>
-                  b.status == EquipmentBookingStatus.reserved ||
-                  b.status == EquipmentBookingStatus.active ||
-                  b.status == EquipmentBookingStatus.overdue,
+                  b.teacherId == teacherId &&
+                  (b.status == EquipmentBookingStatus.reserved ||
+                      b.status == EquipmentBookingStatus.active ||
+                      b.status == EquipmentBookingStatus.overdue),
             )
             .firstOrNull;
-    if (activeBooking != null && _loadedRosterClassId != activeBooking.classId) {
+    if (_step == _TeacherFlowStep.assign &&
+        activeBooking != null &&
+        _loadedRosterClassId != activeBooking.classId) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _ensureRosterLoaded(activeBooking.classId);
       });
     }
 
     final roster = studentService.students;
-    final Student leadStudent =
-        roster.where((s) => s.studentId == _selectedLeadStudentId).firstOrNull ??
-            roster.firstOrNull ??
-            Student(
-              studentId: 'fictional-stu-01',
-              chineseName: '林子軒',
-              englishFirstName: 'Ethan',
-              englishLastName: 'Lin',
-              seatNo: '01',
-              classId: activeBooking?.classId ?? 'fictional-j2a',
-              createdAt: DateTime(2026, 9, 1),
-              updatedAt: DateTime(2026, 9, 1),
-            );
-
     return Scaffold(
       backgroundColor: TeacherAppearanceOverlay.scaffoldColor(
         context,
         OSColors.bg(dark),
       ),
+      bottomNavigationBar: phone
+          ? SafeArea(
+              top: false,
+              child: Container(
+                key: const ValueKey('equipment-mobile-scan-bar'),
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                decoration: BoxDecoration(
+                  color: dark ? const Color(0xFF131E30) : Colors.white,
+                  border: Border(
+                    top: BorderSide(
+                      color: dark
+                          ? Colors.white.withValues(alpha: 0.10)
+                          : const Color(0xFFD8E4EC),
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        activeBooking == null
+                            ? 'At the cart? Scan device QR'
+                            : '${activeBooking.className} · ${activeBooking.checkedOutDeviceIds.length}/${activeBooking.requestedQuantity} out',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton.icon(
+                      onPressed: () => _openSmartQuickScanner(
+                        context: context,
+                        equipment: equipment,
+                        activeBooking: activeBooking,
+                        teacherId: teacherId,
+                        teacherName: teacherName,
+                      ),
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                      label: const Text('Quick Scan QR'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
@@ -330,7 +368,14 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeader(context, dark),
+                  _buildHeader(
+                    context,
+                    dark,
+                    equipment: equipment,
+                    activeBooking: activeBooking,
+                    teacherId: teacherId,
+                    teacherName: teacherName,
+                  ),
                   const SizedBox(height: 12),
                   _DemoIsolationNotice(dark: dark),
                   if (_feedbackBanner != null) ...[
@@ -342,6 +387,56 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     ),
                   ],
                   const SizedBox(height: 16),
+                  if (classes.isNotEmpty) ...[
+                    _QuickLessonBookCard(
+                      classes: classes,
+                      selectedClass: selectedClass,
+                      selectedPeriod: _selectedPeriod,
+                      selectedType: _selectedType,
+                      quantity: _quantity,
+                      availableCount: equipment.availableCountForSlot(
+                        dateKey: _dateKey,
+                        period: _selectedPeriod,
+                        type: _selectedType,
+                      ),
+                      onMoveClass: (delta) {
+                        if (classes.length < 2) return;
+                        final idx = classes.indexWhere(
+                            (c) => c.classId == selectedClass?.classId);
+                        final base = idx < 0 ? 0 : idx;
+                        final next =
+                            (base + delta + classes.length) % classes.length;
+                        setState(() {
+                          _selectedClassId = classes[next].classId;
+                        });
+                      },
+                      onSelectType: (type) =>
+                          setState(() => _selectedType = type),
+                      onSelectQuantity: (q) => setState(() => _quantity = q),
+                      onPickExactQuantity: () => _pickExactQuantity(context),
+                      onQuickBook: () {
+                        final res = equipment.reserveEquipment(
+                          teacherId: teacherId,
+                          teacherName: teacherName,
+                          classId: selectedClass?.classId ?? 'fictional-j2a',
+                          className: selectedClass?.className ?? 'J2A Sample',
+                          dateKey: _dateKey,
+                          period: _selectedPeriod,
+                          type: _selectedType,
+                          quantity: _quantity,
+                          notes: _notesCtrl.text,
+                        );
+                        if (res.ok && res.booking != null) {
+                          setState(() {
+                            _activeBookingId = res.booking!.bookingId;
+                            _step = _TeacherFlowStep.collect;
+                          });
+                        }
+                        _setFeedback(res);
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   // Teacher's next booking card with one obvious next action.
                   if (activeBooking != null) ...[
                     _NextBookingHero(
@@ -352,7 +447,6 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                           _activeBookingId = activeBooking.bookingId;
                           _step = _TeacherFlowStep.collect;
                         });
-                        _ensureRosterLoaded(activeBooking.classId);
                       },
                       onReturn: () {
                         setState(() {
@@ -394,8 +488,14 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                         dark: dark,
                         equipment: equipment,
                         booking: activeBooking,
+                        teacherId: teacherId,
+                        teacherName: teacherName,
+                      ),
+                    _TeacherFlowStep.assign => _buildAssignStep(
+                        dark: dark,
+                        equipment: equipment,
+                        booking: activeBooking,
                         roster: roster,
-                        leadStudent: leadStudent,
                         teacherId: teacherId,
                         teacherName: teacherName,
                       ),
@@ -417,7 +517,14 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, bool dark) {
+  Widget _buildHeader(
+    BuildContext context,
+    bool dark, {
+    required EquipmentService equipment,
+    required EquipmentBooking? activeBooking,
+    required String teacherId,
+    required String teacherName,
+  }) {
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -436,7 +543,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Pick a period → Reserve → Collect → Return',
+              'Reserve → Collect → Assign in class → Return',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: OSColors.textSecondary(dark),
                   ),
@@ -465,10 +572,237 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
               icon: const Icon(Icons.build_outlined, size: 17),
               label: const Text('Repairs & custody log'),
             ),
+            FilledButton.icon(
+              key: const ValueKey('equipment-quick-scan-btn'),
+              onPressed: () => _openSmartQuickScanner(
+                context: context,
+                equipment: equipment,
+                activeBooking: activeBooking,
+                teacherId: teacherId,
+                teacherName: teacherName,
+              ),
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+              label: const Text('Scan QR'),
+            ),
           ],
         ),
       ],
     );
+  }
+
+  Future<void> _pickExactQuantity(BuildContext context) async {
+    final maxAllowed = _selectedType == EquipmentType.ipad
+        ? EquipmentService.totalIpads
+        : EquipmentService.totalLaptops;
+    final ctrl = TextEditingController(text: '$_quantity');
+    final form = GlobalKey<FormState>();
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'How many ${_selectedType == EquipmentType.ipad ? 'iPads' : 'laptops'}?',
+        ),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Quantity (1–$maxAllowed)',
+              border: const OutlineInputBorder(),
+            ),
+            validator: (v) {
+              final n = int.tryParse((v ?? '').trim());
+              if (n == null || n < 1 || n > maxAllowed) {
+                return 'Enter a number from 1 to $maxAllowed';
+              }
+              return null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (!form.currentState!.validate()) return;
+              Navigator.pop(ctx, int.parse(ctrl.text.trim()));
+            },
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    ctrl.dispose();
+    if (picked != null && mounted) {
+      setState(() => _quantity = picked);
+    }
+  }
+
+  Future<void> _openSmartQuickScanner({
+    required BuildContext context,
+    required EquipmentService equipment,
+    required EquipmentBooking? activeBooking,
+    required String teacherId,
+    required String teacherName,
+  }) async {
+    _quickScanCtrl.clear();
+    final samples = equipment.items
+        .where((i) =>
+            i.status == EquipmentStatus.available ||
+            ((i.status == EquipmentStatus.checkedOut ||
+                i.status == EquipmentStatus.overdue) &&
+                i.assignedTeacherId == teacherId))
+        .take(8)
+        .toList(growable: false);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          24 + MediaQuery.of(ctx).viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Quick Scan QR / Short Code',
+              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Detects collection or return. Enter a device code or choose a simulated label. Returns require slot and condition confirmation.',
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('equipment-quick-scan-input'),
+                    controller: _quickScanCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'QR payload or device code',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const ValueKey('equipment-quick-scan-submit'),
+                  onPressed: () {
+                    final raw = _quickScanCtrl.text.trim();
+                    if (raw.isEmpty) return;
+                    Navigator.pop(ctx);
+                    _handleSmartScanCode(
+                      rawCode: raw,
+                      equipment: equipment,
+                      activeBooking: activeBooking,
+                      teacherId: teacherId,
+                      teacherName: teacherName,
+                    );
+                  },
+                  child: const Text('Go'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final item in samples)
+                  ActionChip(
+                    avatar: Icon(
+                      item.status == EquipmentStatus.checkedOut
+                          ? Icons.assignment_return_outlined
+                          : Icons.qr_code_2_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      item.status == EquipmentStatus.checkedOut
+                          ? '${item.label} (Return)'
+                          : '${item.label} (Out)',
+                    ),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _handleSmartScanCode(
+                        rawCode: item.qrPayload,
+                        equipment: equipment,
+                        activeBooking: activeBooking,
+                        teacherId: teacherId,
+                        teacherName: teacherName,
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _handleSmartScanCode({
+    required String rawCode,
+    required EquipmentService equipment,
+    required EquipmentBooking? activeBooking,
+    required String teacherId,
+    required String teacherName,
+  }) {
+    final parsed = parseEquipmentQrPayload(rawCode) ?? rawCode.trim().toUpperCase();
+    final matched = equipment.items
+        .where((i) => i.deviceId.toUpperCase() == parsed)
+        .firstOrNull;
+    if (matched != null &&
+        (matched.status == EquipmentStatus.checkedOut ||
+            matched.status == EquipmentStatus.overdue)) {
+      if (matched.assignedTeacherId != teacherId ||
+          matched.assignedBookingId == null) {
+        _setFeedback(const EquipmentActionResult(
+          ok: false, message: 'This device is in another teacher’s custody.'));
+        return;
+      }
+      setState(() {
+        _activeBookingId = matched.assignedBookingId;
+        _returnQrCtrl.text = matched.qrPayload;
+        _returnSlotCtrl.clear();
+        _returnIssueCtrl.clear();
+        _returnCondition = EquipmentReturnCondition.good;
+        _step = _TeacherFlowStep.returnDevices;
+      });
+      _setFeedback(const EquipmentActionResult(
+        ok: true, message: 'Confirm the charging slot and device condition to return.'));
+      return;
+    }
+    if (activeBooking == null) {
+      _setFeedback(const EquipmentActionResult(
+        ok: false,
+        message: 'Reserve a booking first before checking out devices.',
+      ));
+      return;
+    }
+    final res = equipment.checkoutDeviceToBooking(
+      bookingId: activeBooking.bookingId,
+      qrOrDeviceInput: rawCode,
+      actorTeacherId: teacherId,
+      actorTeacherName: teacherName,
+    );
+    if (res.ok) {
+      setState(() => _step = _TeacherFlowStep.collect);
+    }
+    _setFeedback(res);
   }
 
   Widget _buildDayAndPeriodBoard(
@@ -480,22 +814,48 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     return _SectionCard(
       dark: dark,
       title: 'Periods 1–8 availability · $_dateKey',
-      subtitle: 'Tap any period to reserve iPads or laptops for your class.',
-      trailing: OutlinedButton.icon(
-        key: const ValueKey('equipment-date-btn'),
-        onPressed: () async {
-          final picked = await showDatePicker(
-            context: context,
-            initialDate: _selectedDate,
-            firstDate: DateTime(2025),
-            lastDate: DateTime(2030),
-          );
-          if (picked != null && mounted) {
-            setState(() => _selectedDate = picked);
-          }
-        },
-        icon: const Icon(Icons.today_rounded, size: 18),
-        label: Text(_dateKey),
+      subtitle: _multiPeriodMode
+          ? 'Tap multiple periods to book a range or multiple classes at once.'
+          : 'Tap any period to reserve iPads or laptops for your class.',
+      trailing: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          FilterChip(
+            key: const ValueKey('equipment-multi-period-toggle'),
+            label: const Text('Multi-period range'),
+            selected: _multiPeriodMode,
+            onSelected: (enabled) {
+              setState(() {
+                _multiPeriodMode = enabled;
+                if (enabled) {
+                  _selectedPeriods.add(_selectedPeriod);
+                } else {
+                  if (_selectedPeriods.isNotEmpty) {
+                    _selectedPeriod = _selectedPeriods.first;
+                  }
+                  _selectedPeriods.clear();
+                }
+              });
+            },
+          ),
+          OutlinedButton.icon(
+            key: const ValueKey('equipment-date-btn'),
+            onPressed: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _selectedDate,
+                firstDate: DateTime(2025),
+                lastDate: DateTime(2030),
+              );
+              if (picked != null && mounted) {
+                setState(() => _selectedDate = picked);
+              }
+            },
+            icon: const Icon(Icons.today_rounded, size: 18),
+            label: Text(_dateKey),
+          ),
+        ],
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -512,7 +872,9 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     key: ValueKey('equipment-period-$p'),
                     dark: dark,
                     period: p,
-                    selected: _selectedPeriod == p,
+                    selected: _multiPeriodMode
+                        ? _selectedPeriods.contains(p)
+                        : _selectedPeriod == p,
                     ipadAvail: equipment.availableCountForSlot(
                       dateKey: _dateKey,
                       period: p,
@@ -524,7 +886,17 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                       type: EquipmentType.laptop,
                     ),
                     onTap: () => setState(() {
-                      _selectedPeriod = p;
+                      if (_multiPeriodMode) {
+                        if (_selectedPeriods.contains(p) &&
+                            _selectedPeriods.length > 1) {
+                          _selectedPeriods.remove(p);
+                        } else {
+                          _selectedPeriods.add(p);
+                          _selectedPeriod = p;
+                        }
+                      } else {
+                        _selectedPeriod = p;
+                      }
                       _step = _TeacherFlowStep.reserve;
                     }),
                   ),
@@ -560,12 +932,21 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           onSelected: (_) => setState(() => _step = _TeacherFlowStep.collect),
         ),
         ChoiceChip(
+          key: const ValueKey('equipment-step-assign'),
+          avatar: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+          label: const Text('3. Assign in class'),
+          selected: _step == _TeacherFlowStep.assign,
+          onSelected: (activeBooking?.outstandingCount ?? 0) > 0
+              ? (_) => setState(() => _step = _TeacherFlowStep.assign)
+              : null,
+        ),
+        ChoiceChip(
           key: const ValueKey('equipment-step-return'),
           avatar: const Icon(Icons.assignment_returned_outlined, size: 17),
           label: Text(
             activeBooking == null
-                ? '3. Return'
-                : '3. Return (${activeBooking.returnedDeviceIds.length} of ${activeBooking.checkedOutDeviceIds.length})',
+                ? '4. Return'
+                : '4. Return (${activeBooking.returnedDeviceIds.length} of ${activeBooking.checkedOutDeviceIds.length})',
           ),
           selected: _step == _TeacherFlowStep.returnDevices,
           onSelected: (_) =>
@@ -622,27 +1003,39 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                   ],
             onChanged: (val) {
               setState(() => _selectedClassId = val);
-              _ensureRosterLoaded(val);
             },
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          Row(
             children: [
-              ChoiceChip(
-                key: const ValueKey('equipment-type-ipad'),
-                label: const Text('iPads'),
-                selected: _selectedType == EquipmentType.ipad,
-                onSelected: (_) =>
-                    setState(() => _selectedType = EquipmentType.ipad),
+              Expanded(
+                child: _DeviceImageCard(
+                  key: const ValueKey('equipment-type-ipad'),
+                  dark: dark,
+                  selected: _selectedType == EquipmentType.ipad,
+                  title: 'iPads',
+                  subtitle: '${EquipmentService.totalIpads} total',
+                  assetPath: 'assets/images/equipment_ipads.jpg',
+                  onTap: () =>
+                      setState(() => _selectedType = EquipmentType.ipad),
+                ),
               ),
-              ChoiceChip(
-                key: const ValueKey('equipment-type-laptop'),
-                label: const Text('Laptops'),
-                selected: _selectedType == EquipmentType.laptop,
-                onSelected: (_) =>
-                    setState(() => _selectedType = EquipmentType.laptop),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _DeviceImageCard(
+                  key: const ValueKey('equipment-type-laptop'),
+                  dark: dark,
+                  selected: _selectedType == EquipmentType.laptop,
+                  title: 'Laptops',
+                  subtitle: '${EquipmentService.totalLaptops} total',
+                  assetPath: 'assets/images/equipment_laptops.jpg',
+                  onTap: () => setState(() {
+                    _selectedType = EquipmentType.laptop;
+                    if (_quantity > EquipmentService.totalLaptops) {
+                      _quantity = EquipmentService.totalLaptops;
+                    }
+                  }),
+                ),
               ),
             ],
           ),
@@ -653,12 +1046,13 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('How many: $_quantity',
+                  Text('How many:',
                       style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(width: 8),
                   IconButton(
                     key: const ValueKey('equipment-qty-minus'),
                     onPressed: _quantity > 1
@@ -666,9 +1060,20 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                         : null,
                     icon: const Icon(Icons.remove_circle_outline),
                   ),
+                  ActionChip(
+                    key: const ValueKey('equipment-qty-exact-btn'),
+                    label: Text(
+                      '$_quantity',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    onPressed: () => _pickExactQuantity(context),
+                  ),
                   IconButton(
                     key: const ValueKey('equipment-qty-plus'),
-                    onPressed: _quantity < EquipmentService.totalIpads
+                    onPressed: _quantity <
+                            (_selectedType == EquipmentType.ipad
+                                ? EquipmentService.totalIpads
+                                : EquipmentService.totalLaptops)
                         ? () => setState(() => _quantity++)
                         : null,
                     icon: const Icon(Icons.add_circle_outline),
@@ -699,27 +1104,51 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           FilledButton.icon(
             key: const ValueKey('equipment-reserve-btn'),
             onPressed: () {
-              final res = equipment.reserveEquipment(
-                teacherId: teacherId,
-                teacherName: teacherName,
-                classId: selectedClass?.classId ?? 'fictional-j2a',
-                className: selectedClass?.className ?? 'J2A Sample',
-                dateKey: _dateKey,
-                period: _selectedPeriod,
-                type: _selectedType,
-                quantity: _quantity,
-                notes: _notesCtrl.text,
-              );
-              if (res.ok && res.booking != null) {
+              final targetPeriods = _multiPeriodMode && _selectedPeriods.isNotEmpty
+                  ? (_selectedPeriods.toList()..sort())
+                  : <int>[_selectedPeriod];
+              // The local demo has no cross-teacher transaction. Preflight every
+              // selected period before changing the local snapshot.
+              final unavailable = targetPeriods.where((p) =>
+                  equipment.availableCountForSlot(
+                    dateKey: _dateKey, period: p, type: _selectedType,
+                  ) < _quantity).toList();
+              if (unavailable.isNotEmpty) {
+                _setFeedback(EquipmentActionResult(
+                  ok: false,
+                  message: 'Not enough devices in periods ${unavailable.join(', ')}. No periods reserved.',
+                ));
+                return;
+              }
+              EquipmentActionResult? lastResult;
+              EquipmentBooking? firstBooking;
+              for (final p in targetPeriods) {
+                final res = equipment.reserveEquipment(
+                  teacherId: teacherId,
+                  teacherName: teacherName,
+                  classId: selectedClass?.classId ?? 'fictional-j2a',
+                  className: selectedClass?.className ?? 'J2A Sample',
+                  dateKey: _dateKey,
+                  period: p,
+                  type: _selectedType,
+                  quantity: _quantity,
+                  notes: _notesCtrl.text,
+                );
+                lastResult = res;
+                if (res.ok && res.booking != null && firstBooking == null) {
+                  firstBooking = res.booking;
+                }
+                if (!res.ok) break;
+              }
+              if (firstBooking != null) {
                 setState(() {
-                  _activeBookingId = res.booking!.bookingId;
+                  _activeBookingId = firstBooking!.bookingId;
                   // Teacher path: Reserve -> straight to Collect for that booking!
                   _step = _TeacherFlowStep.collect;
                 });
-                _ensureRosterLoaded(res.booking!.classId);
                 _notesCtrl.clear();
               }
-              _setFeedback(res);
+              if (lastResult != null) _setFeedback(lastResult);
             },
             icon: const Icon(Icons.check_circle_outline),
             label: Text(
@@ -736,17 +1165,16 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     required bool dark,
     required EquipmentService equipment,
     required EquipmentBooking? booking,
-    required List<Student> roster,
-    required Student leadStudent,
     required String teacherId,
     required String teacherName,
   }) {
     final openBookings = equipment.bookings
         .where(
           (b) =>
-              b.status == EquipmentBookingStatus.reserved ||
-              b.status == EquipmentBookingStatus.active ||
-              b.status == EquipmentBookingStatus.overdue,
+              b.teacherId == teacherId &&
+              (b.status == EquipmentBookingStatus.reserved ||
+                  b.status == EquipmentBookingStatus.active ||
+                  b.status == EquipmentBookingStatus.overdue),
         )
         .toList(growable: false);
     final availableCandidates = booking == null
@@ -763,7 +1191,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           : 'Step 2 · Collect for ${booking.className} (P${booking.period})',
       subtitle: booking == null
           ? 'Reserve devices in Step 1 first to begin collecting.'
-          : '${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity} collected · Scan hardware QR, assign 1 lead pupil, repeat.',
+          : '${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity} collected · Scan each device now. Assign students in class.',
       trailing: booking != null && booking.checkedOutDeviceIds.isNotEmpty
           ? FilledButton.tonalIcon(
               key: const ValueKey('equipment-go-return-btn'),
@@ -775,8 +1203,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           : null,
       child: openBookings.isEmpty
           ? OutlinedButton.icon(
-              onPressed: () =>
-                  setState(() => _step = _TeacherFlowStep.reserve),
+              onPressed: () => setState(() => _step = _TeacherFlowStep.reserve),
               icon: const Icon(Icons.arrow_back_rounded, size: 18),
               label: const Text('Go to Step 1 · Pick a period & reserve'),
             )
@@ -804,45 +1231,10 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     ],
                     onChanged: (id) {
                       setState(() => _activeBookingId = id);
-                      final found =
-                          openBookings.where((b) => b.bookingId == id).firstOrNull;
-                      if (found != null) _ensureRosterLoaded(found.classId);
                     },
                   ),
                   const SizedBox(height: 12),
                 ],
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('equipment-lead-student-select'),
-                  initialValue: leadStudent.studentId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Lead pupil for next device',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: roster.isEmpty
-                      ? [
-                          DropdownMenuItem(
-                            value: leadStudent.studentId,
-                            child: Text(
-                              '${leadStudent.englishFullName} (${leadStudent.chineseName})',
-                            ),
-                          ),
-                        ]
-                      : [
-                          for (final stu in roster)
-                            DropdownMenuItem(
-                              value: stu.studentId,
-                              child: Text(
-                                stu.chineseName.trim().isNotEmpty
-                                    ? '${stu.englishFullName} (${stu.chineseName})'
-                                    : stu.englishFullName,
-                              ),
-                            ),
-                        ],
-                  onChanged: (id) => setState(() => _selectedLeadStudentId = id),
-                ),
-                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -850,7 +1242,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                         key: const ValueKey('equipment-checkout-qr-input'),
                         controller: _checkoutQrCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Scan or enter device label (e.g. GF-EQ:IPAD-01)',
+                          labelText:
+                              'Scan or enter device label (e.g. GF-EQ:IPAD-01)',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -875,10 +1268,9 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                   onPressed: booking == null
                       ? null
                       : () {
-                          final res = equipment.checkoutWithStudent(
+                          final res = equipment.checkoutDeviceToBooking(
                             bookingId: booking.bookingId,
                             qrOrDeviceInput: _checkoutQrCtrl.text,
-                            leadStudent: leadStudent,
                             actorTeacherId: teacherId,
                             actorTeacherName: teacherName,
                           );
@@ -886,9 +1278,10 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                           _setFeedback(res);
                         },
                   icon: const Icon(Icons.qr_code_2_rounded),
-                  label: const Text('Collect & assign to lead pupil'),
+                  label: const Text('Collect device'),
                 ),
-                if (booking != null && booking.checkedOutDeviceIds.isNotEmpty) ...[
+                if (booking != null &&
+                    booking.checkedOutDeviceIds.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Text(
                     'Collected in this booking (${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity}):',
@@ -910,6 +1303,75 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                 ],
               ],
             ),
+    );
+  }
+
+  Widget _buildAssignStep({
+    required bool dark,
+    required EquipmentService equipment,
+    required EquipmentBooking? booking,
+    required List<Student> roster,
+    required String teacherId,
+    required String teacherName,
+  }) {
+    final outstanding = booking?.checkedOutDeviceIds
+            .where((id) => !booking.returnedDeviceIds.contains(id))
+            .toList() ??
+        const <String>[];
+    final classmates =
+        roster.where((student) => student.classId == booking?.classId).toList();
+    return _SectionCard(
+      dark: dark,
+      title: 'Step 3: Assign in class',
+      subtitle: 'Collect first. Then select one lead student per device.',
+      child: booking == null || outstanding.isEmpty
+          ? const Text('No collected devices to assign yet.')
+          : classmates.isEmpty
+              ? const Text(
+                  'No students loaded for this class. You can still return devices.')
+              : Column(
+                  children: [
+                    for (final id in outstanding)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey('equipment-assign-$id'),
+                          isExpanded: true,
+                          initialValue: classmates.any((s) =>
+                                  s.studentId ==
+                                  booking.studentAssignments[id]?.studentId)
+                              ? booking.studentAssignments[id]?.studentId
+                              : null,
+                          decoration: InputDecoration(
+                            labelText: '$id lead student',
+                            border: const OutlineInputBorder(),
+                          ),
+                          items: [
+                            for (final student in classmates)
+                              DropdownMenuItem(
+                                value: student.studentId,
+                                child: Text(
+                                    student.englishFullName.trim().isNotEmpty
+                                        ? student.englishFullName
+                                        : student.chineseName),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            final student = classmates
+                                .firstWhere((s) => s.studentId == value);
+                            _setFeedback(equipment.assignCollectedDevice(
+                              bookingId: booking.bookingId,
+                              deviceId: id,
+                              student: student,
+                              actorTeacherId: teacherId,
+                              actorTeacherName: teacherName,
+                            ));
+                          },
+                        ),
+                      ),
+                  ],
+                ),
     );
   }
 
@@ -935,8 +1397,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     return _SectionCard(
       dark: dark,
       title: booking == null
-          ? 'Step 3 · Return devices'
-          : 'Step 3 · Return · $returnedCount of $totalOut returned',
+          ? 'Step 4 · Return devices'
+          : 'Step 4 · Return · $returnedCount of $totalOut returned',
       subtitle:
           'Confirm each device is placed into its exact charging slot. Locked or damaged units are quarantined automatically.',
       child: Column(
@@ -964,7 +1426,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     '${item.label} → Required slot: ${item.cartName} · ${item.slotLabel}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  subtitle: Text('Lead pupil: ${item.leadStudentName ?? 'Assigned'}'),
+                  subtitle: Text('Lead pupil: ${item.leadStudentName ?? 'Not assigned'}'),
                   trailing: TextButton(
                     onPressed: () {
                       setState(() {
@@ -1106,7 +1568,25 @@ class _RepairsAndCustodySheet extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            Builder(builder: (context) {
+              final total = equipment.items.length;
+              final checkedOut = equipment.items
+                  .where((i) => i.status == EquipmentStatus.checkedOut)
+                  .length;
+              final overdueCount = equipment.bookings
+                  .where((b) => b.status == EquipmentBookingStatus.overdue)
+                  .length;
+              final readyCount = total - checkedOut - quarantined.length;
+              return Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 10),
+                child: Text(
+                  'Ready: $readyCount/$total · Checked out: $checkedOut · Overdue: $overdueCount · Quarantined: ${quarantined.length}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              );
+            }),
             if (!canManage)
               Card(
                 key: const ValueKey('equipment-admin-restricted'),
@@ -1156,6 +1636,8 @@ class _RepairsAndCustodySheet extends StatelessWidget {
                       ),
                     ),
                   ),
+              const SizedBox(height: 14),
+              _AdminQrLabelsCard(items: equipment.items),
             ],
             const SizedBox(height: 16),
             Text(
@@ -1169,6 +1651,479 @@ class _RepairsAndCustodySheet extends StatelessWidget {
                 title: Text(ev.detail),
                 subtitle: Text('${ev.actorTeacherName} · ${ev.action.toUpperCase()}'),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DeviceImageCard extends StatelessWidget {
+  const _DeviceImageCard({
+    super.key,
+    required this.dark,
+    required this.selected,
+    required this.title,
+    required this.subtitle,
+    required this.assetPath,
+    required this.onTap,
+  });
+
+  final bool dark;
+  final bool selected;
+  final String title;
+  final String subtitle;
+  final String assetPath;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = selected
+        ? const Color(0xFF0F766E)
+        : (dark
+            ? Colors.white.withValues(alpha: 0.12)
+            : const Color(0xFFD8E4EC));
+    return Material(
+      color: selected
+          ? (dark
+              ? const Color(0xFF0F766E).withValues(alpha: 0.22)
+              : const Color(0xFFE6F4F3))
+          : (dark ? const Color(0xFF131E30) : Colors.white),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: border, width: selected ? 2 : 1),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset(
+                  assetPath,
+                  width: 52,
+                  height: 52,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 52,
+                    height: 52,
+                    color: const Color(0xFFE2E8F0),
+                    child: const Icon(Icons.devices_rounded),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickLessonBookCard extends StatelessWidget {
+  const _QuickLessonBookCard({
+    required this.classes,
+    required this.selectedClass,
+    required this.selectedPeriod,
+    required this.selectedType,
+    required this.quantity,
+    required this.availableCount,
+    required this.onMoveClass,
+    required this.onSelectType,
+    required this.onSelectQuantity,
+    required this.onPickExactQuantity,
+    required this.onQuickBook,
+  });
+
+  final List<Class> classes;
+  final Class? selectedClass;
+  final int selectedPeriod;
+  final EquipmentType selectedType;
+  final int quantity;
+  final int availableCount;
+  final ValueChanged<int> onMoveClass;
+  final ValueChanged<EquipmentType> onSelectType;
+  final ValueChanged<int> onSelectQuantity;
+  final VoidCallback onPickExactQuantity;
+  final VoidCallback onQuickBook;
+
+  @override
+  Widget build(BuildContext context) {
+    final classLabel = selectedClass?.className ?? 'Select class';
+    final typeLabel = selectedType == EquipmentType.ipad ? 'iPads' : 'Laptops';
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0F2942), Color(0xFF164E63), Color(0xFF0F766E)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'QUICK LESSON BOOK',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.0,
+                  color: Color(0xFF99F6E4),
+                ),
+              ),
+              const Spacer(),
+              if (classes.length > 1) ...[
+                IconButton(
+                  key: const ValueKey('equipment-hero-prev-class'),
+                  tooltip: 'Previous class',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => onMoveClass(-1),
+                  icon: const Icon(Icons.chevron_left_rounded,
+                      color: Colors.white),
+                ),
+                IconButton(
+                  key: const ValueKey('equipment-hero-next-class'),
+                  tooltip: 'Next class',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => onMoveClass(1),
+                  icon: const Icon(Icons.chevron_right_rounded,
+                      color: Colors.white),
+                ),
+              ],
+            ],
+          ),
+          Text(
+            '$classLabel · Period $selectedPeriod',
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$availableCount $typeLabel available for Period $selectedPeriod',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: Colors.white.withValues(alpha: 0.80),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('equipment-hero-type-ipad'),
+                    label: const Text('iPads'),
+                    selected: selectedType == EquipmentType.ipad,
+                    onSelected: (_) => onSelectType(EquipmentType.ipad),
+                  ),
+                  ChoiceChip(
+                    key: const ValueKey('equipment-hero-type-laptop'),
+                    label: const Text('Laptops'),
+                    selected: selectedType == EquipmentType.laptop,
+                    onSelected: (_) => onSelectType(EquipmentType.laptop),
+                  ),
+                  IconButton(
+                    tooltip: 'Decrease quantity',
+                    visualDensity: VisualDensity.compact,
+                    onPressed:
+                        quantity > 1 ? () => onSelectQuantity(quantity - 1) : null,
+                    icon: const Icon(Icons.remove_circle_outline,
+                        color: Colors.white),
+                  ),
+                  ActionChip(
+                    key: const ValueKey('equipment-hero-qty-btn'),
+                    label: Text(
+                      '$quantity',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    onPressed: onPickExactQuantity,
+                  ),
+                  IconButton(
+                    tooltip: 'Increase quantity',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: quantity <
+                            (selectedType == EquipmentType.ipad
+                                ? EquipmentService.totalIpads
+                                : EquipmentService.totalLaptops)
+                        ? () => onSelectQuantity(quantity + 1)
+                        : null,
+                    icon: const Icon(Icons.add_circle_outline,
+                        color: Colors.white),
+                  ),
+                ],
+              ),
+              FilledButton.icon(
+                key: const ValueKey('equipment-hero-quick-book-btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF5EEAD4),
+                  foregroundColor: const Color(0xFF0F172A),
+                ),
+                onPressed: onQuickBook,
+                icon: const Icon(Icons.flash_on_rounded, size: 17),
+                label: Text('Book $quantity $typeLabel for P$selectedPeriod'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdminQrLabelsCard extends StatefulWidget {
+  const _AdminQrLabelsCard({required this.items});
+
+  final List<EquipmentItem> items;
+
+  @override
+  State<_AdminQrLabelsCard> createState() => _AdminQrLabelsCardState();
+}
+
+class _AdminQrLabelsCardState extends State<_AdminQrLabelsCard> {
+  late String _selectedDeviceId;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDeviceId =
+        widget.items.isNotEmpty ? widget.items.first.deviceId : 'IPAD-01';
+  }
+
+  Future<void> _printLabels(List<EquipmentItem> targetItems, String title) async {
+    final doc = pw.Document();
+    const perPage = 12;
+    for (var i = 0; i < targetItems.length; i += perPage) {
+      final chunk = targetItems.sublist(
+        i,
+        (i + perPage).clamp(0, targetItems.length),
+      );
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          build: (_) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                'GradeFlow Equipment QR Labels · $title',
+                style: pw.TextStyle(
+                  fontSize: 12,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.SizedBox(height: 12),
+              pw.Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final item in chunk)
+                    pw.Container(
+                      width: 170,
+                      padding: const pw.EdgeInsets.all(10),
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border.all(color: PdfColors.grey400),
+                        borderRadius: pw.BorderRadius.circular(8),
+                      ),
+                      child: pw.Row(
+                        children: [
+                          pw.BarcodeWidget(
+                            barcode: pw.Barcode.qrCode(),
+                            data: item.qrPayload,
+                            width: 48,
+                            height: 48,
+                          ),
+                          pw.SizedBox(width: 8),
+                          pw.Expanded(
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(
+                                  item.label,
+                                  style: pw.TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: pw.FontWeight.bold,
+                                  ),
+                                ),
+                                pw.Text(
+                                  '${item.cartName} · ${item.slotLabel}',
+                                  style: const pw.TextStyle(fontSize: 8),
+                                ),
+                                pw.Text(
+                                  item.deviceId,
+                                  style: const pw.TextStyle(
+                                    fontSize: 8,
+                                    color: PdfColors.grey700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedItem = widget.items
+            .where((i) => i.deviceId == _selectedDeviceId)
+            .firstOrNull ??
+        widget.items.firstOrNull;
+    final ipads = widget.items
+        .where((i) => i.type == EquipmentType.ipad)
+        .toList(growable: false);
+    final laptops = widget.items
+        .where((i) => i.type == EquipmentType.laptop)
+        .toList(growable: false);
+
+    return Card(
+      key: const ValueKey('equipment-admin-qr-labels'),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Printable QR Labels (Admin)',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Print a single replacement sticker or batch-print all iPad/Laptop QR labels.',
+            ),
+            const SizedBox(height: 10),
+            if (selectedItem != null)
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFD8E4EC)),
+                    ),
+                    child: QrImageView(
+                      data: selectedItem.qrPayload,
+                      size: 54,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: const ValueKey('equipment-admin-label-select'),
+                      initialValue: selectedItem.deviceId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Single device label',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final item in widget.items)
+                          DropdownMenuItem(
+                            value: item.deviceId,
+                            child: Text(
+                              '${item.label} · ${item.slotLabel}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedDeviceId = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (selectedItem != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('equipment-print-single-label'),
+                    onPressed: () => _printLabels(
+                      [selectedItem],
+                      selectedItem.label,
+                    ),
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                    label: Text('Print ${selectedItem.label}'),
+                  ),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('equipment-print-all-ipads'),
+                  onPressed: ipads.isEmpty
+                      ? null
+                      : () => _printLabels(ipads, 'All iPads (${ipads.length})'),
+                  icon: const Icon(Icons.print_outlined, size: 17),
+                  label: Text('All iPads (${ipads.length})'),
+                ),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('equipment-print-all-laptops'),
+                  onPressed: laptops.isEmpty
+                      ? null
+                      : () => _printLabels(
+                          laptops, 'All Laptops (${laptops.length})'),
+                  icon: const Icon(Icons.print_outlined, size: 17),
+                  label: Text('All Laptops (${laptops.length})'),
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('equipment-print-all-devices'),
+                  onPressed: widget.items.isEmpty
+                      ? null
+                      : () => _printLabels(
+                          widget.items, 'All Devices (${widget.items.length})'),
+                  icon: const Icon(Icons.print_rounded, size: 17),
+                  label: Text('All (${widget.items.length})'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
