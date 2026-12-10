@@ -50,7 +50,8 @@ type Command =
   | {action:"reserve"; operationId:string; schoolKey:string; date:string; periods:number[];
       classId:string; quantities:EquipmentQuantities}
   | {action:"cancel"; operationId:string; schoolKey:string; bookingId:string}
-  | {action:"availability"; schoolKey:string; date:string; periods:number[]};
+  | {action:"availability"; schoolKey:string; date:string; periods:number[]}
+  | {action:"day"; schoolKey:string; date:string};
 function command(raw: unknown): Command {
   const x = record(raw);
   const schoolKey = id(x.schoolKey);
@@ -67,12 +68,17 @@ function command(raw: unknown): Command {
     assertKeys(x, ["action","schoolKey","date","periods"]);
     return {action:x.action, schoolKey, date:date(x.date), periods:periods(x.periods)};
   }
+  if (x.action === "day") {
+    assertKeys(x, ["action","schoolKey","date"]);
+    return {action:x.action,schoolKey,date:date(x.date)};
+  }
   return fail("invalid", "Unknown operation.");
 }
 type Booking = {id:string; teacherId:string; classId:string; date:string; periods:number[];
   quantities:EquipmentQuantities; status:"reserved"|"cancelled"};
-type Response = {booking:Booking; replayed:boolean} |
-  {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
+type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
+type Response = {booking:Booking; replayed:boolean} | Availability |
+  (Availability & {bookings:Booking[]; bookingOpen:boolean});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
@@ -80,6 +86,7 @@ function verifiedInventory(config: DocumentData | undefined): EquipmentQuantitie
     fail("denied", "Verified pilot inventory is unavailable.");
   const seen = new Set<string>();
   const counts = {ipad:0,laptop:0};
+  const totals = {ipad:0,laptop:0};
   for (const raw of config.inventory) {
     const item = record(raw);
     const key = id(item.id);
@@ -87,10 +94,21 @@ function verifiedInventory(config: DocumentData | undefined): EquipmentQuantitie
         (item.status !== "ready" && item.status !== "quarantined" && item.status !== "maintenance"))
       fail("conflict", "Invalid inventory configuration.");
     seen.add(key);
+    totals[item.type]++;
     if (item.status === "ready") counts[item.type]++;
   }
-  if (counts.ipad > 48 || counts.laptop > 15) fail("conflict", "Inventory exceeds pilot limits.");
+  if (totals.ipad > 48 || totals.laptop > 15) fail("conflict", "Inventory exceeds pilot limits.");
   return counts;
+}
+// The school controls its booking window and closed dates. This pilot uses a
+// bounded date window; rolling local-time horizons/holiday imports are future work.
+function bookingOpen(config:DocumentData, day:string):boolean {
+  const from = date(config.bookingStart);
+  const to = date(config.bookingEnd);
+  if (from > to || !Array.isArray(config.closedDates) ||
+      config.closedDates.length > 366) fail("conflict","Invalid booking calendar.");
+  const closed = config.closedDates.map(date);
+  return day >= from && day <= to && !closed.includes(day);
 }
 function assertLesson(classData:DocumentData|undefined, timetable:DocumentData|undefined,
   config:DocumentData, uid:string, c:Extract<Command,{action:"reserve"}>):void {
@@ -156,12 +174,26 @@ export function isolatedEquipmentPilot(app: App) {
       const config = configSnap.data();
       const capacity = verifiedInventory(config);
       const ledger = (day:string,p:number) => root.collection("equipmentPilotSlots").doc(day+"-p"+p);
-      if (c.action === "availability") {
-        const slots = await Promise.all(c.periods.map(async p => {
+      if (c.action === "availability" || c.action === "day") {
+        const selected = c.action === "day" ? [1,2,3,4,5,6,7,8] : c.periods;
+        const slots = await Promise.all(selected.map(async p => {
           const snap = await tx.get(ledger(c.date,p));
           return {period:p,remaining:remainingEquipment(slotState(snap.data(),c.schoolKey,c.date,p,capacity))};
         }));
-        return {date:c.date,slots};
+        if (c.action === "availability") return {date:c.date,slots};
+        // A teacher gets only their own records, including cancelled reservations.
+        // No student fields, receipt payloads, or shared ledger contents leave the server.
+        const own = await tx.get(root.collection("equipmentPilotBookings")
+          .where("teacherId","==",uid).where("date","==",c.date).limit(201));
+        if (own.size > 200) fail("conflict","Day booking list exceeds pilot limit.");
+        const bookings = own.docs.map(doc => {
+          const b = doc.data() as Booking;
+          if (b.teacherId !== uid || b.date !== c.date || b.id !== doc.id)
+            fail("conflict","Booking integrity failure.");
+          return {id:b.id,teacherId:b.teacherId,classId:b.classId,date:b.date,
+            periods:b.periods,quantities:b.quantities,status:b.status};
+        }).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
+        return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date)};
       }
       const opKey = hash(uid+":"+c.operationId);
       const digest = hash(JSON.stringify(c));
@@ -179,6 +211,7 @@ export function isolatedEquipmentPilot(app: App) {
       let booking:Booking;
       if (c.action === "reserve") {
         if (bookingSnap.exists) fail("conflict","Booking ID already exists.");
+        if (!bookingOpen(config!,c.date)) fail("denied","School booking calendar is closed for this date.");
         const [cls,tt] = await Promise.all([
           tx.get(db.collection("users").doc(uid).collection("classes").doc(c.classId)),
           tx.get(db.collection("users").doc(uid).collection("teacherTimetableSync").doc("current")),

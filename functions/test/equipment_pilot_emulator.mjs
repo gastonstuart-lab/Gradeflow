@@ -29,9 +29,10 @@ const reserve=(name,operationId,ps,ipad=1,laptop=0)=>run(users[name],{
   action:'reserve',schoolKey:'demo-school',operationId,date:day,periods:ps,classId:'class-'+name,quantities:{ipad,laptop}});
 const cancel=(name,operationId,bookingId)=>run(users[name],{action:'cancel',schoolKey:'demo-school',operationId,bookingId});
 const availability=(name,ps)=>run(users[name],{action:'availability',schoolKey:'demo-school',date:day,periods:ps});
+const snapshot=(name,date=day)=>run(users[name],{action:'day',schoolKey:'demo-school',date});
 const rejects=(code)=>e=>e?.code===code;
 try {
-  await root.collection('equipmentPilot').doc('config').set({schemaVersion:1,enabled:true,periods,
+  await root.collection('equipmentPilot').doc('config').set({schemaVersion:1,enabled:true,periods,bookingStart:'2026-12-01',bookingEnd:'2026-12-31',closedDates:['2026-12-17'],
     inventory:[{id:'IPAD-01',type:'ipad',status:'ready'},{id:'LAPTOP-01',type:'laptop',status:'ready'},
       {id:'IPAD-02',type:'ipad',status:'quarantined'}]});
   await Promise.all([teacher('teacher-a'),teacher('teacher-b'),teacher('inactive',{active:false}),
@@ -62,6 +63,21 @@ try {
   assert.deepEqual((await availability('teacher-a',[2,3])).slots,
     [2,3].map(period=>({period,remaining:{ipad:1,laptop:1}})));
   assert.ok(winner.id);
+  const viewA=await snapshot('teacher-a'), viewB=await snapshot('teacher-b');
+  assert.equal(viewA.slots.length,8);
+  assert.deepEqual(viewA.slots,viewB.slots);
+  assert.equal(viewA.bookingOpen,true);
+  assert.ok(viewA.bookings.every(b=>b.teacherId==='teacher-a'));
+  assert.ok(viewB.bookings.every(b=>b.teacherId==='teacher-b'));
+  assert.ok(viewA.bookings.some(b=>b.id===mixed.booking.id&&b.status==='cancelled'));
+  assert.equal(viewA.bookings.length+viewB.bookings.length,2);
+  assert.equal((await snapshot('teacher-a','2026-12-17')).bookingOpen,false);
+  for(const closedDate of ['2026-12-17','2027-01-07']){
+    await assert.rejects(run(users['teacher-a'],{action:'reserve',schoolKey:'demo-school',operationId:'closed-'+closedDate,
+      date:closedDate,periods:[4],classId:'class-teacher-a',quantities:{ipad:1,laptop:0}}),rejects('denied'));
+  }
+  await assert.rejects(snapshot('outside'),rejects('denied'));
+  await assert.rejects(run(users['teacher-a'],{action:'day',schoolKey:'demo-school',date:day,teacherId:'teacher-b'}),rejects('invalid'));
   const url='http://127.0.0.1:18186/v1/projects/'+PILOT_PROJECT+'/databases/(default)/documents/schools/demo-school/equipmentPilotSlots/'+day+'-p1';
   for(const method of ['GET','PATCH','DELETE']){
     const response=await fetch(url,{method,headers:{Authorization:'Bearer '+users['teacher-a'],'Content-Type':'application/json'},
