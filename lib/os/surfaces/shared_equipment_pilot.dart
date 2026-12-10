@@ -1,0 +1,166 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
+import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
+
+/// This transport is usable only from the dedicated synthetic web build.
+bool get localEquipmentPilot => const bool.fromEnvironment('EQUIPMENT_PILOT') &&
+    GradeFlowExistingProjectPreview.syntheticOnly &&
+    Uri.base.scheme == 'http' && Uri.base.host == '127.0.0.1' && Uri.base.port == 7357;
+
+class SharedEquipmentPilot extends StatefulWidget {
+  const SharedEquipmentPilot({super.key, required this.date, required this.period});
+  final String date;
+  final int period;
+  @override
+  State<SharedEquipmentPilot> createState() => _SharedEquipmentPilotState();
+}
+
+class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
+  late String date = widget.date;
+  late final periods = {widget.period};
+  int ipads = 1, laptops = 0;
+  String? teacher, message;
+  SharedEquipmentBookingGateway? gateway;
+  SharedEquipmentDay? day;
+  bool busy = false;
+  Timer? timer;
+  Future<String> Function()? pending;
+
+  Future<Map<String, dynamic>> post(Uri uri, Map<String, dynamic> body, [String? token]) async {
+    final response = await http.post(uri, headers: {
+      'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    }, body: jsonEncode(body)).timeout(const Duration(seconds: 10));
+    final result = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode != 200) {
+      throw SharedEquipmentFailure(result['code'] as String? ?? 'unconfirmed',
+          result['message'] as String? ?? 'Unable to confirm the request.');
+    }
+    return result;
+  }
+
+  Future<void> signIn(String name) async {
+    setState(() { busy = true; message = null; });
+    try {
+      final result = await post(Uri.parse('http://127.0.0.1:19096/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake'), {
+        'email': '$name@example.invalid', 'password': 'SyntheticOnly123!', 'returnSecureToken': true,
+      });
+      final token = result['idToken'] as String;
+      if (!mounted) return;
+      teacher = name;
+      gateway = IsolatedEquipmentBookingAdapter(schoolKey: 'demo-school',
+          request: (command) => post(Uri.parse('http://127.0.0.1:7358/booking'), command, token));
+      timer = Timer.periodic(const Duration(seconds: 5), (_) => refresh());
+    } catch (_) {
+      message = 'Could not sign in to the teacher emulator.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    await refresh();
+  }
+
+  Future<void> refresh() async {
+    if (!mounted || busy || gateway == null) return;
+    setState(() => busy = true);
+    try {
+      final next = await gateway!.loadDay(date: date);
+      if (mounted) setState(() => day = next);
+    } catch (_) {
+      if (mounted) setState(() { day = null; message = 'Availability unavailable. Refresh to retry.'; });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> submit(Future<String> Function() operation) async {
+    setState(() { busy = true; pending = operation; });
+    try {
+      message = await operation();
+      pending = null;
+    } on SharedEquipmentFailure catch (e) {
+      message = e.message;
+      if (['capacity','conflict','denied','invalid'].contains(e.code) &&
+          e.message != 'Invalid server response.') pending = null;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    await refresh();
+  }
+
+  void reserve() {
+    final id = const Uuid().v4(), selected = periods.toList()..sort();
+    final quantities = SharedEquipmentCounts(ipad: ipads, laptop: laptops);
+    final selectedDate = date;
+    submit(() async {
+      final booking = await gateway!.reserve(operationId: id, date: selectedDate,
+          periods: selected, classId: 'class-$teacher', quantities: quantities);
+      return 'Booking ${booking.status}';
+    });
+  }
+
+  void cancel(String bookingId) {
+    final id = const Uuid().v4();
+    submit(() async {
+      await gateway!.cancel(operationId: id, bookingId: bookingId);
+      return 'Booking cancelled';
+    });
+  }
+
+  @override
+  void dispose() { timer?.cancel(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final editable = !busy && pending == null;
+    return Scaffold(appBar: AppBar(title: const Text('Equipment Centre'),
+      leading: IconButton(tooltip: 'Planner', icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.go(AppRoutes.osPlanner))), body: ListView(
+      padding: const EdgeInsets.all(16), children: [
+        if (teacher == null)
+          for (final name in ['teacher-a', 'teacher-b'])
+            OutlinedButton(onPressed: busy ? null : () => signIn(name), child: Text('Sign in as $name')),
+        if (teacher != null) ...[
+          Text('Lesson booking · $teacher'),
+          OutlinedButton(onPressed: editable ? () async {
+            final chosen = await showDatePicker(context: context, initialDate: DateTime.parse(date),
+                firstDate: DateTime(2000), lastDate: DateTime(2100));
+            if (!mounted || chosen == null) return;
+            setState(() { date = chosen.toIso8601String().substring(0, 10); day = null; });
+            await refresh();
+          } : null, child: Text(date)),
+          TextButton(onPressed: busy ? null : refresh, child: const Text('Refresh availability')),
+          if (day != null) ...[
+            if (!day!.bookingOpen) const Text('Bookings closed'),
+            Wrap(spacing: 8, children: [for (final slot in day!.slots)
+              FilterChip(label: Text('P${slot.period} · ${slot.remaining.ipad} iPad · ${slot.remaining.laptop} laptop'),
+                selected: periods.contains(slot.period), onSelected: editable ? (add) => setState(() {
+                  if (add) { periods.add(slot.period); } else { periods.remove(slot.period); }
+                }) : null)]),
+            for (final ipad in [true,false])
+              CheckboxListTile(title: Text(ipad ? '1 iPad' : '1 laptop'),
+                value: (ipad ? ipads : laptops) == 1, onChanged: editable ? (value) => setState(() {
+                  if (ipad) { ipads = value == true ? 1 : 0; } else { laptops = value == true ? 1 : 0; }
+                }) : null),
+            FilledButton(onPressed: editable && day!.bookingOpen && periods.isNotEmpty &&
+                ipads+laptops > 0 ? reserve : null, child: const Text('Reserve devices')),
+            for (final booking in day!.ownBookings)
+              ListTile(title: Text('${booking.classId} · P${booking.periods.join(", ")} · ${booking.status}'),
+                trailing: booking.status == 'reserved' ? TextButton(onPressed: editable ?
+                    () => cancel(booking.id) : null, child: const Text('Cancel booking')) : null),
+          ],
+          if (pending != null && !busy)
+            OutlinedButton(onPressed: () => submit(pending!), child: const Text('Retry request')),
+        ],
+        if (busy) const LinearProgressIndicator(),
+        if (message != null) Text(message!),
+      ],
+    ));
+  }
+}

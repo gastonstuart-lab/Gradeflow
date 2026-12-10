@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'shared_equipment_pilot.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -77,7 +78,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     final p = widget.initialPeriod ?? 1;
     _selectedPeriod = p.clamp(1, EquipmentService.periodsPerDay);
     _selectedClassId = widget.initialClassId;
-    if (_accessAllowed) {
+    if (_accessAllowed && !localEquipmentPilot) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         context.read<EquipmentService>().initialize();
@@ -255,6 +256,9 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           ),
         ),
       );
+    }
+    if (localEquipmentPilot) {
+      return SharedEquipmentPilot(date: _dateKey, period: _selectedPeriod);
     }
     final phone = MediaQuery.sizeOf(context).width < 680;
     final auth = context.watch<AuthService>();

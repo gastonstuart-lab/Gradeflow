@@ -1,0 +1,37 @@
+// Local Flutter web review transport. Never imported by a Functions entry point.
+import { createServer } from 'node:http';
+import { initializeApp } from 'firebase-admin/app';
+import { isolatedEquipmentPilot, PILOT_PROJECT } from '../lib/equipment_pilot_transactions.js';
+import { seedTeachers } from './equipment_pilot_fixtures.mjs';
+
+const origin = 'http://127.0.0.1:7357';
+const app = initializeApp({projectId: PILOT_PROJECT});
+const transact = isolatedEquipmentPilot(app);
+await seedTeachers(app);
+
+createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.headers.host !== '127.0.0.1:7358' || req.headers.origin !== origin ||
+      req.url !== '/booking') return res.writeHead(403).end();
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  if (req.method === 'OPTIONS') return res.writeHead(204).end();
+  if (req.method !== 'POST') return res.writeHead(405).end();
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    let body = '';
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > 8192) return res.writeHead(413).end();
+    }
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    res.end(JSON.stringify(await transact(token, JSON.parse(body))));
+  } catch (error) {
+    const known = ['capacity','denied','invalid','conflict'].includes(error.code);
+    res.writeHead(known ? 400 : 503).end(JSON.stringify({
+      code: known ? error.code : 'unconfirmed',
+      message: known ? error.message : 'Booking service unavailable.'
+    }));
+  }
+}).listen(7358, '127.0.0.1');
