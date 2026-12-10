@@ -21,6 +21,7 @@ import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:gradeflow/components/home/teacher_home_integration_panel.dart';
 import 'package:gradeflow/components/home/home_teaching_class_context.dart';
+import 'package:gradeflow/components/home/presenter_lesson_card.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_app_model.dart';
@@ -541,11 +542,34 @@ class _HomeSurfaceState extends State<HomeSurface> {
         if (sequence.next != null) sequence.next!,
         if (sequence.following != null) sequence.following!,
       ];
+      // The timetable and the manually selected teaching class are separate.
+      DateTime? previousLessonEnd;
+      if (timetable != null) {
+        final day = DateTime(now.year, now.month, now.day);
+        for (final entry in timetable.classes) {
+          if (entry.dayOfWeek != now.weekday - 1 ||
+              entry.startMinutes < 0 ||
+              entry.endMinutes > 1440 ||
+              entry.endMinutes <= entry.startMinutes) {
+            continue;
+          }
+          final end = day.add(Duration(minutes: entry.endMinutes));
+          if (!end.isAfter(now) &&
+              (previousLessonEnd == null || end.isAfter(previousLessonEnd))) {
+            previousLessonEnd = end;
+          }
+        }
+      }
       return _HomePresenterView(
         key: const ValueKey('home-presenter-view'),
         primaryClass: primaryClass,
-        classes: classes,
-        scheduleMomentTitle: moment?.title,
+        classes: classes.where((c) =>
+            c.teacherId == signedInTeacherId && !c.isArchived).toList(),
+        sequence: sequence,
+        scheduledClass: sequence.current == null ? null : scheduledClass,
+        nextClass: resolveScheduledTeachingClass(
+            sequence.next, classes, signedInTeacherId),
+        previousLessonEnd: previousLessonEnd,
         isTeachingNow: sequence.current != null,
         todayMoments: todayMoments,
         onSelectClass: (classId) {
@@ -7601,7 +7625,10 @@ class _HomePresenterView extends StatefulWidget {
     super.key,
     required this.primaryClass,
     required this.classes,
-    required this.scheduleMomentTitle,
+    required this.sequence,
+    required this.scheduledClass,
+    required this.nextClass,
+    required this.previousLessonEnd,
     required this.isTeachingNow,
     required this.todayMoments,
     required this.onSelectClass,
@@ -7614,7 +7641,10 @@ class _HomePresenterView extends StatefulWidget {
 
   final Class? primaryClass;
   final List<Class> classes;
-  final String? scheduleMomentTitle;
+  final HomeTeachingSequence sequence;
+  final Class? scheduledClass;
+  final Class? nextClass;
+  final DateTime? previousLessonEnd;
   final bool isTeachingNow;
   final List<HomeTeachingMoment> todayMoments;
   final ValueChanged<String> onSelectClass;
@@ -7657,38 +7687,10 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
   String _clock(DateTime d) =>
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
-  String _dateLabel(DateTime d) {
-    const weekdays = [
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Saturday',
-      'Sunday',
-    ];
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-    return '${weekdays[d.weekday - 1]} · ${d.day} ${months[d.month - 1]}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final primaryClass = widget.primaryClass;
     final classes = widget.classes;
-    final scheduleMomentTitle = widget.scheduleMomentTitle;
     final isTeachingNow = widget.isTeachingNow;
     final todayMoments = widget.todayMoments;
     final onSelectClass = widget.onSelectClass;
@@ -7702,16 +7704,6 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
     final appearance = Provider.of<TeacherAppearanceController?>(context);
     final hasAmbient = TeacherAppearanceController.hasVisibleAmbient(appearance);
     final now = DateTime.now();
-    final classTitle = primaryClass?.className ?? 'Classroom ready';
-    final classMeta = primaryClass == null
-        ? 'Open Classroom or Teaching Tools when you are ready to project.'
-        : [
-            if (primaryClass.subject.trim().isNotEmpty)
-              primaryClass.subject,
-            if ((scheduleMomentTitle ?? '').trim().isNotEmpty)
-              scheduleMomentTitle!,
-          ].join(' · ');
-
     final pageBg = dark ? const Color(0xFF0B1320) : const Color(0xFFEEF6FB);
     final cardBg = dark
         ? const Color(0xFF131E30).withValues(alpha: hasAmbient ? 0.78 : 1.0)
@@ -7843,154 +7835,15 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
       );
     }
 
-    final clockStageCard = Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0F2537), Color(0xFF164E63)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x280F2537),
-            blurRadius: 28,
-            offset: Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _dateLabel(now).toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.2,
-                  color: Color(0xFF99F6E4),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _clock(now),
-                style: const TextStyle(
-                  fontSize: 60,
-                  height: 1.0,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -2.0,
-                  color: Colors.white,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: OSColors.teachAccent.withValues(alpha: 0.20),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: OSColors.teachAccent.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Text(
-                  isTeachingNow ? 'TEACHING NOW' : 'PRESENTER READY',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                    color: OSColors.teachAccent,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.only(top: 20),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  classTitle,
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.6,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  classMeta,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.white.withValues(alpha: 0.80),
-                  ),
-                ),
-                if (classes.length > 1) ...[
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final c in classes)
-                        Builder(builder: (context) {
-                          final selected = c.classId == primaryClass?.classId;
-                          return Material(
-                            color: selected
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () => onSelectClass(c.classId),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: selected
-                                        ? Colors.white
-                                        : Colors.white.withValues(alpha: 0.28),
-                                  ),
-                                ),
-                                child: Text(
-                                  c.className,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: selected
-                                        ? const Color(0xFF0F2537)
-                                        : Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+    final clockStageCard = PresenterLessonCard(
+      now: now,
+      sequence: widget.sequence,
+      scheduledClass: widget.scheduledClass,
+      nextClass: widget.nextClass,
+      previousLessonEnd: widget.previousLessonEnd,
+      selectedClass: primaryClass,
+      classes: classes,
+      onSelectClass: onSelectClass,
     );
 
     Widget buildLaunchpadRight({required bool twoCols}) => Column(
