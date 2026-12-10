@@ -112,27 +112,35 @@ class ApprovedTeacherHome extends StatelessWidget {
   }
 
   Widget _header(BuildContext context, {bool? compact, bool tight = false}) {
+    final width = MediaQuery.sizeOf(context).width;
+    final phone = width < 600;
     final isCompact = compact ??
         TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
     final isTight = tight || (compact == null && isCompact);
+    final iconConstraints = phone
+        ? const BoxConstraints.tightFor(width: 36, height: 36)
+        : null;
+    final iconPadding = phone ? EdgeInsets.zero : null;
     return Container(
         padding: EdgeInsets.symmetric(
-            horizontal: 26,
+            horizontal: phone ? 14 : 26,
             vertical: isTight ? 6 : (isCompact ? 10 : 12)),
         color: _dark(context)
             ? const Color(0xff0d1d2c)
             : Colors.white.withValues(alpha: .9),
         child: Row(children: [
-          InstructOSBrandMark(size: isTight ? 34 : (isCompact ? 38 : 40)),
-          const SizedBox(width: 10),
+          InstructOSBrandMark(size: phone ? 32 : (isTight ? 34 : (isCompact ? 38 : 40))),
+          SizedBox(width: phone ? 8 : 10),
           Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                 Text('InstructOS',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         color: _text(context),
-                        fontSize: 18,
+                        fontSize: phone ? 16.5 : 18,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -.5)),
                 Text(schoolName,
@@ -142,13 +150,19 @@ class ApprovedTeacherHome extends StatelessWidget {
               ])),
           IconButton(
               tooltip: 'Attention center',
+              constraints: iconConstraints,
+              padding: iconPadding,
+              visualDensity: phone ? VisualDensity.compact : null,
               onPressed: onAttention,
               icon: const Icon(Icons.notifications_none_rounded)),
           IconButton(
               tooltip: 'Assistant',
+              constraints: iconConstraints,
+              padding: iconPadding,
+              visualDensity: phone ? VisualDensity.compact : null,
               onPressed: onAssistant,
               icon: const Icon(Icons.auto_awesome_outlined)),
-          if (MediaQuery.sizeOf(context).width >= 900)
+          if (width >= 900)
             TextButton.icon(
                 onPressed: onMoreHomeTools,
                 icon: const Icon(Icons.apps_rounded),
@@ -156,8 +170,12 @@ class ApprovedTeacherHome extends StatelessWidget {
           else
             IconButton(
                 tooltip: 'All Apps',
+                constraints: iconConstraints,
+                padding: iconPadding,
+                visualDensity: phone ? VisualDensity.compact : null,
                 onPressed: onMoreHomeTools,
                 icon: const Icon(Icons.apps_rounded)),
+          if (phone) const SizedBox(width: 4),
           // A small live weather control occupies only the roomy desktop
           // header. Compact layouts keep the approved existing controls.
           if (MediaQuery.sizeOf(context).width >= 1024) ...[
@@ -444,7 +462,7 @@ class ApprovedTeacherHome extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: phone ? 27 : (isCompact ? 30 : 35),
+                fontSize: phone ? 24 : (isCompact ? 30 : 35),
                 height: 1.04,
                 color: Colors.white,
                 fontWeight: FontWeight.w900,
@@ -454,9 +472,13 @@ class ApprovedTeacherHome extends StatelessWidget {
           ),
         ),
         if (classes.length > 1 && !loading) ...[
-          const SizedBox(width: 8),
+          SizedBox(width: phone ? 4 : 8),
           IconButton(
             tooltip: 'Previous class',
+            constraints: phone
+                ? const BoxConstraints.tightFor(width: 32, height: 32)
+                : null,
+            padding: phone ? EdgeInsets.zero : null,
             visualDensity: VisualDensity.compact,
             onPressed: () => _moveClass(-1),
             icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
@@ -471,6 +493,10 @@ class ApprovedTeacherHome extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Next class',
+            constraints: phone
+                ? const BoxConstraints.tightFor(width: 32, height: 32)
+                : null,
+            padding: phone ? EdgeInsets.zero : null,
             visualDensity: VisualDensity.compact,
             onPressed: () => _moveClass(1),
             icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
