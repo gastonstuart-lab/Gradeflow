@@ -158,6 +158,7 @@ test('hosted PDF ink remains after real fullscreen exit and downloads correctly'
   await expect.poll(()=>page.evaluate(()=>document.fullscreenElement===document.documentElement)).toBe(true);
   await page.getByRole('button',{name:'Show controls ▾',exact:true}).click();
   await expect(page.getByRole('button',{name:'Exit full screen',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'View',exact:true}).click();
   await page.getByRole('button',{name:'Leave focus mode',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>document.fullscreenElement===null)).toBe(true);
   await expect(page.getByRole('button',{name:'Full screen',exact:true})).toBeVisible();
@@ -177,6 +178,7 @@ test('hosted fullscreen denial keeps an accessible explanation',async({page})=>{
   const status=page.getByRole('status',{name:'Save and file status'});
   await expect(status).toBeVisible();
   await expect(status).toContainText('Browser full screen is unavailable');
+  await page.getByRole('button',{name:'View',exact:true}).click();
   await page.getByRole('button',{name:'Hide controls',exact:true}).click();
   await expect(page.getByRole('button',{name:'Show controls ▾',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.fullscreenElement)).toBeNull();

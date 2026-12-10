@@ -19,6 +19,11 @@ function worksheet() {
   return Buffer.from(pdf);
 }
 
+async function openMenu(scope, name) {
+  const trigger = scope.getByRole('button', { name, exact: true });
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+}
+
 async function ready(page, testInfo) {
   const outside = [];
   page.on('pageerror', error => console.log('BROWSER_ERROR:', error.message));
@@ -32,12 +37,18 @@ async function ready(page, testInfo) {
   await expect(page.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/os/home');
   await expect(page.getByRole('link', { name: 'Gradebook', exact: true })).toHaveAttribute('href', '/os/class/fictional-class/gradebook');
   await expect(page.getByRole('link', { name: 'Classroom', exact: true })).toHaveAttribute('target', '_blank');
+  await openMenu(page, 'File');
   await expect(page.getByRole('button', { name: 'Save board', exact: true })).toBeEnabled();
-  if (testInfo.project.name.endsWith('dark')) await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  if (testInfo.project.name.endsWith('dark')) {
+    await openMenu(page, 'View');
+    await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
+  }
   return outside;
 }
 
 async function saveScene(page) {
+  await openMenu(page, 'File');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save board', exact: true }).click()]);
   return JSON.parse(await readFile(await download.path(), 'utf8'));
 }
@@ -72,9 +83,11 @@ test('pen drawing, editable save/open, invalid-file preservation and image expor
   expect(preserved.elements.filter(e => !e.isDeleted).map(e => e.id)).toEqual(scene.elements.filter(e => !e.isDeleted).map(e => e.id));
   await page.getByTestId('board-file').setInputFiles({ name: 'lesson.excalidraw', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(scene)) });
   await expect(page.getByRole('status', { name: 'Save and file status' })).toContainText('Opened lesson.excalidraw');
+  await openMenu(page, 'File');
   const [png] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export PNG', exact: true }).click()]);
   const bytes = await readFile(await png.path());
   expect(bytes.subarray(1, 4).toString()).toBe('PNG');
+  await openMenu(page, 'Teaching tools');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.getByLabel('Time remaining')).not.toHaveText('05:00');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -102,6 +115,7 @@ test('real PDF editor writes ink and saves a two-page annotated copy', async ({ 
   await expect(paper.locator('.inkEditor')).toHaveCount(1);
   const editor = page.locator('iframe[title="PDF annotation editor"]');
   const originalHeight = (await editor.boundingBox()).height;
+  await openMenu(page, 'View');
   await page.getByRole('button', { name: 'Hide controls', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Show controls ▾', exact: true })).toBeVisible();
   const focused = await editor.boundingBox();
@@ -114,6 +128,7 @@ test('real PDF editor writes ink and saves a two-page annotated copy', async ({ 
   await expect(paper.locator('.inkEditor')).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('pdf-focus-mode.png') });
   await page.getByRole('button', { name: 'Show controls ▾', exact: true }).click();
+  await openMenu(page, 'View');
   await page.getByRole('button', { name: 'Leave focus mode', exact: true }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), frame.locator('#downloadButton').click()]);
   const saved = await readFile(await download.path());
@@ -153,6 +168,7 @@ test('native fullscreen enters and exits without losing the loaded worksheet', a
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true);
   await page.getByRole('button', { name: 'Show controls ▾', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Exit full screen', exact: true })).toBeVisible();
+  await openMenu(page, 'View');
   await page.getByRole('button', { name: 'Leave focus mode', exact: true }).click();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
   await expect(page.getByRole('button', { name: 'Full screen', exact: true })).toBeVisible();
@@ -169,6 +185,7 @@ test('denied fullscreen keeps the explanation visible and focus mode available',
   await page.getByRole('button', { name: 'Full screen', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Save and file status' })).toBeVisible();
   await expect(page.getByRole('status', { name: 'Save and file status' })).toContainText('Browser full screen is unavailable');
+  await openMenu(page, 'View');
   await expect(page.getByRole('button', { name: 'Hide controls', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Hide controls', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Show controls ▾', exact: true })).toBeVisible();
@@ -313,6 +330,7 @@ test('embedded workspace retains drawing and PDF ink when its viewport is hidden
 
   await page.getByRole('button', { name: 'Planner', exact: true }).click();
   await page.getByRole('button', { name: 'Whiteboard', exact: true }).click();
+  await openMenu(studio, 'File');
   const [board] = await Promise.all([
     page.waitForEvent('download'),
     studio.getByRole('button', { name: 'Save board', exact: true }).click(),
@@ -339,4 +357,34 @@ test('embedded workspace retains drawing and PDF ink when its viewport is hidden
   await page.getByRole('button', { name: 'Planner', exact: true }).click();
   await page.getByRole('button', { name: 'Whiteboard', exact: true }).click();
   await expect(paper.locator('.inkEditor')).toHaveCount(1);
+});
+
+test('compact Studio menus preserve canvas area and an active timer', async ({ page }, testInfo) => {
+  await ready(page, testInfo);
+  const bar = page.locator('.compact-studio-bar');
+  const editors = page.locator('.editors');
+  const initial = await editors.boundingBox();
+  expect((await bar.boundingBox()).height).toBeLessThanOrEqual(100);
+  await expect(page.getByRole('button', { name: 'Save board', exact: true })).toBeHidden();
+  await openMenu(page, 'File');
+  await expect(page.getByRole('button', { name: 'Save board', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Save board', exact: true })).toBeHidden();
+  await openMenu(page, 'Teaching tools');
+  await page.getByLabel('Timer duration').selectOption('60');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByLabel('Time remaining')).not.toHaveText('01:00');
+  await page.getByRole('button', { name: 'Teaching tools', exact: true }).click();
+  await expect(page.getByLabel('Activity timer summary', { exact: true })).toBeVisible();
+  expect((await editors.boundingBox()).height).toBeCloseTo(initial.height, 0);
+  await openMenu(page, 'Teaching tools');
+  await page.getByRole('button', { name: 'Pin tools', exact: true }).click();
+  await expect(page.locator('.teaching-pinned')).toBeVisible();
+  await page.getByRole('button', { name: 'Annotate PDF', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Unpin tools', exact: true }).click();
+  await expect(page.locator('#studio-teaching-panel')).toBeHidden();
+  await page.getByRole('button', { name: 'Whiteboard', exact: true }).click();
+  await page.screenshot({ path: testInfo.outputPath('compact-studio.png') });
 });

@@ -1,7 +1,7 @@
 name: Teaching Studio ink regression
 on:
   pull_request:
-    branches: [integration/instructos-classroom-experience-20261128]
+    branches: [main, integration/instructos-classroom-experience-20261128]
     paths: ['teacher-tools-preview/**', '.github/workflows/teaching-studio-ink-check.yml']
 permissions:
   contents: read

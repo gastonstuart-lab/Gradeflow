@@ -53,7 +53,12 @@ function download(blob: Blob, name: string) {
   link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function TeachingTools() {
+type StudioMenu = 'file' | 'insert' | 'teaching' | 'view';
+
+function TeachingTools({ visible, pinned, onPin, onTimerUpdate }: {
+  visible: boolean; pinned: boolean; onPin: () => void;
+  onTimerUpdate: (value: string | null) => void;
+}) {
   const [seconds, setSeconds] = useState(300);
   const [duration, setDuration] = useState(300);
   const [running, setRunning] = useState(false);
@@ -69,9 +74,15 @@ function TeachingTools() {
     const id = window.setInterval(tick, 200); tick();
     return () => clearInterval(id);
   }, [running]);
-  return <aside className="teaching-tools" aria-label="Teaching tools">
+  const clock = seconds ? `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}` : 'Time is up';
+  useEffect(() => {
+    onTimerUpdate(running || seconds !== duration ? clock : null);
+  }, [clock, running, seconds, duration, onTimerUpdate]);
+  return <aside id="studio-teaching-panel" className={`studio-menu-panel teaching-panel ${pinned ? 'teaching-pinned' : ''}`} aria-label="Teaching controls" hidden={!visible}>
+    <div className="teaching-panel-heading"><strong>Teaching tools</strong><button onClick={onPin} aria-pressed={pinned}>{pinned ? 'Unpin tools' : 'Pin tools'}</button></div>
+    <div className="teaching-tools">
     <span className="tool-label">ACTIVITY TIMER</span>
-    <output className="clock" aria-label="Time remaining">{seconds ? `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}` : 'Time is up'}</output>
+    <output className="clock" aria-label="Time remaining">{clock}</output>
     <button onClick={() => { if (!running) deadline.current = Date.now() + seconds * 1000; setRunning(!running); }} disabled={!seconds}>{running ? 'Pause' : 'Start'}</button>
     <button onClick={() => { setRunning(false); setSeconds(duration); }}>Reset</button>
     <select aria-label="Timer duration" value={duration} onChange={e => { const value = Number(e.target.value); setDuration(value); setSeconds(value); setRunning(false); }}>
@@ -81,16 +92,20 @@ function TeachingTools() {
     {['Listen', 'Get ready', 'Discuss'].map((label, index) => <button key={label} className={`signal signal-${index}`} aria-pressed={signal === label} onClick={() => setSignal(label)}><i />{label}</button>)}
     <span className="divider" />
     <button onClick={() => { const values = crypto.getRandomValues(new Uint32Array(1)); setDice(values[0] % 6 + 1); }}>Roll dice <strong>{dice}</strong></button>
+    </div>
   </aside>;
 }
 
 function App() {
   const [mode, setMode] = useState<Mode>('board');
   const [dark, setDark] = useState(() => inWorkspace && matchMedia('(prefers-color-scheme: dark)').matches);
-  const [tools, setTools] = useState(true);
+  const [openMenu, setOpenMenu] = useState<StudioMenu | null>(null);
+  const [teachingPinned, setTeachingPinned] = useState(false);
+  const [timerSummary, setTimerSummary] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const menuButton = useRef<HTMLElement | null>(null);
   const [barPinned, setBarPinned] = useState(() => {
     try { return localStorage.getItem(pinStorageKey) !== 'false'; } catch { return true; }
   });
@@ -125,6 +140,35 @@ function App() {
     window.addEventListener('keydown', escape);
     return () => { document.removeEventListener('fullscreenchange', changed); window.removeEventListener('keydown', escape); };
   }, []);
+  useEffect(() => {
+    if (!openMenu) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Element &&
+          !event.target.closest('.studio-menu, .studio-menu-panel')) setOpenMenu(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setOpenMenu(null);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [openMenu]);
+  useEffect(() => { setOpenMenu(null); }, [focus, controlsOpen, mode]);
+  function toggleMenu(menu: StudioMenu, event: React.MouseEvent<HTMLButtonElement>) {
+    menuButton.current = event.currentTarget;
+    setOpenMenu(current => current === menu ? null : menu);
+  }
+  function menuAction(action: () => void) {
+    setOpenMenu(null);
+    action();
+    menuButton.current?.focus();
+  }
   async function leaveFullscreen() {
     try {
       await document.exitFullscreen();
@@ -347,33 +391,53 @@ function App() {
   }
   return <div className={`studio ${inWorkspace ? 'inside-workspace' : ''} ${focus ? 'focus-mode' : ''} ${controlsOpen ? 'controls-open' : ''}`}>
     <div id="studio-controls" className="studio-controls" ref={node => { node?.toggleAttribute('inert', focus && !controlsOpen); }}>
-    <header className="studio-header">
+    <header className="studio-header compact-studio-bar">
       <div className="brand"><span className="brand-mark">G</span><div><h1>Teaching Studio</h1><p>GradeFlow · Teaching Studio</p></div></div>
-      <div className="header-actions">
-        <button onClick={() => setTools(!tools)} aria-pressed={tools}>Teaching tools</button>
-        <button onClick={() => setBarPinned(v => !v)} aria-pressed={barPinned} title="Keep top bar anchored or auto-hide when drawing">{barPinned ? 'Bar pinned' : 'Auto-hide bar'}</button>
-        {!inWorkspace && <button onClick={() => setDark(!dark)}>{dark ? 'Light theme' : 'Dark theme'}</button>}
-        <button onClick={toggleFocus}>{focus ? 'Leave focus mode' : 'Hide controls'}</button>
-        <button onClick={() => { void fullscreen(); }} aria-pressed={nativeFullscreen}>{nativeFullscreen ? 'Exit full screen' : 'Full screen'}</button>
-      </div>
-    </header>
-    <div className="workspace-bar">
       <nav className="tabs" aria-label="Editor mode">
         <button aria-pressed={mode === 'board'} onClick={() => setMode('board')}>Whiteboard</button>
         <button aria-pressed={mode === 'pdf'} onClick={() => setMode('pdf')}>Annotate PDF</button>
       </nav>
-      <div className="document-actions" hidden={mode !== 'board'}>
-        <button disabled={!ready} onClick={() => boardInput.current?.click()}>Open board</button>
-        <button disabled={!ready} onClick={saveBoard}>Save board</button>
-        <button disabled={!ready} onClick={savePng}>Export PNG</button>
-        <button disabled={!ready} onClick={() => imageInput.current?.click()}>Insert image</button>
-        <button disabled={!ready} aria-pressed={stickersOpen} onClick={() => setStickersOpen(v => !v)}>Stickers</button>
+      <div className="compact-document-actions">
+        {mode === 'board' ? <>
+          <div className="studio-menu">
+            <button aria-expanded={openMenu === 'file'} aria-controls="studio-file-panel" onClick={event => toggleMenu('file', event)}>File <span aria-hidden="true">▾</span></button>
+            <div className="studio-menu-panel document-menu" id="studio-file-panel" hidden={openMenu !== 'file'}>
+              <button disabled={!ready} onClick={() => menuAction(() => boardInput.current?.click())}>Open board</button>
+              <button disabled={!ready} onClick={() => menuAction(saveBoard)}>Save board</button>
+              <button disabled={!ready} onClick={() => menuAction(() => { void savePng(); })}>Export PNG</button>
+            </div>
+          </div>
+          <div className="studio-menu">
+            <button aria-expanded={openMenu === 'insert'} aria-controls="studio-insert-panel" onClick={event => toggleMenu('insert', event)}>Insert <span aria-hidden="true">▾</span></button>
+            <div className="studio-menu-panel document-menu" id="studio-insert-panel" hidden={openMenu !== 'insert'}>
+              <button disabled={!ready} onClick={() => menuAction(() => imageInput.current?.click())}>Insert image</button>
+              <button disabled={!ready} aria-pressed={stickersOpen} onClick={() => menuAction(() => setStickersOpen(v => !v))}>Stickers</button>
+            </div>
+          </div>
+        </> : <>
+          <button className="primary" onClick={() => pdfInput.current?.click()}>Open PDF</button>
+          <span className="filename" title={pdf?.name}>{pdf?.name ?? 'PDFs stay in your browser'}</span>
+        </>}
       </div>
-      <div className="document-actions" hidden={mode !== 'pdf'}>
-        <button className="primary" onClick={() => pdfInput.current?.click()}>Open PDF</button>
-        <span className="filename" title={pdf?.name}>{pdf?.name ?? 'PDFs stay in your browser'}</span>
+      <div className="header-actions compact-header-actions">
+        {timerSummary && <output className="timer-summary" aria-label="Activity timer summary">{timerSummary}</output>}
+        <div className="studio-menu teaching-menu">
+          <button aria-expanded={openMenu === 'teaching' || teachingPinned} aria-controls="studio-teaching-panel" onClick={event => {
+            if (teachingPinned) { setTeachingPinned(false); setOpenMenu(null); }
+            else toggleMenu('teaching', event);
+          }}>Teaching tools <span aria-hidden="true">▾</span></button>
+        </div>
+        <div className="studio-menu">
+          <button aria-expanded={openMenu === 'view'} aria-controls="studio-view-panel" onClick={event => toggleMenu('view', event)}>View <span aria-hidden="true">▾</span></button>
+          <div className="studio-menu-panel document-menu view-menu" id="studio-view-panel" hidden={openMenu !== 'view'}>
+            <button onClick={() => menuAction(() => setBarPinned(v => !v))} aria-pressed={barPinned} title="Keep top bar anchored or auto-hide when drawing">{barPinned ? 'Bar pinned' : 'Auto-hide bar'}</button>
+            {!inWorkspace && <button onClick={() => menuAction(() => setDark(!dark))}>{dark ? 'Light theme' : 'Dark theme'}</button>}
+            <button onClick={() => menuAction(toggleFocus)}>{focus ? 'Leave focus mode' : 'Hide controls'}</button>
+          </div>
+        </div>
+        <button onClick={() => { setOpenMenu(null); void fullscreen(); }} aria-pressed={nativeFullscreen}>{nativeFullscreen ? 'Exit full screen' : 'Full screen'}</button>
       </div>
-    </div>
+    </header>
     {pendingDraft && ready && mode === 'board' && (
       <div className="draft-banner" role="region" aria-label="Local draft recovery">
         <span>Unsaved board draft available ({pendingDraft.savedAt}).</span>
@@ -412,10 +476,14 @@ function App() {
     <input ref={boardInput} data-testid="board-file" type="file" accept=".excalidraw,application/json" hidden onChange={e => { void openBoard(e.target.files?.[0]); e.target.value = ''; }} />
     <input ref={imageInput} data-testid="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={e => { insertLocalImageFile(e.target.files?.[0]); e.target.value = ''; }} />
     <input ref={pdfInput} data-testid="pdf-file" type="file" accept="application/pdf,.pdf" hidden onChange={e => { openPdf(e.target.files?.[0]); e.target.value = ''; }} />
-    <div hidden={!tools}><TeachingTools /></div>
+    <TeachingTools visible={openMenu === 'teaching' || teachingPinned} pinned={teachingPinned} onPin={() => {
+      setTeachingPinned(v => !v);
+      setOpenMenu(null);
+    }} onTimerUpdate={setTimerSummary} />
     </div>
+    {focus && timerSummary && <output className="focus-timer-summary timer-summary" aria-label="Activity timer in focus mode">{timerSummary}</output>}
     {focus && <button className="controls-tab" aria-controls="studio-controls" aria-expanded={controlsOpen} onClick={() => setControlsOpen(!controlsOpen)}>{controlsOpen ? 'Hide controls ▴' : 'Show controls ▾'}</button>}
-    <main className="editors" onPointerDown={() => { setStickersOpen(false); if (!barPinned && !focus) { setFocus(true); setControlsOpen(false); } }}>
+    <main className="editors" onPointerDown={() => { setOpenMenu(null); setStickersOpen(false); if (!barPinned && !focus) { setFocus(true); setControlsOpen(false); } }}>
       <section className={`editor-layer ${mode === 'board' ? '' : 'inactive'}`} aria-label="Whiteboard editor" aria-hidden={mode !== 'board'}>
         <Excalidraw excalidrawAPI={connect} theme={dark ? 'dark' : 'light'} name="GradeFlow lesson"
           initialData={{ appState: { penMode: true, currentItemRoughness: 0, currentItemFontFamily: 2, viewBackgroundColor: '#fffef8' } }}
