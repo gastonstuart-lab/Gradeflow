@@ -39,6 +39,8 @@ import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/instructos_assistant_service.dart';
 import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
 import 'package:gradeflow/components/home/personal_link_editor.dart';
+import 'package:gradeflow/components/home/presenter_link_selection.dart';
+import 'package:gradeflow/integrations/connected_destinations.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/personal_link_library.dart';
 import 'package:gradeflow/repositories/personal_link_store.dart';
@@ -8217,19 +8219,28 @@ class _PresenterWithinReachBar extends StatefulWidget {
 }
 
 class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
-  static const _privateToolIds = {'tool:grades', 'tool:students'};
   static const _prefsKeyPrefix = 'presenter_within_reach_ids_v1:';
 
+  final ChangeNotifier _fallbackListenable = ChangeNotifier();
   PersonalLinkController? _linkController;
   String? _ownerId;
   Set<String>? _selectedIds;
+  bool _selectionLoaded = false;
+  int _ownerGeneration = 0;
+
+  bool _isOwner(String? owner, int generation) =>
+      mounted && _ownerId == owner && _ownerGeneration == generation &&
+      context.read<AuthService?>()?.currentUser?.userId == owner;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final owner = Provider.of<AuthService?>(context)?.currentUser?.userId;
-    if (owner == _ownerId) return;
+    if (owner == _ownerId && _ownerGeneration != 0) return;
     _ownerId = owner;
+    final generation = ++_ownerGeneration;
+    _selectedIds = null;
+    _selectionLoaded = false;
     _linkController?.dispose();
     _linkController = null;
     if (owner != null &&
@@ -8240,164 +8251,264 @@ class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
         FirebaseService.isAvailable
             ? FirestorePersonalLinkStore()
             : LocalPersonalLinkStore(),
-        isCurrent: () => mounted && _ownerId == owner,
+        isCurrent: () => _isOwner(owner, generation),
       );
       unawaited(_linkController!.load());
     }
-    unawaited(_loadSelectedIds(owner));
+    unawaited(_loadSelectedIds(owner, generation));
   }
 
   @override
   void dispose() {
     _linkController?.dispose();
+    _fallbackListenable.dispose();
     super.dispose();
   }
 
-  Future<void> _loadSelectedIds(String? owner) async {
+  Future<void> _loadSelectedIds(String? owner, int generation) async {
+    Set<String>? saved;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getStringList('$_prefsKeyPrefix${owner ?? 'anon'}');
-      if (!mounted || _ownerId != owner) return;
-      setState(() {
-        _selectedIds = saved?.toSet();
-      });
-    } catch (_) {}
+      if (owner != null) {
+        final prefs = await SharedPreferences.getInstance();
+        saved = prefs.getStringList('$_prefsKeyPrefix$owner')?.toSet();
+      }
+    } catch (_) {
+      // A failed read falls back to safe built-ins only.
+    }
+    if (!_isOwner(owner, generation)) return;
+    setState(() {
+      _selectedIds = saved;
+      _selectionLoaded = true;
+    });
   }
 
-  Future<void> _saveSelectedIds(Set<String> ids) async {
-    setState(() => _selectedIds = ids);
+  Future<void> _saveSelectedIds(
+      Set<String> ids, String? owner, int generation) async {
+    if (!_isOwner(owner, generation) || owner == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(
-        '$_prefsKeyPrefix${_ownerId ?? 'anon'}',
-        ids.toList(),
-      );
-    } catch (_) {}
+      if (!_isOwner(owner, generation)) return;
+      final ok = await prefs.setStringList('$_prefsKeyPrefix$owner', ids.toList());
+      if (!ok) throw StateError('Selection was not saved');
+      if (_isOwner(owner, generation)) {
+        setState(() => _selectedIds = ids);
+      }
+    } catch (_) {
+      if (_isOwner(owner, generation)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save Presenter links. Try again.')),
+        );
+      }
+    }
   }
 
-  List<PersonalLink> get _availableLinks {
-    final lib = _linkController?.book ?? PersonalLinkLibrary.initial();
-    return lib.links
-        .where((l) => !_privateToolIds.contains(l.id))
-        .toList(growable: false);
-  }
+  List<PersonalLink> get _availableLinks => presenterEligibleLinks(
+      _linkController?.book ?? PersonalLinkLibrary.initial());
 
   List<PersonalLink> get _visibleLinks {
-    final available = _availableLinks;
-    final selected = _selectedIds;
-    if (selected == null) {
-      return available.where((l) => l.pinned).toList(growable: false);
-    }
-    return available
-        .where((l) => selected.contains(l.id))
-        .toList(growable: false);
+    if (!_selectionLoaded || _ownerId == null) return const [];
+    return presenterVisibleLinks(
+        _linkController?.book ?? PersonalLinkLibrary.initial(), _selectedIds);
   }
 
   Future<void> _openLink(PersonalLink link) async {
+    if (!_isOwner(_ownerId, _ownerGeneration) ||
+        !_visibleLinks.any((item) => item.id == link.id)) return;
     if (link.id == 'tool:classroom') {
       widget.onOpenClassroom?.call();
       return;
     }
-    if (link.id == 'tool:whiteboard') {
+    if (link.id == 'tool:studio') {
       widget.onOpenStudio();
       return;
     }
-    final rawUrl = link.url?.trim() ?? '';
-    if (rawUrl.isEmpty) return;
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null) return;
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    final owner = _ownerId;
+    final generation = _ownerGeneration;
+    try {
+      final connected = link.id == 'tool:ied'
+          ? ConnectedDestinations.iedStudio
+          : link.id == 'tool:science'
+              ? ConnectedDestinations.iedScienceHub
+              : null;
+      final bool opened;
+      if (connected != null) {
+        opened = await ConnectedDestinationLauncher().open(connected) ==
+            ConnectedDestinationLaunchResult.opened;
+      } else {
+        opened = await launchUrl(PersonalLinkLibrary.website(link.url ?? ''),
+            mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank');
+      }
+      if (!opened) throw StateError('Could not open link');
+    } catch (_) {
+      if (_isOwner(owner, generation)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open this link.')),
+        );
+      }
+    }
   }
 
   Future<void> _chooseLinks() async {
-    final available = _availableLinks;
-    final initial = _selectedIds ??
-        available.where((l) => l.pinned).map((l) => l.id).toSet();
-    final draft = Set<String>.from(initial);
+    final owner = _ownerId;
+    final generation = _ownerGeneration;
+    final auth = context.read<AuthService?>();
+    final controller = _linkController;
+    if (owner == null || !_selectionLoaded || !_isOwner(owner, generation)) return;
+    final draft = Set<String>.from(_selectedIds ?? presenterDefaultLinkIds);
+    var query = '';
+
+    Widget guard(Widget Function() builder) {
+      if (auth == null) return const SizedBox.shrink();
+      return ListenableBuilder(
+        listenable: auth,
+        builder: (context, _) => _isOwner(owner, generation)
+            ? builder()
+            : AlertDialog(
+                title: const Text('Account changed'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+      );
+    }
 
     final saved = await showDialog<Set<String>>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Within reach (Presenter Mode)'),
-          content: SizedBox(
-            width: 380,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Choose which links appear on the projector bar. Grades and student rosters stay hidden.',
-                    style: TextStyle(fontSize: 13),
+      builder: (_) => guard(() => ListenableBuilder(
+        listenable: controller ?? _fallbackListenable,
+        builder: (_, __) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final links = _availableLinks.where((link) =>
+                link.name.toLowerCase().contains(query.toLowerCase()) ||
+                link.category.toLowerCase().contains(query.toLowerCase())).toList();
+
+            Widget choice(PersonalLink link) => CheckboxListTile(
+              key: ValueKey('presenter-link-choice:${link.id}'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              secondary: PersonalLinkSymbol(link.copy(
+                  icon: link.icon == 'website' ? 'globe' : link.icon)),
+              title: Text(link.name),
+              value: draft.contains(link.id),
+              onChanged: (checked) => setLocal(() {
+                if (checked == true) {
+                  draft.add(link.id);
+                } else {
+                  draft.remove(link.id);
+                }
+              }),
+            );
+
+            return AlertDialog(
+              title: const Text('Within reach (Presenter Mode)'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Choose links from your Home library for the projector. Your normal Home shortcuts stay unchanged.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const ValueKey('presenter-link-search'),
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search),
+                          hintText: 'Search existing Home links',
+                          isDense: true,
+                        ),
+                        onChanged: (value) => setLocal(() => query = value.trim()),
+                      ),
+                      const SizedBox(height: 12),
+                      if (controller?.loading == true)
+                        const LinearProgressIndicator(),
+                      if (controller != null && controller.error != null) ...[
+                        Text(controller.error!),
+                        TextButton(onPressed: controller.load,
+                            child: const Text('Retry')),
+                      ],
+                      if (controller == null)
+                        const Text('Shared library unavailable. Built-in tools only.'),
+                      if (links.any((link) => link.builtIn)) ...[
+                        const Text('Teaching tools',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        for (final link in links.where((link) => link.builtIn))
+                          choice(link),
+                      ],
+                      const SizedBox(height: 8),
+                      const Text('Your Home links',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      for (final link in links.where((link) => !link.builtIn))
+                        choice(link),
+                      if (!links.any((link) => !link.builtIn) &&
+                          controller?.loading != true)
+                        Text(query.isEmpty ? 'No saved personal links yet.'
+                            : 'No matching personal links.'),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Grades and student rosters stay hidden. Choose personal links or open external pages only when safe to project.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  for (final link in _availableLinks)
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(link.name),
-                      subtitle: (link.url ?? '').isNotEmpty
-                          ? Text(
-                              link.url!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            )
-                          : null,
-                      value: draft.contains(link.id),
-                      onChanged: (checked) {
-                        setLocal(() {
-                          if (checked == true) {
-                            draft.add(link.id);
-                          } else {
-                            draft.remove(link.id);
-                          }
-                        });
-                      },
-                    ),
-                ],
+                ),
               ),
-            ),
-          ),
-          actions: [
-            if (_linkController != null && _linkController!.canEdit)
-              TextButton.icon(
-                onPressed: () async {
-                  final lib = _linkController!.book;
-                  final created = await showDialog<PersonalLink>(
-                    context: ctx,
-                    builder: (_) => PersonalLinkEditor(
-                      categories: lib.categories,
-                      existingLinks: lib.links,
-                    ),
-                  );
-                  if (created == null || !mounted) return;
-                  final ok = await _linkController!.change((b) {
-                    b.links.add(created);
-                  });
-                  if (ok && ctx.mounted) {
-                    setLocal(() {
-                      draft.add(created.id);
-                    });
-                  }
-                },
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Add link'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, draft),
-              child: const Text('Save'),
-            ),
-          ],
+              actions: [
+                if (controller?.canEdit == true)
+                  TextButton.icon(
+                    onPressed: () async {
+                      if (!_isOwner(owner, generation) || controller == null ||
+                          !controller.canEdit) return;
+                      final lib = controller.book;
+                      final created = await showDialog<PersonalLink>(
+                        context: ctx,
+                        builder: (_) => guard(() => PersonalLinkEditor(
+                          categories: [...lib.categories],
+                          existingLinks: [...lib.links],
+                        )),
+                      );
+                      if (created == null || !_isOwner(owner, generation) ||
+                          !controller.canEdit) return;
+                      final ok = await controller.change((b) {
+                        if (!b.categories.contains(created.category)) {
+                          b.categories.add(created.category);
+                        }
+                        b.links.insert(0, created);
+                      });
+                      if (ok && ctx.mounted && _isOwner(owner, generation)) {
+                        setLocal(() => draft.add(created.id));
+                      }
+                    },
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Add new link'),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: controller?.loading == true ||
+                          controller?.busy == true ||
+                          controller?.error != null
+                      ? null
+                      : () => Navigator.pop(ctx, draft.intersection(
+                          _availableLinks.map((link) => link.id).toSet())),
+                  child: const Text('Save selection'),
+                ),
+              ],
+            );
+          },
         ),
-      ),
+      )),
     );
-    if (saved != null && mounted) {
-      await _saveSelectedIds(saved);
+    if (saved != null && _isOwner(owner, generation)) {
+      await _saveSelectedIds(saved, owner, generation);
     }
   }
 
@@ -8405,7 +8516,7 @@ class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
   Widget build(BuildContext context) {
     final controller = _linkController;
     return ListenableBuilder(
-      listenable: controller ?? ChangeNotifier(),
+      listenable: controller ?? _fallbackListenable,
       builder: (context, _) {
         final links = _visibleLinks;
         return ClipRRect(
@@ -8494,7 +8605,7 @@ class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
                     ),
                     TextButton.icon(
                       key: const ValueKey('presenter-choose-links-btn'),
-                      onPressed: _chooseLinks,
+                      onPressed: _selectionLoaded && _ownerId != null ? _chooseLinks : null,
                       icon: const Icon(Icons.tune_rounded, size: 16),
                       label: const Text('Links'),
                       style: TextButton.styleFrom(
