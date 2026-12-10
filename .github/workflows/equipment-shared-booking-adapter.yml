@@ -1,0 +1,32 @@
+name: Equipment shared booking adapter checks
+on:
+  pull_request:
+    paths:
+      - 'lib/services/shared_equipment_booking_gateway.dart'
+      - 'test/shared_equipment_booking_gateway_test.dart'
+      - '.github/workflows/equipment-shared-booking-adapter.yml'
+  push:
+    branches:
+      - equipment/shared-booking-ui-adapter
+    paths:
+      - 'lib/services/shared_equipment_booking_gateway.dart'
+      - 'test/shared_equipment_booking_gateway_test.dart'
+      - '.github/workflows/equipment-shared-booking-adapter.yml'
+permissions:
+  contents: read
+jobs:
+  adapter-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib/services/shared_equipment_booking_gateway.dart test/shared_equipment_booking_gateway_test.dart
+      - run: flutter analyze lib/services/shared_equipment_booking_gateway.dart test/shared_equipment_booking_gateway_test.dart
+      - run: flutter test test/shared_equipment_booking_gateway_test.dart
