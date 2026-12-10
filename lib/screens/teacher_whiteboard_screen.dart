@@ -99,12 +99,9 @@ class _TeacherWhiteboardScreenState extends State<TeacherWhiteboardScreen> {
       }
     }
 
-    final studioUri = Uri.base.resolve('/teaching-studio/').replace(
-      queryParameters: {
-        'workspace': '1',
-        if (resolvedClassId != null && resolvedClassId.isNotEmpty)
-          'classId': resolvedClassId,
-      },
+    final studioUri = embeddedTeachingStudioUri(
+      Uri.base,
+      classId: resolvedClassId,
     );
     final covered = (os?.navigatorOpen == true && os?.navigatorPinned != true) ||
         os?.launcherOpen == true ||

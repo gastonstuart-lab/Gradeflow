@@ -11,6 +11,8 @@ bool openTeachingStudio(Uri uri) {
 // Moving or unmounting a DOM iframe reloads its documents. Keep each class's
 // private Studio in this tab, and only move its viewport, never its DOM node.
 final _frames = <String, web.HTMLIFrameElement>{};
+// Retiring routes must not hide a retained frame claimed by the new route.
+final _frameOwners = <web.HTMLIFrameElement, Object>{};
 String? _sessionOwner;
 
 final _warnBeforeClosing = ((web.BeforeUnloadEvent event) {
@@ -32,6 +34,7 @@ void updateTeachingStudioSessionOwner(String? owner) {
     frame.remove();
   }
   _frames.clear();
+  _frameOwners.clear();
   web.window.removeEventListener('beforeunload', _warnBeforeClosing);
   _sessionOwner = owner;
 }
@@ -72,7 +75,8 @@ class _EmbeddedTeachingStudioFrameState
 
   void _hide() {
     final frame = _frame;
-    if (frame == null) return;
+    if (frame == null || !identical(_frameOwners[frame], this)) return;
+    _frameOwners.remove(frame);
     frame.style.visibility = 'hidden';
     frame.style.pointerEvents = 'none';
     frame.setAttribute('inert', '');
@@ -105,6 +109,7 @@ class _EmbeddedTeachingStudioFrameState
         return created;
       });
       _frame = frame;
+      _frameOwners[frame] = this;
       frame.style
         ..left = '${offset.dx}px'
         ..top = '${offset.dy}px'
@@ -115,6 +120,17 @@ class _EmbeddedTeachingStudioFrameState
         ..pointerEvents = 'auto';
       frame.removeAttribute('inert');
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant _EmbeddedTeachingStudioFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uri != widget.uri) {
+      _hide();
+      _frame = null;
+    }
+    if (!widget.visible) _hide();
+    if (widget.visible) _positionAfterFrame();
   }
 
   @override
