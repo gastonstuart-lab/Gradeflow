@@ -230,7 +230,9 @@ void classroomPeriodGradeEntryTests() {
       final workspace = tester.widget<PeriodGradebookWorkspace>(
           find.byType(PeriodGradebookWorkspace));
       expect(workspace.session.selectedId, 'new');
-      expect(find.text('Student scores'), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
+      expect(find.byType(DataTable), findsOneWidget);
+      expect(find.text('Summary'), findsOneWidget);
 
       await tester.pumpWidget(MaterialApp(
         home: NativeGradebookScreen(

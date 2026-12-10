@@ -14,9 +14,15 @@ enum GradebookSaveState { ready, saving, saved, failed, historyIncomplete }
 /// Both the classroom quick editor and full-page editor use these existing
 /// repository records. No alternate browser store or default score generation.
 class GradebookWorkspace extends ChangeNotifier {
-  GradebookWorkspace(this.repository, this.classId);
+  GradebookWorkspace(
+    this.repository,
+    this.classId, {
+    this.resolveExcludedAverageItemIds,
+  });
   final DataRepository repository;
   final String classId;
+  final Set<String> Function()? resolveExcludedAverageItemIds;
+  Set<String> _excludedAverageItemIds = const {};
   List<Student> students = [];
   List<GradingCategory> categories = [];
   List<GradeItem> items = [];
@@ -88,6 +94,8 @@ class GradebookWorkspace extends ChangeNotifier {
     values
       ..clear()
       ..addAll(marks);
+    _excludedAverageItemIds =
+        resolveExcludedAverageItemIds?.call() ?? const <String>{};
     loaded = true;
     _notify();
   }
@@ -108,7 +116,9 @@ class GradebookWorkspace extends ChangeNotifier {
   }
 
   double? average(String student, String category) {
-    final list = categoryItems(category);
+    final list = categoryItems(category)
+        .where((i) => !_excludedAverageItemIds.contains(i.gradeItemId))
+        .toList();
     if (list.isEmpty ||
         list.any(
           (i) => i.maxScore <= 0 || score(student, i.gradeItemId) == null,
@@ -175,6 +185,41 @@ class GradebookWorkspace extends ChangeNotifier {
     await repository.saveClasses(records);
     courseworkWeightPercent = percent;
   });
+
+  /// Update active category weights in place without altering scores or items.
+  Future<void> saveCategoryWeights(Map<String, double> weightsByCategoryId) =>
+      _write(() async {
+        final existing = await repository.loadCategories(classId);
+        final active = existing
+            .where((c) => c.classId == classId && c.isActive)
+            .toList();
+        if (active.isEmpty) {
+          throw StateError('No active grading categories found.');
+        }
+        double total = 0;
+        final now = DateTime.now();
+        final updated = <GradingCategory>[];
+        for (final cat in existing) {
+          if (cat.classId != classId || !cat.isActive) {
+            updated.add(cat);
+            continue;
+          }
+          final weight = weightsByCategoryId[cat.categoryId];
+          if (weight == null || !weight.isFinite || weight <= 0) {
+            throw ArgumentError(
+                'Enter a positive percentage for ${cat.name}.');
+          }
+          total += weight;
+          updated.add(cat.copyWith(weightPercent: weight, updatedAt: now));
+        }
+        if ((total - 100).abs() >= 0.001) {
+          throw ArgumentError('Category weights must total 100%.');
+        }
+        await repository.saveCategories(classId, updated);
+        categories = updated
+            .where((c) => c.classId == classId && c.isActive)
+            .toList();
+      });
 
   Future<T> _write<T>(Future<T> Function() task) {
     final completer = Completer<T>();
