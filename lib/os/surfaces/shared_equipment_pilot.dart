@@ -143,11 +143,27 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                 selected: periods.contains(slot.period), onSelected: editable ? (add) => setState(() {
                   if (add) { periods.add(slot.period); } else { periods.remove(slot.period); }
                 }) : null)]),
-            for (final ipad in [true,false])
-              CheckboxListTile(title: Text(ipad ? '1 iPad' : '1 laptop'),
-                value: (ipad ? ipads : laptops) == 1, onChanged: editable ? (value) => setState(() {
-                  if (ipad) { ipads = value == true ? 1 : 0; } else { laptops = value == true ? 1 : 0; }
-                }) : null),
+            for (final ipad in [true, false])
+              ListTile(
+                title: Text(ipad ? 'iPads' : 'Laptops'),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: ipad ? 'Fewer iPads' : 'Fewer laptops',
+                    onPressed: editable && (ipad ? ipads : laptops) > 0
+                        ? () => setState(() { if (ipad) { ipads--; } else { laptops--; } })
+                        : null,
+                    icon: const Icon(Icons.remove),
+                  ),
+                  Text('${ipad ? ipads : laptops}'),
+                  IconButton(
+                    tooltip: ipad ? 'More iPads' : 'More laptops',
+                    onPressed: editable && (ipad ? ipads < 48 : laptops < 15)
+                        ? () => setState(() { if (ipad) { ipads++; } else { laptops++; } })
+                        : null,
+                    icon: const Icon(Icons.add),
+                  ),
+                ]),
+              ),
             FilledButton(onPressed: editable && day!.bookingOpen && periods.isNotEmpty &&
                 ipads+laptops > 0 ? reserve : null, child: const Text('Reserve devices')),
             for (final booking in day!.ownBookings)

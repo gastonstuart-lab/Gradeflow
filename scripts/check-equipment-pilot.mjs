@@ -15,7 +15,7 @@ async function navigate(page, label, subtitle) {
 }
 
 async function openTeacher(name, viewport) {
-  const context = await browser.newContext({viewport});
+  const context = await browser.newContext({viewport,serviceWorkers:'block'});
   // Keep this self-contained even when a bundled web font requests a CDN.
   await context.route(/^https?:\/\//, route =>
     new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
@@ -28,7 +28,7 @@ async function openTeacher(name, viewport) {
   await navigate(page,'Planner','Timetable');
   await page.getByRole('button',{name:'Equipment',exact:true}).click();
   await page.getByRole('button',{name:'Sign in as '+name}).click();
-  await expect(page.getByText('P1 · 1 iPad · 1 laptop',{exact:true})).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:'P1 · 1 iPad · 1 laptop',exact:true})).toBeVisible();
   return page;
 }
 
@@ -51,23 +51,23 @@ try {
   await reserve(a).click();
   await expect(a.getByRole('button',{name:'Retry request'})).toBeVisible();
   await reserve(b).click();
-  await expect(b.getByText('Availability changed. Review both device counts.')).toBeVisible();
+  await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('Availability changed. Review both device counts.');
   await b.screenshot({path:evidence+'/phone-conflict.png'});
   await otherA.getByRole('button',{name:'Cancel booking'}).click();
-  await expect(otherA.getByText('Booking cancelled',{exact:true})).toBeVisible();
+  await expect.poll(() => otherA.locator('body').ariaSnapshot()).toContain('Booking cancelled');
   await a.getByRole('button',{name:'Retry request'}).click();
-  await expect(a.getByText('Booking cancelled',{exact:true})).toBeVisible();
+  await expect.poll(() => a.locator('body').ariaSnapshot()).toContain('Booking cancelled');
   for (const page of [a,b]) {
-    await expect(page.getByText('P1 · 1 iPad · 1 laptop',{exact:true})).toBeVisible({timeout:15000});
+    await expect(page.getByRole('checkbox',{name:'P1 · 1 iPad · 1 laptop',exact:true})).toBeVisible({timeout:15000});
   }
   await a.screenshot({path:evidence+'/desktop-cancelled.png'});
   await reserve(b).click();
-  await expect(b.getByText('Booking reserved',{exact:true})).toBeVisible();
+  await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('Booking reserved');
   await b.screenshot({path:evidence+'/phone-reserved.png'});
   await a.getByRole('button',{name:'2026-12-10'}).click();
   await a.getByRole('button',{name:/December 17, 2026/}).click();
   await a.getByRole('button',{name:'OK',exact:true}).click();
-  await expect(a.getByText('Bookings closed')).toBeVisible();
+  await expect.poll(() => a.locator('body').ariaSnapshot()).toContain('Bookings closed');
   await expect(reserve(a)).toBeDisabled();
   await navigate(a,'Home','Teaching dashboard');
   await expect(a).toHaveURL(/\/os\/home/);
