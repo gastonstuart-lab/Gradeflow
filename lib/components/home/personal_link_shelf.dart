@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:gradeflow/components/home/teacher_home_presentation.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/personal_link_library.dart';
 import 'package:gradeflow/repositories/personal_link_store.dart';
@@ -291,8 +292,11 @@ class _ShelfState extends State<_Shelf> {
                               padding: widget.compact
                                   ? EdgeInsets.zero
                                   : const EdgeInsets.all(8),
-                              onPressed: () =>
-                                  setState(() => collapsed = !collapsed),
+                              onPressed: () {
+                                setState(() => collapsed = !collapsed);
+                                HomeShelfCollapseNotification(collapsed)
+                                    .dispatch(context);
+                              },
                               icon: Icon(
                                   collapsed
                                       ? Icons.expand_more

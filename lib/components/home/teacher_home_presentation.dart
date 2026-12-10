@@ -412,6 +412,15 @@ class _TeacherHomePresentationState extends State<TeacherHomePresentation> {
   }
 }
 
+/// Notifies [_DesktopHomeColumns] when Within reach is collapsed or expanded
+/// so the right planning column stays stationary while collapsed and tracks
+/// the true left-column height (growing or shrinking) when expanded.
+class HomeShelfCollapseNotification extends Notification {
+  const HomeShelfCollapseNotification(this.collapsed);
+
+  final bool collapsed;
+}
+
 /// Measure the existing left stack to keep the planning column aligned.
 class _DesktopHomeColumns extends StatefulWidget {
   const _DesktopHomeColumns({
@@ -441,12 +450,14 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
   double _expandedHeight = 0;
   double? _measuredWidth;
   bool _measurementScheduled = false;
+  bool _shelfCollapsed = false;
 
   @override
   void didUpdateWidget(covariant _DesktopHomeColumns oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.compact != oldWidget.compact ||
-        (widget.maxHeight - oldWidget.maxHeight).abs() > 0.5) {
+    if (!_shelfCollapsed &&
+        (widget.compact != oldWidget.compact ||
+            (widget.maxHeight - oldWidget.maxHeight).abs() > 0.5)) {
       _expandedHeight = 0;
       _measuredWidth = null;
     }
@@ -466,11 +477,15 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
         widget.onOverflow(size.height);
         return;
       }
-      // Retain the expanded height when Within reach is collapsed.
-      final expandedHeight = size.width == _measuredWidth
-          ? math.max(size.height, _expandedHeight)
-          : size.height;
-      if (expandedHeight == _expandedHeight && size.width == _measuredWidth) {
+      // Keep the right column stationary when Within reach is intentionally
+      // collapsed; otherwise track the true expanded left-column height so
+      // both columns stay aligned even when the left stack shrinks.
+      if (_shelfCollapsed && _expandedHeight > 0) {
+        return;
+      }
+      final expandedHeight = size.height;
+      if ((expandedHeight - _expandedHeight).abs() <= 0.5 &&
+          size.width == _measuredWidth) {
         return;
       }
       setState(() {
@@ -491,12 +506,19 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
       children: [
         Expanded(
           flex: 3,
-          child: NotificationListener<SizeChangedLayoutNotification>(
-            onNotification: (_) {
+          child: NotificationListener<HomeShelfCollapseNotification>(
+            onNotification: (notification) {
+              _shelfCollapsed = notification.collapsed;
               _scheduleMeasurement();
               return false;
             },
-            child: SizeChangedLayoutNotifier(key: _leftKey, child: widget.main),
+            child: NotificationListener<SizeChangedLayoutNotification>(
+              onNotification: (_) {
+                _scheduleMeasurement();
+                return false;
+              },
+              child: SizeChangedLayoutNotifier(key: _leftKey, child: widget.main),
+            ),
           ),
         ),
         const SizedBox(width: 24),
