@@ -33,8 +33,6 @@ import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/student_service.dart';
 
-const double _teachContentTopInset = 118;
-
 class TeachSurface extends StatefulWidget {
   const TeachSurface({super.key});
 
@@ -124,47 +122,28 @@ class _TeachSurfaceState extends State<TeachSurface> {
 
     return Scaffold(
       backgroundColor: teachBg,
-      body: Stack(
-        children: [
-          // ── Main tool area ────────────────────────────────────────────
-          Positioned.fill(
-            bottom: 0,
-            child: _buildSurfaceBody(context),
-          ),
-
-          if (_activeClass != null)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 64, 12, 0),
-                  child: _TeachContextStrip(
-                    className: _activeClass!.className,
-                    studentCount: _roster.length,
-                  ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _TeachToolbar(
+              activeTool: _activeTool,
+              presenterMode: presenterMode,
+              onToolSelected: (t) => setState(() => _activeTool = t),
+              onExit: _exitTeachMode,
+            ),
+            if (_activeClass != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: _TeachContextStrip(
+                  className: _activeClass!.className,
+                  studentCount: _roster.length,
                 ),
               ),
-            ),
-
-          // ── Teaching mode toolbar (top) ─────────────────────────────
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              bottom: false,
-              child: _TeachToolbar(
-                activeTool: _activeTool,
-                presenterMode: presenterMode,
-                onToolSelected: (t) => setState(() => _activeTool = t),
-                onExit: _exitTeachMode,
-              ),
-            ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Expanded(child: _buildSurfaceBody(context)),
+          ],
+        ),
       ),
     );
   }
@@ -225,7 +204,16 @@ class _TeachSurfaceState extends State<TeachSurface> {
     }
   }
 
+  bool get _requiresClassContext => switch (_activeTool) {
+        _TeachTool.whiteboard || _TeachTool.timer || _TeachTool.poll => false,
+        _TeachTool.groups || _TeachTool.seating => true,
+      };
+
   Widget _buildSurfaceBody(BuildContext context) {
+    if (!_requiresClassContext) {
+      return _buildToolArea(context);
+    }
+
     if (_loadingContext) {
       return const _TeachLoadingState();
     }
@@ -265,10 +253,7 @@ class _TeachSurfaceState extends State<TeachSurface> {
       case _TeachTool.whiteboard:
         return const _WhiteboardContainer();
       case _TeachTool.timer:
-        return const Padding(
-          padding: EdgeInsets.only(top: _teachContentTopInset),
-          child: ClassroomTimer(fullPage: true, embedded: true),
-        );
+        return const ClassroomTimer(fullPage: true, embedded: true);
       case _TeachTool.groups:
         return _GroupPickerTool(
           key: ValueKey('teach-groups-${_activeClass!.classId}'),
@@ -628,11 +613,9 @@ class _TeachLoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.only(top: _teachContentTopInset),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
           children: [
             CircularProgressIndicator(
               color: OSColors.teachAccent,
@@ -647,7 +630,6 @@ class _TeachLoadingState extends StatelessWidget {
               ),
             ),
           ],
-        ),
       ),
     );
   }
@@ -674,9 +656,9 @@ class _TeachEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, _teachContentTopInset, 20, 20),
-      child: Center(
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Container(
@@ -765,12 +747,9 @@ class _WhiteboardContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     // Embed the existing TeacherWhiteboardScreen inside Teach mode.
     // The whiteboard already handles its own touch drawing.
-    return Padding(
-      padding: const EdgeInsets.only(top: _teachContentTopInset),
-      child: TeacherWhiteboardScreen(
-        controller: null,
-        showCloseButton: false,
-      ),
+    return TeacherWhiteboardScreen(
+      controller: null,
+      showCloseButton: false,
     );
   }
 }
@@ -792,9 +771,9 @@ class _TeachSeatingTool extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, _teachContentTopInset, 20, 20),
-      child: Center(
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: Container(
@@ -908,8 +887,7 @@ class _GroupPickerToolState extends State<_GroupPickerTool> {
   Widget build(BuildContext context) {
     final canGenerate = widget.studentNames.isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.only(
-          top: _teachContentTopInset, left: 16, right: 16),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1139,9 +1117,9 @@ class _PollTool extends StatelessWidget {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, _teachContentTopInset, 16, 16),
-      child: Center(
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: Container(
