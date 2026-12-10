@@ -71,7 +71,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     setState(() => busy = true);
     try {
       final next = await gateway!.loadDay(date: date);
-      if (mounted) setState(() => day = next);
+      if (mounted && next.date == date) setState(() => day = next);
     } catch (_) {
       if (mounted) setState(() { day = null; message = 'Availability unavailable. Refresh to retry.'; });
     } finally {
@@ -86,8 +86,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
       pending = null;
     } on SharedEquipmentFailure catch (e) {
       message = e.message;
-      if (['capacity','conflict','denied','invalid'].contains(e.code) &&
-          e.message != 'Invalid server response.') pending = null;
+      if (['capacity','conflict','denied'].contains(e.code)) pending = null;
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -95,7 +94,8 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   }
 
   void reserve() {
-    final id = const Uuid().v4(), selected = periods.toList()..sort();
+    final id = const Uuid().v4();
+    final selected = periods.toList()..sort();
     final quantities = SharedEquipmentCounts(ipad: ipads, laptop: laptops);
     final selectedDate = date;
     submit(() async {

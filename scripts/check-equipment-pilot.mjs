@@ -4,6 +4,16 @@ import { mkdir } from 'node:fs/promises';
 const browser = await chromium.launch({channel: 'chrome'});
 const evidence = 'equipment-evidence';
 await mkdir(evidence, {recursive:true});
+async function navigate(page, label, subtitle) {
+  const direct = page.getByRole('button',{name:new RegExp('^(Open )?'+label+'$','i')}).first();
+  if (await direct.isVisible()) {
+    await direct.click();
+    return;
+  }
+  await page.keyboard.press('Alt+n');
+  await page.getByText(new RegExp(label+'\\s+'+subtitle,'i')).last().click();
+}
+
 async function openTeacher(name, viewport) {
   const context = await browser.newContext({viewport});
   // Keep this self-contained even when a bundled web font requests a CDN.
@@ -14,7 +24,8 @@ async function openTeacher(name, viewport) {
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await page.goto('http://127.0.0.1:7357');
   await page.getByRole('button',{name:/Open demo/}).first().click();
-  await page.getByRole('button',{name:/^(Open )?(Week )?Planner$/i}).first().click();
+  await expect(page).toHaveURL(/\/os\/home/, {timeout:60000});
+  await navigate(page,'Planner','Timetable');
   await page.getByRole('button',{name:'Equipment',exact:true}).click();
   await page.getByRole('button',{name:'Sign in as '+name}).click();
   await expect(page.getByText('P1 · 1 iPad · 1 laptop',{exact:true})).toBeVisible();
@@ -25,12 +36,26 @@ try {
   const a = await openTeacher('teacher-a',{width:1440,height:960});
   const b = await openTeacher('teacher-b',{width:390,height:844});
   const reserve = page => page.getByRole('button',{name:'Reserve devices'});
+  // Lose the first acknowledgement after the transaction has actually committed.
+  const otherA = await openTeacher('teacher-a',{width:1280,height:900});
+  let dropped = false;
+  await a.route('http://127.0.0.1:7358/booking', async route => {
+    if (!dropped && route.request().postDataJSON()?.action === 'reserve') {
+      const reply = await route.fetch();
+      expect(reply.ok()).toBe(true);
+      dropped = true;
+      return route.abort();
+    }
+    return route.continue();
+  });
   await reserve(a).click();
-  await expect(a.getByText('Booking reserved',{exact:true})).toBeVisible();
+  await expect(a.getByRole('button',{name:'Retry request'})).toBeVisible();
   await reserve(b).click();
   await expect(b.getByText('Availability changed. Review both device counts.')).toBeVisible();
   await b.screenshot({path:evidence+'/phone-conflict.png'});
-  await a.getByRole('button',{name:'Cancel booking'}).click();
+  await otherA.getByRole('button',{name:'Cancel booking'}).click();
+  await expect(otherA.getByText('Booking cancelled',{exact:true})).toBeVisible();
+  await a.getByRole('button',{name:'Retry request'}).click();
   await expect(a.getByText('Booking cancelled',{exact:true})).toBeVisible();
   for (const page of [a,b]) {
     await expect(page.getByText('P1 · 1 iPad · 1 laptop',{exact:true})).toBeVisible({timeout:15000});
@@ -44,6 +69,16 @@ try {
   await a.getByRole('button',{name:'OK',exact:true}).click();
   await expect(a.getByText('Bookings closed')).toBeVisible();
   await expect(reserve(a)).toBeDisabled();
+  await navigate(a,'Home','Teaching dashboard');
+  await expect(a).toHaveURL(/\/os\/home/);
+  await a.getByRole('button',{name:'Open Classroom',exact:true}).first().click();
+  await expect(a.getByText('Fit to screen').first()).toBeVisible({timeout:45000});
+  await navigate(a,'Gradebook','Scores');
+  await expect(a).toHaveURL(/gradebook/);
+  await a.screenshot({path:evidence+'/gradebook.png'});
+  await navigate(a,'Whiteboard & PDF','Teaching Studio');
+  await expect(a).toHaveURL(/whiteboard|studio/);
+  await a.screenshot({path:evidence+'/studio.png'});
 } finally {
   for (const [i,context] of browser.contexts().entries()) {
     await context.pages()[0]?.screenshot({path:evidence+'/last-view-'+i+'.png'}).catch(()=>{});

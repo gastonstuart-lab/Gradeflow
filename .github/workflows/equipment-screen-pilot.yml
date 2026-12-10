@@ -26,6 +26,7 @@ jobs:
           java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.9'
           channel: stable
           cache: true
       - run: flutter pub get
@@ -36,7 +37,7 @@ jobs:
       - name: Check the Planner booking with two teachers
         run: |
           python3 -m http.server 7357 --bind 127.0.0.1 --directory build/web &
-          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-gradeflow-equipment --config firebase.equipment-pilot-test.json "node functions/test/equipment_pilot_server.mjs & server=\$!; trap 'kill \$server' EXIT; for i in {1..60}; do curl -s http://127.0.0.1:7358/booking >/dev/null && break; sleep 1; done; node scripts/check-equipment-pilot.mjs"
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-gradeflow-equipment --config firebase.equipment-pilot-test.json "node functions/test/equipment_pilot_server.mjs & server=\$!; trap 'kill \$server' EXIT; for i in \$(seq 1 60); do curl -s http://127.0.0.1:7358/booking >/dev/null && break; sleep 1; done; node scripts/check-equipment-pilot.mjs"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
