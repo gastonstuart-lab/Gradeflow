@@ -32,6 +32,7 @@ class SharedEquipmentBooking {
     required this.classId,
     required this.quantities,
     required this.status,
+    this.custody = const [],
   });
   final String id;
   final String date;
@@ -39,6 +40,7 @@ class SharedEquipmentBooking {
   final String classId;
   final SharedEquipmentCounts quantities;
   final String status;
+  final List<String> custody;
 }
 
 class SharedEquipmentDay {
@@ -165,6 +167,12 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       classId: _string(data['classId']),
       quantities: _counts(data['quantities']),
       status: _string(data['status']),
+      custody: _array(data['items'] ?? []).map((raw) {
+        final item = _object(raw);
+        final student = item['studentId'];
+        return '${_string(item['deviceId'])} · ${_string(item['state'])}'
+            '${student == null ? "" : " · ${_string(student)}"}';
+      }).toList(growable: false),
     );
   }
 
@@ -213,6 +221,12 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       'classId': classId,
       'quantities': {'ipad': quantities.ipad, 'laptop': quantities.laptop},
     });
+    return _booking(result['booking']);
+  }
+
+  Future<SharedEquipmentBooking> changeCustody(Map<String,dynamic> command,
+      {required String operationId}) async {
+    final result = await _send({...command, 'operationId': operationId});
     return _booking(result['booking']);
   }
 

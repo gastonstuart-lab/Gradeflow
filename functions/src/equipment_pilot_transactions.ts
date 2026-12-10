@@ -1,4 +1,5 @@
 /** Isolated Equipment pilot. Not exported from functions/src/index.ts. */
+import {changeCustody, CustodyCommand} from "./equipment_pilot_custody";
 import {createHash} from "node:crypto";
 import {App} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
@@ -46,7 +47,7 @@ function periods(value: unknown): number[] {
       new Set(value).size !== value.length) fail("invalid", "Invalid periods.");
   return [...value].sort((a,b) => a-b);
 }
-type Command =
+type Command = CustodyCommand
   | {action:"reserve"; operationId:string; schoolKey:string; date:string; periods:number[];
       classId:string; quantities:EquipmentQuantities}
   | {action:"cancel"; operationId:string; schoolKey:string; bookingId:string}
@@ -55,6 +56,13 @@ type Command =
 function command(raw: unknown): Command {
   const x = record(raw);
   const schoolKey = id(x.schoolKey);
+  if (x.action === "pickup" || x.action === "assign" || x.action === "return") {
+    const extra = x.action === "assign" ? ["studentId"] : x.action === "return" ? ["slot","condition"] : [];
+    assertKeys(x,["action","schoolKey","operationId","bookingId","deviceId",...extra]);
+    return {action:x.action,schoolKey,operationId:id(x.operationId),bookingId:id(x.bookingId),
+      deviceId:id(x.deviceId),...(x.action === "assign" ? {studentId:id(x.studentId)} : {}),
+      ...(x.action === "return" ? {slot:id(x.slot),condition:id(x.condition)} : {})};
+  }
   if (x.action === "reserve") {
     assertKeys(x, ["action","operationId","schoolKey","date","periods","classId","quantities"]);
     return {action:x.action, operationId:id(x.operationId), schoolKey, date:date(x.date),
@@ -75,7 +83,7 @@ function command(raw: unknown): Command {
   return fail("invalid", "Unknown operation.");
 }
 type Booking = {id:string; teacherId:string; classId:string; date:string; periods:number[];
-  quantities:EquipmentQuantities; status:"reserved"|"cancelled"};
+  quantities:EquipmentQuantities; items?:unknown[];status:"reserved"|"cancelled"|"collected"|"completed"};
 type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
 type Response = {booking:Booking; replayed:boolean} | Availability |
   (Availability & {bookings:Booking[]; bookingOpen:boolean});
@@ -191,7 +199,7 @@ export function isolatedEquipmentPilot(app: App) {
           if (b.teacherId !== uid || b.date !== c.date || b.id !== doc.id)
             fail("conflict","Booking integrity failure.");
           return {id:b.id,teacherId:b.teacherId,classId:b.classId,date:b.date,
-            periods:b.periods,quantities:b.quantities,status:b.status};
+            periods:b.periods,quantities:b.quantities,status:b.status,items:b.items ?? []};
         }).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
         return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date)};
       }
@@ -207,6 +215,11 @@ export function isolatedEquipmentPilot(app: App) {
         const current = bookingSnap.data() as Booking|undefined;
         if (!current || current.teacherId !== uid) fail("conflict","Receipt integrity failure.");
         return {booking:current,replayed:true};
+      }
+      if (c.action === "pickup" || c.action === "assign" || c.action === "return") {
+        const updated = await changeCustody({tx,root,configRef,config:config!,bookingRef,
+          booking:bookingSnap.data(),receipt,digest,uid,command:c});
+        return {booking:updated as Booking,replayed:false};
       }
       let booking:Booking;
       if (c.action === "reserve") {

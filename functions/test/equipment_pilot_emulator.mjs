@@ -67,5 +67,21 @@ try {
   }
   const events=await root.collection('equipmentPilotEvents').get();
   assert.equal(events.size,3);
+  const owner = winner.teacherId;
+  const peer = owner === 'teacher-a' ? 'teacher-b' : 'teacher-a';
+  const custody = (name, action, operationId, fields={}) => run(users[name], {
+    schoolKey:'demo-school',bookingId:winner.id,deviceId:'IPAD-01',action,operationId,...fields});
+  await assert.rejects(custody(peer,'pickup','steal'),rejects('denied'));
+  await custody(owner,'pickup','collect');
+  await assert.rejects(cancel(owner,'cancel-collected',winner.id),rejects('conflict'));
+  await assert.rejects(custody(owner,'assign','wrong-roster',{studentId:'student-'+peer}),rejects('denied'));
+  await custody(owner,'assign','assign-student',{studentId:'student-'+owner});
+  await assert.rejects(custody(owner,'return','wrong-slot',{slot:'L01',condition:'good'}),rejects('conflict'));
+  const returned = await custody(owner,'return','return-damaged',{slot:'A01',condition:'damaged'});
+  assert.equal(returned.booking.status,'completed');
+  assert.equal((await custody(owner,'pickup','collect')).booking.status,'completed');
+  assert.equal((await snapshot(owner)).bookings.find(b=>b.id===winner.id).items[0].state,'returned');
+  assert.equal((await availability(peer,[8])).slots[0].remaining.ipad,0);
+  console.log('PASS: custody, roster ownership, slot verification, damaged-device quarantine, delayed pickup replay');
   console.log('PASS: authenticated concurrent last-unit reservation, atomic mixed/range booking, replay, ownership, membership, quarantine capacity, and direct-client denial');
 }finally{await deleteApp(app);}

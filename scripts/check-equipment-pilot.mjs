@@ -64,6 +64,24 @@ try {
   await reserve(b).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('Booking reserved');
   await b.screenshot({path:evidence+'/phone-reserved.png'});
+  const custody = async (action, expected, slot) => {
+    await b.getByRole('button',{name:'Manage devices'}).click();
+    const dialog = b.getByRole('dialog');
+    if (action !== 'Pick up') {
+      await dialog.getByRole('radio',{name:action,exact:true})
+        .or(dialog.getByRole('checkbox',{name:action,exact:true}))
+        .or(dialog.getByRole('button',{name:action,exact:true})).first().click();
+    }
+    await dialog.getByRole('textbox',{name:'Device code'}).fill('IPAD-01');
+    if (slot) await dialog.getByRole('textbox',{name:'Charging slot'}).fill(slot);
+    await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
+    await expect.poll(() => b.locator('body').ariaSnapshot()).toContain(expected);
+  };
+  await custody('Pick up','IPAD-01 · collected');
+  await custody('Assign in class','IPAD-01 · assigned · student-teacher-b');
+  await custody('Return','Charging slot does not match this device.','L01');
+  await custody('Return','IPAD-01 · returned','A01');
+  await b.screenshot({path:evidence+'/phone-returned.png'});
   await a.getByRole('button',{name:'2026-12-10'}).click();
   await a.getByRole('button',{name:/December 17, 2026/}).click();
   await a.getByRole('button',{name:'OK',exact:true}).click();

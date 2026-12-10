@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'equipment_custody_dialog.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -27,7 +28,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   late final periods = {widget.period};
   int ipads = 1, laptops = 0;
   String? teacher, message;
-  SharedEquipmentBookingGateway? gateway;
+  IsolatedEquipmentBookingAdapter? gateway;
   SharedEquipmentDay? day;
   bool busy = false;
   Timer? timer;
@@ -113,6 +114,17 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     });
   }
 
+  Future<void> manageDevices(SharedEquipmentBooking booking) async {
+    final command = await showDialog<Map<String,dynamic>>(context: context,
+      builder: (_) => EquipmentCustodyDialog(booking: booking, student: 'student-$teacher'));
+    if (!mounted || command == null) return;
+    final id = const Uuid().v4();
+    await submit(() async {
+      final result = await gateway!.changeCustody(command, operationId: id);
+      return 'Device update confirmed · ${result.status}';
+    });
+  }
+
   @override
   void dispose() { timer?.cancel(); super.dispose(); }
 
@@ -166,10 +178,16 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
               ),
             FilledButton(onPressed: editable && day!.bookingOpen && periods.isNotEmpty &&
                 ipads+laptops > 0 ? reserve : null, child: const Text('Reserve devices')),
-            for (final booking in day!.ownBookings)
+            for (final booking in day!.ownBookings) ...[
               ListTile(title: Text('${booking.classId} · P${booking.periods.join(", ")} · ${booking.status}'),
                 trailing: booking.status == 'reserved' ? TextButton(onPressed: editable ?
                     () => cancel(booking.id) : null, child: const Text('Cancel booking')) : null),
+              if (['reserved','collected'].contains(booking.status))
+                OutlinedButton(onPressed: editable ? () => manageDevices(booking) : null,
+                  child: const Text('Manage devices')),
+              for (final item in booking.custody)
+                Text(item),
+            ],
           ],
           if (pending != null && !busy)
             OutlinedButton(onPressed: () => submit(pending!), child: const Text('Retry request')),

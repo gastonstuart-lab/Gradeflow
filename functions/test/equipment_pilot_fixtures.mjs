@@ -17,6 +17,7 @@ export async function seedTeachers(app) {
     assert.equal(r.status,200);
     users[name]=(await r.json()).idToken;
     await db.collection('communicationAccess').doc(name).set({active,schoolKey:school,role:'teacher'});
+    await root.collection('equipmentPilotRoster').doc('student-'+name).set({classId:'class-'+name});
     if(grant) await root.collection('equipmentPilotGrants').doc(name).set({active:true,teacherId:name});
     await db.collection('users').doc(name).collection('classes').doc('class-'+name).set({teacherId:name,classId:'class-'+name});
     await db.collection('users').doc(name).collection('teacherTimetableSync').doc('current').set({
@@ -24,7 +25,7 @@ export async function seedTeachers(app) {
         day:3,start:p.start,end:p.end,classId:'class-'+name}))}]});
   }
   await root.collection('equipmentPilot').doc('config').set({schemaVersion:1,enabled:true,periods,bookingStart:'2026-12-01',bookingEnd:'2026-12-31',closedDates:['2026-12-17'],
-    inventory:[{id:'IPAD-01',type:'ipad',status:'ready'},{id:'LAPTOP-01',type:'laptop',status:'ready'},
+    inventory:[{id:'IPAD-01',slot:'A01',type:'ipad',status:'ready'},{id:'LAPTOP-01',slot:'L01',type:'laptop',status:'ready'},
       {id:'IPAD-02',type:'ipad',status:'quarantined'}]});
   await Promise.all([teacher('teacher-a'),teacher('teacher-b'),teacher('inactive',{active:false}),
     teacher('ungranted',{grant:false}),teacher('outside',{school:'other-school'})]);
