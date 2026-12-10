@@ -66,7 +66,7 @@ try {
   await b.screenshot({path:evidence+'/phone-reserved.png'});
   const custody = async (action, expected, slot) => {
     await b.getByRole('button',{name:'Manage devices'}).click();
-    const dialog = b.getByRole('dialog');
+    const dialog = b.getByRole('alertdialog', { name: 'Manage devices' });
     if (action !== 'Pick up') {
       await dialog.getByRole('radio',{name:action,exact:true})
         .or(dialog.getByRole('checkbox',{name:action,exact:true}))
