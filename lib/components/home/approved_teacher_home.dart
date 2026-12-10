@@ -90,6 +90,8 @@ class ApprovedTeacherHome extends StatelessWidget {
     return TeacherHomePresentation(
       teacherName: teacherName,
       now: now,
+      desktopLayoutSignature:
+          '${primaryClass?.classId}|$scheduledClassId|${timetable != null}|${classes.length}|$loading',
       header: _header(context),
       classCard: _classCard(context),
       teachingDay: _teachingDay(context),
@@ -339,9 +341,12 @@ class ApprovedTeacherHome extends StatelessWidget {
                         actions,
                       ],
                     )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                  : LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        crossAxisAlignment: constraints.hasBoundedHeight
+                            ? CrossAxisAlignment.stretch
+                            : CrossAxisAlignment.start,
+                        children: [
                         Expanded(
                           flex: 7,
                           child: Column(
@@ -422,7 +427,8 @@ class ApprovedTeacherHome extends StatelessWidget {
                           ),
                         ),
                       ],
-                    )),
+                    ),
+                  )),
         ]),
       ),
     );

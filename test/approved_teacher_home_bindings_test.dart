@@ -522,4 +522,77 @@ void main() {
     expect(selected.classId, 'existing-c');
   });
 
+  testWidgets(
+      'Your week re-aligns when left column shrinks after render and stays stationary when Within reach collapses',
+      (tester) async {
+    size(tester, const Size(1440, 960));
+    final classes = [
+      _class('class-0', 'Short Class'),
+      _class('class-1',
+          'Very Long Override Class Name That Wraps Across Lines'),
+    ];
+    final now = DateTime.now();
+    final today = now.weekday - 1;
+    final start = (now.hour * 60 + now.minute - 10).clamp(0, 1300);
+    final timetable = HomeWeeklyTimetable(name: 'Test timetable', classes: [
+      TimeSlotClass(
+        dayOfWeek: today,
+        startMinutes: start,
+        endMinutes: start + 50,
+        title: 'Short Class',
+        classId: 'class-0',
+      ),
+    ]);
+
+    var selected = classes[1];
+    await tester.pumpWidget(MaterialApp(
+      theme: lightTheme,
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => TeacherHomeIntegrationPanel(
+            approvedAppearance: true,
+            primaryClass: selected,
+            classes: classes,
+            primaryReminder: null,
+            timetable: timetable,
+            scheduledClassId: 'class-0',
+            onSelectClass: (id) => setState(
+                () => selected = classes.singleWhere((c) => c.classId == id)),
+            onFollowTimetable: () =>
+                setState(() => selected = classes.first),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final week = find.byKey(const ValueKey('home-your-week'));
+    final shelf = find.byType(PersonalLinkShelf);
+    final tallShelfBottom = tester.getBottomLeft(shelf).dy;
+    expect(tester.getBottomLeft(week).dy, closeTo(tallShelfBottom, 1));
+
+    // Switching to the shorter scheduled class redistributes the freed height
+    // across the left cards so both columns keep filling the available viewport
+    // space and remain aligned.
+    await tester.tap(find.text('Return to scheduled class'));
+    await tester.pumpAndSettle();
+
+    final shrunkShelfBottom = tester.getBottomLeft(shelf).dy;
+    expect(shrunkShelfBottom, closeTo(tallShelfBottom, 1));
+    expect(tester.getBottomLeft(week).dy, closeTo(shrunkShelfBottom, 1));
+
+    // Collapsing Within reach keeps Your week stationary.
+    await tester.tap(find.byTooltip('Collapse shortcuts for presentation'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(shelf).dy, lessThan(shrunkShelfBottom));
+    expect(tester.getBottomLeft(week).dy, closeTo(shrunkShelfBottom, 1));
+
+    // Expanding Within reach restores alignment.
+    await tester.tap(find.byTooltip('Show shortcuts'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(week).dy,
+        closeTo(tester.getBottomLeft(shelf).dy, 1));
+    expect(tester.takeException(), isNull);
+  });
+
 }

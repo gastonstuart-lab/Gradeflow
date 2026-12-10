@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:gradeflow/components/home/teacher_home_presentation.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/models/personal_link_library.dart';
 import 'package:gradeflow/repositories/personal_link_store.dart';
@@ -268,8 +269,10 @@ class _ShelfState extends State<_Shelf> {
             color: colors.surface,
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: colors.outlineVariant)),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child: LayoutBuilder(
+          builder: (context, cardConstraints) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
           LayoutBuilder(
               builder: (context, size) => Wrap(
                       alignment: WrapAlignment.spaceBetween,
@@ -291,8 +294,11 @@ class _ShelfState extends State<_Shelf> {
                               padding: widget.compact
                                   ? EdgeInsets.zero
                                   : const EdgeInsets.all(8),
-                              onPressed: () =>
-                                  setState(() => collapsed = !collapsed),
+                              onPressed: () {
+                                setState(() => collapsed = !collapsed);
+                                HomeShelfCollapseNotification(collapsed)
+                                    .dispatch(context);
+                              },
                               icon: Icon(
                                   collapsed
                                       ? Icons.expand_more
@@ -355,6 +361,7 @@ class _ShelfState extends State<_Shelf> {
           if (c?.busy == true)
             const Text('Saving…', style: TextStyle(fontSize: 12)),
           if (!collapsed) ...[
+            if (cardConstraints.hasBoundedHeight) const Spacer(),
             if (pinned.isEmpty)
               const Padding(
                   padding: EdgeInsets.all(12),
@@ -494,8 +501,10 @@ class _ShelfState extends State<_Shelf> {
                             icon: const Icon(Icons.push_pin_outlined, size: 16),
                             label: const Text('Unpin')),
                       ])),
+            if (cardConstraints.hasBoundedHeight) const Spacer(),
           ],
-        ]));
+        ])),
+      );
   }
 
   Future<void> library() async {
