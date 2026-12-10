@@ -8479,7 +8479,7 @@ class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
                     style: TextStyle(fontSize: 13),
                   ),
                   const SizedBox(height: 12),
-                  for (final link in available)
+                  for (final link in _availableLinks)
                     CheckboxListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -8507,6 +8507,30 @@ class _PresenterWithinReachBarState extends State<_PresenterWithinReachBar> {
             ),
           ),
           actions: [
+            if (_linkController != null && _linkController!.canEdit)
+              TextButton.icon(
+                onPressed: () async {
+                  final lib = _linkController!.book;
+                  final created = await showDialog<PersonalLink>(
+                    context: ctx,
+                    builder: (_) => PersonalLinkEditor(
+                      categories: lib.categories,
+                      existingLinks: lib.links,
+                    ),
+                  );
+                  if (created == null || !mounted) return;
+                  final ok = await _linkController!.change((b) {
+                    b.links.add(created);
+                  });
+                  if (ok && ctx.mounted) {
+                    setLocal(() {
+                      draft.add(created.id);
+                    });
+                  }
+                },
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add link'),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancel'),
