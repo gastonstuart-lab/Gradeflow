@@ -7588,7 +7588,7 @@ String _trimLine(String value, int maxLength) {
 }
 
 
-class _HomePresenterView extends StatelessWidget {
+class _HomePresenterView extends StatefulWidget {
   const _HomePresenterView({
     super.key,
     required this.primaryClass,
@@ -7615,6 +7615,36 @@ class _HomePresenterView extends StatelessWidget {
   final VoidCallback onOpenStudio;
   final VoidCallback onOpenScreensaver;
   final VoidCallback onExitPresenter;
+
+  @override
+  State<_HomePresenterView> createState() => _HomePresenterViewState();
+}
+
+class _HomePresenterViewState extends State<_HomePresenterView> {
+  static final ValueNotifier<Offset?> _presenterPointer =
+      ValueNotifier<Offset?>(null);
+
+  Timer? _clockTimer;
+  int _lastMinute = DateTime.now().minute;
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      final currentMinute = DateTime.now().minute;
+      if (currentMinute != _lastMinute && mounted) {
+        setState(() {
+          _lastMinute = currentMinute;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
 
   String _clock(DateTime d) =>
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -7646,11 +7676,20 @@ class _HomePresenterView extends StatelessWidget {
     return '${weekdays[d.weekday - 1]} · ${d.day} ${months[d.month - 1]}';
   }
 
-  static final ValueNotifier<Offset?> _presenterPointer =
-      ValueNotifier<Offset?>(null);
-
   @override
   Widget build(BuildContext context) {
+    final primaryClass = widget.primaryClass;
+    final classes = widget.classes;
+    final scheduleMomentTitle = widget.scheduleMomentTitle;
+    final isTeachingNow = widget.isTeachingNow;
+    final todayMoments = widget.todayMoments;
+    final onSelectClass = widget.onSelectClass;
+    final onOpenClassroom = widget.onOpenClassroom;
+    final onOpenTools = widget.onOpenTools;
+    final onOpenStudio = widget.onOpenStudio;
+    final onOpenScreensaver = widget.onOpenScreensaver;
+    final onExitPresenter = widget.onExitPresenter;
+
     final dark = Theme.of(context).brightness == Brightness.dark;
     final appearance = Provider.of<TeacherAppearanceController?>(context);
     final hasAmbient = TeacherAppearanceController.hasVisibleAmbient(appearance);
@@ -7659,8 +7698,8 @@ class _HomePresenterView extends StatelessWidget {
     final classMeta = primaryClass == null
         ? 'Open Classroom or Teaching Tools when you are ready to project.'
         : [
-            if ((primaryClass?.subject ?? '').trim().isNotEmpty)
-              primaryClass!.subject,
+            if (primaryClass.subject.trim().isNotEmpty)
+              primaryClass.subject,
             if ((scheduleMomentTitle ?? '').trim().isNotEmpty)
               scheduleMomentTitle!,
           ].join(' · ');
@@ -8185,18 +8224,33 @@ class _HomePresenterView extends StatelessWidget {
                           },
                         ),
                         const SizedBox(height: 18),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Private messages, reminders, personal links, and grades are hidden.',
-                              style: TextStyle(fontSize: 12, color: mutedColor),
-                            ),
-                            Text(
-                              'Alt+P to toggle',
-                              style: TextStyle(fontSize: 12, color: mutedColor),
-                            ),
-                          ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: cardBorder),
+                          ),
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 4,
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Private messages, reminders, personal links, and grades are hidden.',
+                                style:
+                                    TextStyle(fontSize: 12, color: mutedColor),
+                              ),
+                              Text(
+                                'Alt+P to toggle',
+                                style:
+                                    TextStyle(fontSize: 12, color: mutedColor),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
