@@ -522,4 +522,49 @@ void main() {
     expect(selected.classId, 'existing-c');
   });
 
+  testWidgets('phone viewports render populated Home without overflow',
+      (tester) async {
+    final classes = List.generate(
+      9,
+      (i) => _class('class-$i', 'EEP${i + 1}-J1FG (G${i + 1})'),
+    );
+    final now = DateTime.now();
+    final today = now.weekday - 1;
+    final start = (now.hour * 60 + now.minute - 10).clamp(0, 1300);
+    final timetable = HomeWeeklyTimetable(name: 'Phone timetable', classes: [
+      TimeSlotClass(
+        dayOfWeek: today,
+        startMinutes: start,
+        endMinutes: start + 50,
+        title: 'EEP (1) J1FG',
+        classId: 'class-0',
+      ),
+    ]);
+
+    for (final viewport in [const Size(360, 780), const Size(390, 844)]) {
+      size(tester, viewport);
+      await tester.pumpWidget(MaterialApp(
+        theme: lightTheme,
+        home: Scaffold(
+          body: SafeArea(
+            child: TeacherHomeIntegrationPanel(
+              approvedAppearance: true,
+              teacherName: 'Stuart',
+              schoolName: 'Affiliated High School',
+              primaryClass: classes.first,
+              classes: classes,
+              primaryReminder: null,
+              timetable: timetable,
+              onCustomiseHome: () {},
+              onOpenClassroom: () {},
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('InstructOS'), findsOneWidget);
+      expect(find.text('1 / 9'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }
