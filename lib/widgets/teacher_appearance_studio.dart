@@ -397,11 +397,19 @@ class _TeacherSettingsAppearancePanelState
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             for (final mode in ThemeMode.values)
-              ChoiceChip(
-                label: Text(mode == ThemeMode.system ? 'System' :
-                    mode == ThemeMode.dark ? 'Dark' : 'Light'),
+              Semantics(
+                button: true,
+                label: mode == ThemeMode.system ? 'System' :
+                    mode == ThemeMode.dark ? 'Dark' : 'Light',
                 selected: _mode == mode,
-                onSelected: (_) => setState(() => _mode = mode),
+                excludeSemantics: true,
+                onTap: () => setState(() => _mode = mode),
+                child: ChoiceChip(
+                  label: Text(mode == ThemeMode.system ? 'System' :
+                      mode == ThemeMode.dark ? 'Dark' : 'Light'),
+                  selected: _mode == mode,
+                  onSelected: (_) => setState(() => _mode = mode),
+                ),
               ),
           ]),
             SwitchListTile(
@@ -590,14 +598,24 @@ class _TeacherSettingsAppearancePanelState
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final section in const ['Styles', 'Wallpaper', 'Customise', 'Display'])
-              ChoiceChip(
-                key: ValueKey('appearance-tab-$section'),
-                label: Text(section),
+              Semantics(
+                button: true,
+                label: section,
                 selected: _section == section,
-                onSelected: (_) => setState(() {
+                excludeSemantics: true,
+                onTap: () => setState(() {
                   _section = section;
                   _uploadError = null;
                 }),
+                child: ChoiceChip(
+                  key: ValueKey('appearance-tab-$section'),
+                  label: Text(section),
+                  selected: _section == section,
+                  onSelected: (_) => setState(() {
+                    _section = section;
+                    _uploadError = null;
+                  }),
+                ),
               ),
           ]),
           const SizedBox(height: 8),
