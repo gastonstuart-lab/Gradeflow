@@ -470,7 +470,7 @@ class _TeacherSettingsAppearancePanelState
                   withData: true,
                 );
                 final bytes = result?.files.firstOrNull?.bytes;
-                if (!mounted || bytes == null) return;
+                if (!mounted || !identical(choices, _draft) || bytes == null) return;
                 try {
                   choices.setScreensaverBackgroundBytes(bytes);
                   if (mounted) setState(() => _uploadError = null);
@@ -640,7 +640,9 @@ class _TeacherSettingsAppearancePanelState
             FilledButton(
               key: const ValueKey('teacher-appearance-done'),
               onPressed: _apply,
-              child: const Text('Apply'),
+              style: FilledButton.styleFrom(
+                foregroundColor: colors.onPrimary, backgroundColor: colors.primary),
+              child: Text('Apply', style: TextStyle(color: colors.onPrimary)),
             ),
           ]),
         ],
@@ -674,18 +676,16 @@ class _HomeCardEditor extends StatefulWidget {
 }
 
 class _HomeCardEditorState extends State<_HomeCardEditor> {
-  late final _owner = widget.source.currentUserId;
-  late final _baseline = widget.source.toJson();
-  late final _draft = widget.source.createDraft();
+  late final String? _owner;
+  late final Map<String, dynamic> _baseline;
+  late final TeacherAppearanceController _draft;
 
   @override
   void initState() {
     super.initState();
-    // Capture owner and baseline before the first edit.
-    final owner = _owner;
-    assert(owner == widget.source.currentUserId);
-    assert(_baseline.isNotEmpty);
-    assert(_draft.homeHeroStyle == widget.source.homeHeroStyle);
+    _owner = widget.source.currentUserId;
+    _baseline = widget.source.toJson();
+    _draft = widget.source.createDraft();
   }
 
   @override
@@ -876,7 +876,10 @@ class _HomeWorkspacePreview extends StatelessWidget {
                       child: Image.memory(choices.customImageBytes!, fit: BoxFit.cover,
                         alignment: Alignment(choices.imageAlignmentX, choices.imageAlignmentY))),
                   )
-                : CustomPaint(painter: _PreviewPainter(choices.background, choices.backgroundGlowColor)),
+                : choices.enabled && choices.background != 'minimal'
+                    ? Opacity(opacity: choices.intensity,
+                        child: CustomPaint(painter: _PreviewPainter(choices.background, choices.backgroundGlowColor)))
+                    : const SizedBox.expand(),
             )),
             if (choices.enabled && choices.background == 'custom')
               Positioned.fill(child: ColoredBox(color: (dark ? Colors.black : Colors.white)

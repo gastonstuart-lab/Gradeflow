@@ -22,6 +22,18 @@ class _SampleAuth extends AuthService {
   );
 }
 
+Future<void> _tapInStudio(WidgetTester tester, Finder target) async {
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(target, 160,
+      scrollable: find.byType(Scrollable).first);
+  }
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  expect(target.hitTestable(), findsOneWidget);
+  await tester.tap(target.hitTestable());
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('top account menu offers appearance, sign out and identity',
       (tester) async {
@@ -52,84 +64,37 @@ void main() {
 
     await tester.tap(find.text('Appearance & colours'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Neon boxes'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Neon boxes'), findsOneWidget);
-    await tester.tap(find.text('Neon boxes'));
-    await tester.pumpAndSettle();
-    expect(appearance.background, 'boxes');
+    await _tapInStudio(tester, find.byKey(const ValueKey('appearance-preset-warm')));
+    expect(appearance.homeHeroStyle, 'original'); // not applied yet
 
+    await _tapInStudio(tester, find.byKey(const ValueKey('appearance-tab-Wallpaper')));
+    await _tapInStudio(tester, find.text('Neon boxes'));
+    expect(appearance.background, 'minimal');
+    await _tapInStudio(tester, find.text('Advanced options'));
     await tester.scrollUntilVisible(
-      find.text('Background glow colour'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Background glow colour'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Advanced options'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(find.text('Advanced options'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Advanced options'));
-    await tester.pumpAndSettle();
+      find.textContaining('Background intensity:'), 160,
+      scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Background intensity:'), findsOneWidget);
     expect(find.text('Sign out'), findsNothing);
 
-    final surfaces = find.byKey(const ValueKey('workspace-surface-styles'));
-    // ListView builds distant children lazily; scroll to build the section
-    // before calling ensureVisible or interacting with its controls.
-    await tester.scrollUntilVisible(
-      surfaces, 200, scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(surfaces);
-    await tester.pumpAndSettle();
-    expect(surfaces, findsOneWidget);
-    await tester.tap(find.text('Home and workspace surfaces').hitTestable());
-    await tester.pumpAndSettle();
-    final glass = find.byKey(const ValueKey('surface-style-Home content cards-glass'));
-    await tester.scrollUntilVisible(
-      glass, 150, scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(glass);
-    await tester.pumpAndSettle();
-    expect(glass.hitTestable(), findsOneWidget);
-    await tester.tap(glass.hitTestable());
-    await tester.pumpAndSettle();
-    expect(appearance.homeCardsStyle, 'glass');
-    expect(appearance.background, 'boxes');
+    await _tapInStudio(tester, find.byKey(const ValueKey('appearance-tab-Customise')));
+    await _tapInStudio(tester,
+        find.byKey(const ValueKey('surface-style-Home content cards-glass')));
+    expect(appearance.homeCardsStyle, 'original');
 
-    // The Done label must stay readable and use the ORIGINAL Material UI
-    // palette, regardless of the teacher's background glow colour.
+    // The Apply action uses the unmodified Material palette, not glow colours.
     final doneFinder = find.byKey(const Key('teacher-appearance-done'));
-    await tester.scrollUntilVisible(
-      doneFinder,
-      -260,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(doneFinder);
-    await tester.pumpAndSettle();
-    final donePalette = Theme.of(tester.element(doneFinder)).colorScheme;
-    OutlinedButton done = tester.widget<OutlinedButton>(doneFinder);
-    expect(done.style?.foregroundColor?.resolve(<WidgetState>{}),
-        donePalette.onSurface);
+    final palette = Theme.of(tester.element(doneFinder)).colorScheme;
+    final done = tester.widget<FilledButton>(doneFinder);
+    expect(done.style?.foregroundColor?.resolve(<WidgetState>{}), palette.onPrimary);
     expect(tester.widget<Text>(
-      find.descendant(of: doneFinder, matching: find.text('Done')),
-    ).style?.color, donePalette.onSurface);
-
-    appearance.setCustomAccent(const Color(0xFFFF7700));
-    await tester.pumpAndSettle();
-    done = tester.widget<OutlinedButton>(doneFinder);
-    expect(done.style?.foregroundColor?.resolve(<WidgetState>{}),
-        donePalette.onSurface);
-    expect(tester.widget<Text>(
-      find.descendant(of: doneFinder, matching: find.text('Done')),
-    ).style?.color, donePalette.onSurface);
+      find.descendant(of: doneFinder, matching: find.text('Apply')),
+    ).style?.color, palette.onPrimary);
+    await _tapInStudio(tester, doneFinder);
+    expect(appearance.background, 'boxes');
+    expect(appearance.homeHeroStyle, 'warm');
+    expect(appearance.homeCardsStyle, 'glass');
+    expect(find.byKey(const Key('teacher-account-modal-panel')), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     auth.dispose();
@@ -214,50 +179,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('teacher-account-modal-panel')), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.text('Dark'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Dark'));
-    await tester.pumpAndSettle();
-    expect(theme.themeMode, ThemeMode.dark);
+    await _tapInStudio(tester, find.byKey(const ValueKey('appearance-tab-Display')));
+    await _tapInStudio(tester, find.text('Dark'));
+    expect(theme.themeMode, ThemeMode.light);
     expect(plannerTaps, 0);
 
-    await tester.scrollUntilVisible(
-      find.text('Neon boxes'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Neon boxes'));
-    await tester.pumpAndSettle();
-    expect(appearance.background, 'boxes');
+    await _tapInStudio(tester, find.byKey(const ValueKey('appearance-tab-Wallpaper')));
+    await _tapInStudio(tester, find.text('Neon boxes'));
+    expect(appearance.background, 'minimal');
     expect(plannerTaps, 0);
 
-    await tester.scrollUntilVisible(
-      find.text('Background glow colour'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Background glow colour'), findsOneWidget);
-
-    final cyanChoice = find.bySemanticsLabel('Use cyan colour');
-    await tester.ensureVisible(cyanChoice);
-    await tester.pumpAndSettle();
-    await tester.tap(cyanChoice);
-    await tester.pumpAndSettle();
-    expect(appearance.accent, 'cyan');
+    await _tapInStudio(tester, find.bySemanticsLabel('Use cyan colour'));
+    expect(appearance.accent, 'indigo');
     expect(plannerTaps, 0);
 
     final doneFinder = find.byKey(const Key('teacher-appearance-done'));
-    await tester.scrollUntilVisible(
-      doneFinder,
-      -260,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(doneFinder);
-    await tester.pumpAndSettle();
+    final before = Theme.of(tester.element(doneFinder)).colorScheme;
+    expect(tester.widget<FilledButton>(doneFinder).style?.foregroundColor
+        ?.resolve(<WidgetState>{}), before.onPrimary);
+    await _tapInStudio(tester, doneFinder);
+    expect(theme.themeMode, ThemeMode.dark);
+    expect(appearance.background, 'boxes');
+    expect(appearance.accent, 'cyan');
     expect(find.byKey(const Key('teacher-account-modal-panel')), findsNothing);
+    expect(plannerTaps, 0);
+
+    // A second editing session can be cancelled without touching saved choices.
+    await tester.tap(find.byKey(const Key('teacher-account-settings-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appearance & colours'));
+    await tester.pumpAndSettle();
+    await _tapInStudio(tester, find.byKey(const ValueKey('appearance-preset-slate')));
+    await _tapInStudio(tester, find.byKey(const ValueKey('appearance-cancel')));
+    expect(appearance.homeHeroStyle, 'original');
+    expect(appearance.background, 'boxes');
+    expect(theme.themeMode, ThemeMode.dark);
     expect(plannerTaps, 0);
 
     await tester.pumpWidget(const SizedBox.shrink());

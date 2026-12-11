@@ -1,8 +1,57 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 void main() {
+  test('presets and draft edits preserve two independent uploaded photos', () {
+    final appearance = TeacherAppearanceController();
+    final wallpaper = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNwzO4BAAIpATkfxV4KAAAAAElFTkSuQmCC');
+    final cardPhoto = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOILsgGAAJgATfahbrCAAAAAElFTkSuQmCC');
+    appearance.setCustomBackgroundBytes(wallpaper);
+    final baseline = appearance.toJson();
+    final draft = appearance.createDraft();
+    draft.applyWorkspacePreset('warm');
+    expect(draft.selectedWorkspacePreset, 'warm');
+    draft.setHomeHeroImageBytes(cardPhoto);
+    expect(draft.selectedWorkspacePreset, isNull);
+    expect(appearance.hasHomeHeroImage, isFalse);
+    expect(appearance.homeHeroStyle, 'original');
+    expect(draft.customImageBytes, orderedEquals(wallpaper));
+    expect(appearance.applyDraft(draft, baseline, null), isTrue);
+    expect(appearance.homeHeroImageBytes, orderedEquals(cardPhoto));
+    expect(appearance.customImageBytes, orderedEquals(wallpaper));
+    expect(appearance.homeCardsStyle, 'warm');
+    appearance.applyWorkspacePreset('classic');
+    expect(appearance.hasHomeHeroImage, isTrue);
+    expect(appearance.customImageBytes, orderedEquals(wallpaper));
+    appearance.setHomeHeroStyle('custom');
+    appearance.clearHomeHeroImage();
+    expect(appearance.hasHomeHeroImage, isFalse);
+    expect(appearance.customImageBytes, orderedEquals(wallpaper));
+    final cancelled = appearance.createDraft()..clearCustomBackground();
+    cancelled.dispose();
+    expect(appearance.hasCustomImage, isTrue);
+    draft.dispose();
+    appearance.dispose();
+  });
+
+  test('draft apply rejects an owner mismatch and preserves unrelated edits', () {
+    final appearance = TeacherAppearanceController();
+    final baseline = appearance.toJson();
+    final draft = appearance.createDraft()..applyWorkspacePreset('slate');
+    appearance.setBackground('sky');
+    expect(appearance.applyDraft(draft, baseline, 'another-account'), isFalse);
+    expect(appearance.homeHeroStyle, 'original');
+    expect(appearance.applyDraft(draft, baseline, null), isTrue);
+    expect(appearance.background, 'sky');
+    expect(appearance.homeHeroStyle, 'slate');
+    draft.dispose();
+    appearance.dispose();
+  });
+
   test('Home card and workspace surfaces never mutate wallpaper choices', () {
     final appearance = TeacherAppearanceController()
       ..setBackground('aurora')

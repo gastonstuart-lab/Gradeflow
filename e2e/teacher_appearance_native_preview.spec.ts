@@ -52,14 +52,18 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
   await page.screenshot({ path: testInfo.outputPath('02-native-desktop-account-menu.png') });
 
   await page.getByRole('button', { name: /Appearance & colours/i }).click();
+  await expect(page.getByText('Choose your look')).toBeVisible();
+  await page.getByText('Warm Frost', { exact: true }).click();
+  await page.getByText('Wallpaper', { exact: true }).click();
   const neonBoxes = page.getByRole('button', { name: /Neon boxes/i });
   await expect(neonBoxes).toBeVisible();
   await neonBoxes.click();
-  await page.getByRole('radio', { name: 'Light' }).click();
+  await page.getByText('Display', { exact: true }).click();
+  await page.getByText('Light', { exact: true }).click();
   await page.mouse.move(790, 665);
   await page.waitForTimeout(160);
   await page.screenshot({ path: testInfo.outputPath('03-native-desktop-light-neon.png') });
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
   await page.getByRole('button', { name: 'Gradebook' }).click();
   await expect(page.getByRole('group', { name: 'J2 Science · Sample Gradebook' })).toBeVisible();
@@ -72,6 +76,7 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
   await page.getByRole('button', { name: /Account and settings/i }).first().click();
   await expect(page.getByRole('button', { name: /Appearance & colours/i })).toBeVisible();
   await page.getByRole('button', { name: /Appearance & colours/i }).click();
+  await page.getByText('Wallpaper', { exact: true }).click();
   await expect(page.getByText('Curated presets — apply across your workspace')).toBeVisible();
   const glowHeading = page.getByText('Background glow colour', { exact: true });
   await page.mouse.move(195, 450);
