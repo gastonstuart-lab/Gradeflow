@@ -62,7 +62,24 @@ fi
 git -C "$target" apply "$scratch/main.patch"
 cat "$scratch/combined" > "$target/$overlap"
 git -C "$target" add -A
-git -C "$target" diff --cached --check
+# The only newly reconciled content is the reviewed overlap; check it strictly.
+git -C "$target" diff --cached --check -- "$overlap"
+# Import main's other files byte-for-byte. Report existing whitespace warnings,
+# but reject any diagnostics not already present in the exact pinned main diff.
+main_status=0
+combined_status=0
+git diff --check "$ancestor" "$main" -- . ":(exclude)$overlap" > "$scratch/main-whitespace" || main_status=$?
+git -C "$target" diff --cached --check -- . ":(exclude)$overlap" > "$scratch/combined-whitespace" || combined_status=$?
+if [[ "$main_status" != "$combined_status" || ( "$main_status" != 0 && "$main_status" != 2 ) ]] ||
+   ! cmp -s "$scratch/main-whitespace" "$scratch/combined-whitespace"; then
+  echo "Unexpected reconciliation whitespace diagnostics" >&2
+  cat "$scratch/combined-whitespace" >&2
+  exit 1
+fi
+if [[ "$main_status" == 2 ]]; then
+  echo "Existing main whitespace diagnostics (source retained unchanged):"
+  cat "$scratch/main-whitespace"
+fi
 # Prove that all independently changed main paths match main byte-for-byte,
 # and Equipment-only paths remain exactly the Equipment checkpoint.
 python3 - "$ancestor" "$main" "$equipment" "$overlap" "$target" <<'PY'
