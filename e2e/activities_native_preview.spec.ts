@@ -82,6 +82,10 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await button('Race arena').click();
   await button('Projector view').click();
   await expect(button('Exit stage')).toBeVisible();
+  await expect(button('Lane view')).toBeVisible();
+  await button('Lane view').click();
+  await expect(button('Arena view')).toBeVisible();
+  await button('Arena view').click();
   await page.screenshot({path:info.outputPath('04a-stage.png')});
   await button('Start race').click();
   await expect(page.locator('flt-semantics span').filter({hasText: /^Selected: \S/})).toBeVisible({timeout:20000});

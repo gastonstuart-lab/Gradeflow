@@ -140,6 +140,12 @@ void main() {
     expect(find.text('Exit stage').hitTestable(), findsOneWidget);
     expect(find.text('App toolbar').hitTestable(), findsNothing);
     expect(find.byKey(const ValueKey('race-track')).hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Lane view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Arena view'), findsOneWidget);
+    await tester.tap(find.text('Arena view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lane view'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
     await tester.pumpAndSettle();
     expect(s.picked.length, 1);

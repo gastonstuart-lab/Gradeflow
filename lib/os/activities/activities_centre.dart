@@ -51,6 +51,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   double _lastTickTime = -1;
   bool _ownsFullscreen = false;
   _RaceTheme _raceTheme = _RaceTheme.ducks;
+  bool _arenaView = true;
   bool _busy = false;
   bool _byCount = false;
   int _size = 4;
@@ -330,6 +331,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                 _button('Activities', _busy ? null : () => _open(_Activity.hub), icon: Icons.arrow_back),
                 _button('Projector view', _enterStage, icon: Icons.fullscreen),
               ],
+              if (stage && !narrow && _activity == _Activity.race)
+                _button(_arenaView ? 'Lane view' : 'Arena view',
+                  () => setState(() => _arenaView = !_arenaView),
+                  icon: _arenaView ? Icons.view_list_rounded : Icons.landscape_outlined),
               if (stage && browser.browserFullscreenAvailable)
                 _button('Browser fullscreen', () => unawaited(browser.toggleBrowserFullscreen()),
                   icon: Icons.open_in_full),
@@ -649,6 +654,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               final gap = pool.length > 10 ? 3.0 : 6.0;
               final lane = ((box.maxHeight - 105) / math.max(1, pool.length) - gap)
                 .clamp(22.0, 68.0).toDouble();
+              if (_arenaView && pool.isNotEmpty && box.maxHeight >= 180 && pool.length <= 24) {
+                return _sharedCourse(pool, label);
+              }
               return SingleChildScrollView(child: _raceTrack(pool, label, false, lane));
             })),
           ])
@@ -684,6 +692,57 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           style: TextStyle(color: _muted)),
       ])),
     ]);
+  }
+
+  Widget _sharedCourse(List<String> pool, String Function(String) label) {
+    final progress = _raceProgress;
+    final positions = List.generate(pool.length, (i) => racePosition(progress,
+      i < _raceOffsets.length ? _raceOffsets[i] : .5, pool[i] == _winner));
+    var leader = 0;
+    for (var i = 1; i < positions.length; i++) {
+      if (positions[i] > positions[leader]) leader = i;
+    }
+    final inRace = _busy && progress > 0;
+    final finished = _winner != null && !_busy;
+    final status = finished ? 'FINISH' : !_busy ? 'READY' :
+      _raceCountdown > 0 ? 'GET SET · $_raceCountdown' : 'LIVE RACE';
+    return Container(
+      key: const ValueKey('race-track'),
+      decoration: BoxDecoration(
+        color: const Color(0xff10253b),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xff6289a6)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: [
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), child: Row(children: [
+          Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(color: inRace ? const Color(0xffc43f57) : const Color(0xff28465b),
+              borderRadius: BorderRadius.circular(8)),
+            child: Text(status, style: const TextStyle(color: Colors.white, fontSize: 15,
+              fontWeight: FontWeight.w900, letterSpacing: 1.2))),
+          const SizedBox(width: 12),
+          if (inRace || finished) ...[
+            SizedBox(width: 52, height: 35, child: CustomPaint(
+              painter: _RacerPainter(_raceTheme, _palette[leader % _palette.length]))),
+            const SizedBox(width: 8),
+          ],
+          Expanded(child: Text(inRace || finished ? 'LEADER · ${label(pool[leader])}' : '${pool.length} racers at the starting line',
+            overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white,
+              fontSize: 20, fontWeight: FontWeight.w800))),
+          Text('${(progress*100).round()}%', style: const TextStyle(color: Color(0xffffe291),
+            fontWeight: FontWeight.w900, fontSize: 22)),
+        ])),
+        LinearProgressIndicator(value: progress, color: const Color(0xffffd86b),
+          backgroundColor: const Color(0xff29435d), minHeight: 4),
+        Expanded(child: Semantics(image: true,
+          label: 'Shared racecourse. ${pool.length} racers. $status.',
+          child: SizedBox.expand(child: CustomPaint(
+            painter: _CoursePainter(_raceTheme, pool.map(label).toList(), positions,
+              progress, inRace || finished ? leader : -1, _busy),
+          )))),
+      ]),
+    );
   }
 
   Widget _raceTrack(List<String> pool, String Function(String) label, bool narrow, double laneHeight) {
@@ -1073,4 +1132,113 @@ class _ActivityArtwork extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant _ActivityArtwork oldDelegate) => oldDelegate.activity != activity;
+}
+
+/// One continuous scenic course, with the same fair trajectories as lane view.
+/// The labels and all entrants are drawn together, without independent bars.
+class _CoursePainter extends CustomPainter {
+  const _CoursePainter(this.theme,this.labels,this.positions,this.progress,this.leader,this.running);
+  final _RaceTheme theme;
+  final List<String> labels;
+  final List<double> positions;
+  final double progress;
+  final int leader;
+  final bool running;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (labels.isEmpty || size.width < 100 || size.height < 40) return;
+    final p = Paint();
+    final palette = switch (theme) {
+      _RaceTheme.ducks => const [Color(0xff15627e), Color(0xff0c91a0), Color(0xff125875)],
+      _RaceTheme.cars => const [Color(0xff313b49), Color(0xff4b5866), Color(0xff273342)],
+      _RaceTheme.space => const [Color(0xff171a3e), Color(0xff443b78), Color(0xff181a3c)],
+    };
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect,p..shader=LinearGradient(colors:palette,
+      begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(rect));
+    p.shader=null;
+    final edge = math.min(22.0, size.height*.06);
+    final row = (size.height-edge*2)/labels.length;
+    final spriteHeight = math.min(72.0,row*.92);
+    final spriteWidth = spriteHeight*64/44;
+    final tagWidth = math.min(150.0, math.max(65.0,size.width*.115));
+    final start = tagWidth+12;
+    final finish = size.width-34;
+    final travel = math.max(0.0,finish-start-spriteWidth);
+    // Distant scenery and moving surface details, independent of outcome.
+    final random = math.Random(28);
+    for (var i=0;i<110;i++) {
+      final x=(random.nextDouble()*size.width-progress*size.width*.12)%size.width;
+      final y=edge+random.nextDouble()*(size.height-2*edge);
+      p.color=Colors.white.withValues(alpha: .09+random.nextDouble()*.13);
+      if(theme==_RaceTheme.ducks){
+        canvas.drawOval(Rect.fromCenter(center:Offset(x,y),width:22+random.nextDouble()*42,height:2.2),p);
+      }else if(theme==_RaceTheme.space){
+        canvas.drawCircle(Offset(x,y),.7+random.nextDouble()*1.5,p);
+      }else{
+        canvas.drawLine(Offset(x,y),Offset(x+16,y),p..strokeWidth=1);
+      }
+    }
+    final bank=theme==_RaceTheme.ducks?const Color(0xff2b675e):
+      theme==_RaceTheme.cars?const Color(0xff202935):const Color(0xff11172c);
+    canvas.drawRect(Rect.fromLTWH(0,0,size.width,edge),p..color=bank);
+    canvas.drawRect(Rect.fromLTWH(0,size.height-edge,size.width,edge),p);
+    // Course markers, not lane divisions.
+    for(final fraction in [.25,.5,.75]){
+      final x=start+travel*fraction;
+      for(double y=edge;y<size.height-edge;y+=17){
+        canvas.drawLine(Offset(x,y),Offset(x,math.min(y+7,size.height-edge)),
+          p..color=Colors.white.withValues(alpha:.20)..strokeWidth=1.5);
+      }
+    }
+    canvas.drawLine(Offset(start,edge),Offset(start,size.height-edge),
+      p..color=const Color(0x88ffffff)..strokeWidth=2);
+    const check=9.0;
+    for(var y=0;y*check<size.height;y++){
+      for(var x=0;x<2;x++){
+        canvas.drawRect(Rect.fromLTWH(finish+x*check,y*check,check,check),
+          p..color=(x+y).isEven?Colors.white:const Color(0xff172335));
+      }
+    }
+    for(var i=0;i<labels.length;i++){
+      final y=edge+row*(i+.5);
+      final x=start+positions[i]*travel;
+      final color=_palette[i%_palette.length];
+      final isLeader=i==leader;
+      // Trailing wakes and coloured identity chips follow the actual racer.
+      if(progress>0){
+        for(var j=0;j<3;j++){
+          final wake=Path()..moveTo(x-4-j*13,y)
+            ..quadraticBezierTo(x-14-j*13,y-5-j*2,x-25-j*13,y+1);
+          canvas.drawPath(wake,p..color=Colors.white.withValues(alpha:.18-j*.04)
+            ..style=PaintingStyle.stroke..strokeWidth=2);
+        }
+        p.style=PaintingStyle.fill;
+      }
+      final bob=running&&progress>0?math.sin(progress*60+i)*1.2:0.0;
+      canvas.save();
+      canvas.translate(x,y-spriteHeight/2+bob);
+      if(isLeader){
+        canvas.drawOval(Rect.fromCenter(center:Offset(spriteWidth*.5,spriteHeight*.5),
+          width:spriteWidth+6,height:spriteHeight+4),p..color=const Color(0x66ffde70));
+      }
+      _RacerPainter(theme,color).paint(canvas,Size(spriteWidth,spriteHeight));
+      canvas.restore();
+      final font=math.min(18.0,math.max(9.0,row*.46));
+      final text=TextPainter(text:TextSpan(text:labels[i],style:TextStyle(
+        color:Colors.white,fontFamily:appFontFamily,fontSize:font,fontWeight:FontWeight.w700)),
+        textDirection:TextDirection.ltr,maxLines:1,ellipsis:'…')..layout(maxWidth:tagWidth-15);
+      final tag=Rect.fromLTWH(math.max(2.0,x-tagWidth-6),y-text.height/2-3,
+        math.min(tagWidth,text.width+15),text.height+6);
+      final pill=RRect.fromRectAndRadius(tag,const Radius.circular(7));
+      canvas.drawRRect(pill,p..color=const Color(0xee10283e));
+      canvas.drawRRect(pill,p..color=isLeader?const Color(0xffffdc72):color
+        ..style=PaintingStyle.stroke..strokeWidth=isLeader?2:1);
+      p.style=PaintingStyle.fill;
+      text.paint(canvas,Offset(tag.left+7,y-text.height/2));
+      text.dispose();
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _CoursePainter oldDelegate)=>true;
 }
