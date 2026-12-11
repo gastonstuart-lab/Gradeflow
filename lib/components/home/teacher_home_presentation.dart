@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:gradeflow/os/os_palette.dart';
@@ -659,6 +660,18 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
 }
 
 /// Approved desktop card material and spacing, without domain behavior.
+/// Optional frosted rendering for decorative Home surfaces only.
+Widget homeGlassSurface(String style, BorderRadius radius, Widget child) {
+  if (style != 'glass') return child;
+  return ClipRRect(
+    borderRadius: radius,
+    child: BackdropFilter(
+      filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      child: child,
+    ),
+  );
+}
+
 class TeacherHomeCard extends StatelessWidget {
   const TeacherHomeCard({
     super.key,
@@ -675,12 +688,15 @@ class TeacherHomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
+    final style = context.watch<TeacherAppearanceController?>()?.homeCardsStyle ??
+        'original';
+    final card = Container(
       width: double.infinity,
       padding: EdgeInsets.all(compact ? 12 : 22),
       decoration: BoxDecoration(
-        color:
+        color: TeacherAppearanceController.styledSurface(
             dark ? const Color(0xff0d1d2c) : Colors.white.withValues(alpha: .9),
+            style, dark: dark),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
             color: dark ? const Color(0xff29445e) : const Color(0xffdce8f3)),
@@ -704,6 +720,7 @@ class TeacherHomeCard extends StatelessWidget {
         if (fill) Expanded(child: child) else child,
       ]),
     );
+    return homeGlassSurface(style, BorderRadius.circular(24), card);
   }
 }
 

@@ -17,6 +17,7 @@ import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/os/os_quick_navigator_state.dart';
 import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 const double kQuickNavigatorWidth = 248.0;
 const double kQuickNavigatorPinBreakpoint = 1100.0;
@@ -296,6 +297,9 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
         ? visible
         : visible.where((d) => !cleanPrefs.favourites.contains(d.id)).toList();
     final path = _currentPath(context);
+    final style = presenterMode || widget.teachMode
+        ? 'original'
+        : context.watch<TeacherAppearanceController?>()?.navigatorStyle ?? 'original';
 
     final panel = Material(
       key: const ValueKey('quick-nav-rail'),
@@ -312,11 +316,14 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
           child: Container(
             width: kQuickNavigatorWidth,
             decoration: BoxDecoration(
-              color: presenterMode
-                  ? OSColors.teachSurface.withValues(alpha: 0.98)
-                  : dark
-                      ? OSColors.surface(true).withValues(alpha: 0.94)
-                      : Colors.white.withValues(alpha: 0.96),
+              color: TeacherAppearanceController.styledSurface(
+                presenterMode
+                    ? OSColors.teachSurface.withValues(alpha: 0.98)
+                    : dark
+                        ? OSColors.surface(true).withValues(alpha: 0.94)
+                        : Colors.white.withValues(alpha: 0.96),
+                style, dark: dark,
+              ),
               border: Border(
                 right: BorderSide(color: OSColors.border(dark)),
               ),

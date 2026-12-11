@@ -68,6 +68,13 @@ class TeacherAppearanceController extends ChangeNotifier {
   bool _enabled = true;
   bool _showInTeachMode = false;
 
+  // Independent decorative choices; existing accounts keep their current look.
+  String _homeHeroStyle = 'original';
+  String _homeCardsStyle = 'original';
+  String _homeToolbarStyle = 'original';
+  String _navigatorStyle = 'original';
+  String _dockStyle = 'original';
+
   // Custom photo background + crop/position + readability controls.
   String? _customImageBase64;
   Uint8List? _customImageBytes;
@@ -129,6 +136,74 @@ class TeacherAppearanceController extends ChangeNotifier {
     'teal': Color(0xFF2DD4BF),
     'pink': Color(0xFFF472B6),
   };
+
+  static const homeHeroStyles = <String, String>{
+    'original': 'Match workspace wallpaper',
+    'default': 'InstructOS gradient',
+    'sky': 'Sky',
+    'meadow': 'Meadow',
+    'aurora': 'Aurora',
+    'solid': 'Solid midnight',
+    'glass': 'Frosted midnight',
+  };
+  static const workspaceSurfaceStyles = <String, String>{
+    'original': 'Original',
+    'solid': 'Solid',
+    'glass': 'Frosted glass',
+    'translucent': 'Translucent',
+  };
+
+  String get homeHeroStyle => _homeHeroStyle;
+  String get homeCardsStyle => _homeCardsStyle;
+  String get homeToolbarStyle => _homeToolbarStyle;
+  String get navigatorStyle => _navigatorStyle;
+  String get dockStyle => _dockStyle;
+
+  static String _validStyle(Object? value, Map<String, String> options) =>
+      value is String && options.containsKey(value) ? value : 'original';
+
+  /// Only decorative surface fills change, never the foreground colour scheme.
+  static Color styledSurface(Color original, String style, {required bool dark}) {
+    switch (style) {
+      case 'solid':
+        return original.withValues(alpha: 1);
+      case 'glass':
+        return original.withValues(alpha: dark ? .88 : .84);
+      case 'translucent':
+        return original.withValues(alpha: .90);
+      default:
+        return original;
+    }
+  }
+
+  void setHomeHeroStyle(String value) {
+    if (!homeHeroStyles.containsKey(value) || value == _homeHeroStyle) return;
+    _homeHeroStyle = value;
+    _commitMutation();
+  }
+
+  void setWorkspaceSurfaceStyles({
+    String? homeCards,
+    String? homeToolbar,
+    String? navigator,
+    String? dock,
+  }) {
+    final nextCards = workspaceSurfaceStyles.containsKey(homeCards)
+        ? homeCards! : _homeCardsStyle;
+    final nextToolbar = workspaceSurfaceStyles.containsKey(homeToolbar)
+        ? homeToolbar! : _homeToolbarStyle;
+    final nextNavigator = workspaceSurfaceStyles.containsKey(navigator)
+        ? navigator! : _navigatorStyle;
+    final nextDock = workspaceSurfaceStyles.containsKey(dock)
+        ? dock! : _dockStyle;
+    if (nextCards == _homeCardsStyle && nextToolbar == _homeToolbarStyle &&
+        nextNavigator == _navigatorStyle && nextDock == _dockStyle) return;
+    _homeCardsStyle = nextCards;
+    _homeToolbarStyle = nextToolbar;
+    _navigatorStyle = nextNavigator;
+    _dockStyle = nextDock;
+    _commitMutation();
+  }
 
   String get background => _background;
   String get accent => _accent;
@@ -237,6 +312,11 @@ class TeacherAppearanceController extends ChangeNotifier {
     _intensity = 0.40;
     _enabled = true;
     _showInTeachMode = false;
+    _homeHeroStyle = 'original';
+    _homeCardsStyle = 'original';
+    _homeToolbarStyle = 'original';
+    _navigatorStyle = 'original';
+    _dockStyle = 'original';
     _customImageBase64 = null;
     _customImageBytes = null;
     _imageAlignmentX = 0.0;
@@ -266,6 +346,11 @@ class TeacherAppearanceController extends ChangeNotifier {
         'intensity': _intensity,
         'enabled': _enabled,
         'showInTeachMode': _showInTeachMode,
+        'homeHeroStyle': _homeHeroStyle,
+        'homeCardsStyle': _homeCardsStyle,
+        'homeToolbarStyle': _homeToolbarStyle,
+        'navigatorStyle': _navigatorStyle,
+        'dockStyle': _dockStyle,
         'customImageBase64': _customImageBase64,
         'imageAlignmentX': _imageAlignmentX,
         'imageAlignmentY': _imageAlignmentY,
@@ -306,6 +391,11 @@ class TeacherAppearanceController extends ChangeNotifier {
     _intensity = ((map['intensity'] as num?)?.toDouble() ?? 0.40).clamp(0.0, 1.0);
     _enabled = map['enabled'] as bool? ?? true;
     _showInTeachMode = map['showInTeachMode'] as bool? ?? false;
+    _homeHeroStyle = _validStyle(map['homeHeroStyle'], homeHeroStyles);
+    _homeCardsStyle = _validStyle(map['homeCardsStyle'], workspaceSurfaceStyles);
+    _homeToolbarStyle = _validStyle(map['homeToolbarStyle'], workspaceSurfaceStyles);
+    _navigatorStyle = _validStyle(map['navigatorStyle'], workspaceSurfaceStyles);
+    _dockStyle = _validStyle(map['dockStyle'], workspaceSurfaceStyles);
 
     _imageAlignmentX =
         ((map['imageAlignmentX'] as num?)?.toDouble() ?? 0.0).clamp(-1.0, 1.0);

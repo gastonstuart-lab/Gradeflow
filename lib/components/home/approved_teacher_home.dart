@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/config/instructos_design.dart';
@@ -117,13 +119,15 @@ class ApprovedTeacherHome extends StatelessWidget {
     final isCompact = compact ??
         TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
     final isTight = tight || (compact == null && isCompact);
-    return Container(
+    final style = context.watch<TeacherAppearanceController?>()?.homeToolbarStyle ??
+        'original';
+    final header = Container(
         padding: EdgeInsets.symmetric(
             horizontal: 26,
             vertical: isTight ? 6 : (isCompact ? 10 : 12)),
-        color: _dark(context)
-            ? const Color(0xff0d1d2c)
-            : Colors.white.withValues(alpha: .9),
+        color: TeacherAppearanceController.styledSurface(
+            _dark(context) ? const Color(0xff0d1d2c) : Colors.white.withValues(alpha: .9),
+            style, dark: _dark(context)),
         child: Row(children: [
           InstructOSBrandMark(size: isTight ? 34 : (isCompact ? 38 : 40)),
           const SizedBox(width: 10),
@@ -175,6 +179,7 @@ class ApprovedTeacherHome extends StatelessWidget {
           ],
         ]),
       );
+    return homeGlassSurface(style, BorderRadius.zero, header);
   }
 
   void _moveClass(int direction) {
@@ -240,7 +245,7 @@ class ApprovedTeacherHome extends StatelessWidget {
         label: Text(phone ? 'Planner' : 'Check Planner'),
       ),
     ]);
-    return Container(
+    final hero = Container(
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -432,6 +437,8 @@ class ApprovedTeacherHome extends StatelessWidget {
         ]),
       ),
     );
+    final style = context.watch<TeacherAppearanceController?>()?.homeHeroStyle ?? 'original';
+    return homeGlassSurface(style, BorderRadius.circular(28), hero);
   }
 
   Widget _classTitleRow(

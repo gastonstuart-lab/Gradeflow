@@ -16,6 +16,7 @@ import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 class OSDock extends StatelessWidget {
   const OSDock({super.key, this.teachMode = false});
@@ -29,6 +30,9 @@ class OSDock extends StatelessWidget {
     final mq = MediaQuery.of(context);
     final isPhone = mq.size.shortestSide < 600;
     final isTeach = controller.isInTeachMode;
+    final style = isTeach || teachMode
+        ? 'original'
+        : context.watch<TeacherAppearanceController?>()?.dockStyle ?? 'original';
 
     final items = _buildDockItems(
       context,
@@ -66,7 +70,7 @@ class OSDock extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: dark
+                colors: (dark
                     ? [
                         OSColors.dock(dark).withValues(alpha: 0.90),
                         const Color(0xCC101926),
@@ -74,7 +78,8 @@ class OSDock extends StatelessWidget {
                     : [
                         Colors.white.withValues(alpha: 0.92),
                         const Color(0xDDEFF4FB),
-                      ],
+                      ]).map((color) => TeacherAppearanceController.styledSurface(
+                          color, style, dark: dark)).toList(),
               ),
             ),
             child: Stack(

@@ -201,6 +201,36 @@ class _TeacherSettingsAppearancePanelState
           },
         ),
         const SizedBox(height: 20),
+        Text('Home and workspace surfaces',
+            style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 6),
+        const Text('Independent decorative styles. Wallpaper, lesson data and grading colours are unchanged.'),
+        const SizedBox(height: 10),
+        _surfaceStyleOptions(
+          context, 'Teacher Home card', choices.homeHeroStyle,
+          TeacherAppearanceController.homeHeroStyles, choices.setHomeHeroStyle,
+        ),
+        _surfaceStyleOptions(
+          context, 'Home content cards', choices.homeCardsStyle,
+          TeacherAppearanceController.workspaceSurfaceStyles,
+          (v) => choices.setWorkspaceSurfaceStyles(homeCards: v),
+        ),
+        _surfaceStyleOptions(
+          context, 'Home top toolbar', choices.homeToolbarStyle,
+          TeacherAppearanceController.workspaceSurfaceStyles,
+          (v) => choices.setWorkspaceSurfaceStyles(homeToolbar: v),
+        ),
+        _surfaceStyleOptions(
+          context, 'Slide-in navigator', choices.navigatorStyle,
+          TeacherAppearanceController.workspaceSurfaceStyles,
+          (v) => choices.setWorkspaceSurfaceStyles(navigator: v),
+        ),
+        _surfaceStyleOptions(
+          context, 'Floating dock', choices.dockStyle,
+          TeacherAppearanceController.workspaceSurfaceStyles,
+          (v) => choices.setWorkspaceSurfaceStyles(dock: v),
+        ),
+        const SizedBox(height: 20),
         Text('Curated presets — apply across your workspace',
             style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 10),
@@ -822,4 +852,31 @@ class _PreviewPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PreviewPainter oldDelegate) =>
       oldDelegate.id != id || oldDelegate.color != color;
+}
+
+Widget _surfaceStyleOptions(BuildContext context, String title, String selected,
+    Map<String, String> options, ValueChanged<String> onChanged) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final entry in options.entries)
+              ChoiceChip(
+                key: ValueKey('surface-style-$title-${entry.key}'),
+                label: Text(entry.value),
+                selected: selected == entry.key,
+                onSelected: (_) => onChanged(entry.key),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
 }
