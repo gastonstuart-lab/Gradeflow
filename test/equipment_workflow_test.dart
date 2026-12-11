@@ -422,5 +422,106 @@ void main() {
         expect(find.byKey(const ValueKey('equipment-reserve-btn')), findsNothing);
       }
     });
+
+    testWidgets(
+        'multi-period range booking, persistent Quick Scan QR shortcut, and Admin fleet KPIs work end-to-end',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final auth = _FakeEquipmentAuth(
+          _makeUser('admin', 'IT Admin', email: 'it-admin@school.edu.tw'));
+      final classService = ClassService();
+      await classService.addClass(Class(
+        classId: 'cls-10a',
+        className: 'Grade 10A',
+        subject: 'Math',
+        schoolYear: '2026',
+        term: 'Term 1',
+        teacherId: 'admin',
+        createdAt: DateTime(2026, 9, 1),
+        updatedAt: DateTime(2026, 9, 1),
+      ));
+      final studentService = StudentService();
+      final equipmentService = EquipmentService();
+      addTearDown(() {
+        auth.dispose();
+        classService.dispose();
+        studentService.dispose();
+        equipmentService.dispose();
+      });
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthService>.value(value: auth),
+            ChangeNotifierProvider<ClassService>.value(value: classService),
+            ChangeNotifierProvider<StudentService>.value(value: studentService),
+            ChangeNotifierProvider<EquipmentService>.value(
+                value: equipmentService),
+          ],
+          child: MaterialApp(
+            theme: lightTheme,
+            home: const EquipmentSurface(allowPreviewForTest: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('equipment-quick-scan-btn')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('equipment-mobile-scan-bar')),
+          findsOneWidget);
+
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('equipment-multi-period-toggle')));
+      await tester
+          .tap(find.byKey(const ValueKey('equipment-multi-period-toggle')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const ValueKey('equipment-period-2')));
+      await tester.tap(find.byKey(const ValueKey('equipment-period-2')));
+      await tester.pumpAndSettle();
+
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('equipment-reserve-btn')));
+      await tester.tap(find.byKey(const ValueKey('equipment-reserve-btn')));
+      await tester.pumpAndSettle();
+
+      expect(equipmentService.bookings, hasLength(2));
+
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('equipment-quick-scan-btn')));
+      await tester.tap(find.byKey(const ValueKey('equipment-quick-scan-btn')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const ValueKey('equipment-quick-scan-input')), 'IPAD-01');
+      await tester.tap(find.byKey(const ValueKey('equipment-quick-scan-submit')));
+      await tester.pumpAndSettle();
+
+      expect(
+        equipmentService.items
+            .firstWhere((i) => i.deviceId == 'IPAD-01')
+            .status,
+        EquipmentStatus.checkedOut,
+      );
+
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('equipment-open-repairs-btn')));
+      await tester
+          .tap(find.byKey(const ValueKey('equipment-open-repairs-btn')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Checked out: 1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('equipment-admin-qr-labels')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('equipment-print-all-ipads')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('equipment-print-all-laptops')),
+          findsOneWidget);
+    });
   });
 }
