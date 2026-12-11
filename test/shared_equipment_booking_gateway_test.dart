@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/services/shared_equipment_labels.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 
 void main() {
@@ -152,6 +153,39 @@ void main() {
         additional:{'pencil_set':2}));
     expect(booked.quantities.forType('pencil_set'),2);
     expect(sent.last['quantities'],{'ipad':0,'laptop':0,'pencil_set':2});
+  });
+
+  test('shared label selection and multi-page PDF use hardware-only data', () async {
+    final inventory = SharedEquipmentInventory(
+      items: [
+        for (var i = 1; i <= 13; i++)
+          SharedEquipmentInventoryItem(id:'PENCIL-$i',type:'pencil_set',
+            status:'ready',slot:'P$i'),
+        const SharedEquipmentInventoryItem(id:'IPAD-01',type:'ipad',
+          status:'quarantined',slot:'A01'),
+      ],
+      heldDeviceIds: const {}, replayed:false,
+      categories: const [...SharedEquipmentCategory.defaults,
+        SharedEquipmentCategory(id:'pencil_set',label:'Colouring pencils')],
+    );
+    final selected = selectSharedEquipmentLabels(inventory, categoryId:'pencil_set');
+    expect(selected.length,13);
+    expect(selected.first.qrPayload,'GF-EQ:PENCIL-1');
+    expect(selectSharedEquipmentLabels(inventory,itemId:'IPAD-01').single.id,'IPAD-01');
+    expect(selectSharedEquipmentLabels(inventory).length,14);
+    expect(() => selectSharedEquipmentLabels(inventory,itemId:'MISSING'),throwsA(isA<SharedEquipmentFailure>()));
+    expect(() => selectSharedEquipmentLabels(inventory,categoryId:'unknown'),throwsA(isA<SharedEquipmentFailure>()));
+    expect(() => selectSharedEquipmentLabels(inventory,itemId:'IPAD-01',categoryId:'ipad'),throwsA(isA<SharedEquipmentFailure>()));
+    final bytes=await buildSharedEquipmentLabelPdf(selected);
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    expect(bytes.length,greaterThan(1000));
+    final single=await buildSharedEquipmentLabelPdf(selectSharedEquipmentLabels(inventory,itemId:'IPAD-01'));
+    expect(String.fromCharCodes(single.take(5)), '%PDF-');
+    final long=await buildSharedEquipmentLabelPdf([
+      SharedEquipmentInventoryItem(id:List.filled(100,'W').join(),type:'pencil_set',status:'ready',slot:List.filled(100,'S').join()),
+    ]);
+    expect(String.fromCharCodes(long.take(5)), '%PDF-');
+    await expectLater(buildSharedEquipmentLabelPdf([]),throwsA(isA<SharedEquipmentFailure>()));
   });
 
   test('malformed admin inventory fails closed', () async {

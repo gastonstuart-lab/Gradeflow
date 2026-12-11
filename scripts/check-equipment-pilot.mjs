@@ -163,6 +163,9 @@ try {
   await enterCustodyText(suppliesDialog,'Charging slot','P01');
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · returned');
+  await admin.getByRole('button',{name:'Print labels',exact:true}).click();
+  await expect(admin.getByText('Colouring pencils (1)',{exact:true})).toBeVisible();
+  await admin.getByText('Cancel',{exact:true}).click();
   await admin.screenshot({path:evidence+'/phone-admin-inventory.png'});
   await a.getByRole('button',{name:'2026-12-10'}).click();
   await a.getByRole('button',{name:/December 17, 2026/}).click();

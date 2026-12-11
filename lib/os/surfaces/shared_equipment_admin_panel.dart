@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:printing/printing.dart';
+import 'package:gradeflow/services/shared_equipment_labels.dart';
 import 'package:uuid/uuid.dart';
 
 /// Only mounted by the dedicated, authenticated loopback pilot.
@@ -92,18 +94,91 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
     await submit();
   }
 
-  void label(SharedEquipmentInventoryItem item) {
-    showDialog<void>(context: context, builder: (context) => AlertDialog(
-      title: Text(item.id),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
+  Future<void> printLabels({String? itemId, String? categoryId}) async {
+    if (busy || pending != null) return;
+    setState(() { busy = true; feedback = null; });
+    try {
+      // Always authorize and read the current shared inventory before exporting.
+      final snapshot = await widget.gateway.loadInventory();
+      if (!mounted) return;
+      setState(() => inventory = snapshot);
+      final items = selectSharedEquipmentLabels(snapshot, itemId: itemId, categoryId: categoryId);
+      final bytes = await buildSharedEquipmentLabelPdf(items);
+      if (!mounted) return;
+      final submitted = await Printing.layoutPdf(
+        name: 'GradeFlow equipment labels', onLayout: (_) async => bytes,
+      );
+      if (mounted) setState(() => feedback = submitted
+          ? 'Label print request submitted.'
+          : 'Printing closed or cancelled.');
+    } on SharedEquipmentFailure catch (e) {
+      if (mounted) setState(() {
+        feedback = e.message;
+        if (e.code == 'denied') inventory = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => feedback = 'Unable to prepare or print labels.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> label(SharedEquipmentInventoryItem item) async {
+    if (busy || pending != null) return;
+    setState(() { busy = true; feedback = null; });
+    SharedEquipmentInventoryItem? verified;
+    try {
+      final snapshot = await widget.gateway.loadInventory();
+      if (!mounted) return;
+      setState(() => inventory = snapshot);
+      verified = selectSharedEquipmentLabels(snapshot, itemId: item.id).single;
+    } on SharedEquipmentFailure catch (e) {
+      if (mounted) setState(() {
+        feedback = e.message;
+        if (e.code == 'denied') inventory = null;
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (!mounted || verified == null) return;
+    final current = verified;
+    final print = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(current.id),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Container(color: Colors.white, padding: const EdgeInsets.all(12),
-            child: QrImageView(data: item.qrPayload, size: 160)),
+            child: QrImageView(data: current.qrPayload, size: 160)),
         const SizedBox(height: 12),
-        Text(item.slot ?? 'Storage slot not configured'),
-        SelectableText(item.qrPayload),
-      ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+        Text(current.slot ?? 'Storage slot not configured'),
+        SelectableText(current.qrPayload),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Close')),
+        FilledButton.icon(onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.print_outlined), label: const Text('Print this label')),
+      ],
     ));
+    if (mounted && print == true) await printLabels(itemId: current.id);
+  }
+
+  Future<void> chooseLabelBatch(SharedEquipmentInventory snapshot) async {
+    final scope = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(title: const Text('Print equipment labels'),
+        children: [
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, '*'),
+            child: Text('All equipment (${snapshot.items.length})')),
+          for (final category in snapshot.categories)
+            if (snapshot.items.any((i) => i.type == category.id))
+              SimpleDialogOption(onPressed: () => Navigator.pop(context, category.id),
+                child: Text('${category.label} (${snapshot.items.where((i) => i.type == category.id).length})')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
+        ],
+      ),
+    );
+    if (mounted && scope != null) {
+      await printLabels(categoryId: scope == '*' ? null : scope);
+    }
   }
 
   @override
@@ -121,6 +196,8 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
             icon: const Icon(Icons.add), label: const Text('Add equipment')),
         OutlinedButton.icon(onPressed: editable ? () => editCategory() : null,
             icon: const Icon(Icons.category_outlined), label: const Text('Add category')),
+        OutlinedButton.icon(onPressed: editable && current != null && items.isNotEmpty ? () => chooseLabelBatch(current) : null,
+            icon: const Icon(Icons.print_outlined), label: const Text('Print labels')),
         OutlinedButton.icon(onPressed: busy || pending != null ? null : refresh,
             icon: const Icon(Icons.refresh), label: const Text('Refresh inventory')),
         if (pending != null)
@@ -152,7 +229,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
               Text('${current.categories.firstWhere((c)=>c.id==item.type).label} · ${item.slot ?? 'No slot'} · '
                   '${held.contains(item.id) ? 'In custody' : item.status}'),
               Wrap(spacing: 8, children: [
-                TextButton.icon(onPressed: busy ? null : () => label(item),
+                TextButton.icon(onPressed: editable ? () => label(item) : null,
                     icon: const Icon(Icons.qr_code), label: const Text('QR label')),
                 if (item.status == 'ready' && !held.contains(item.id))
                   OutlinedButton(onPressed: editable ? () => edit('adminSetUnavailable', item) : null,

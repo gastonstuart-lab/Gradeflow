@@ -10,21 +10,23 @@ Auth and Firestore emulator project. It is not an exported production callable.
 A hosted UI preview therefore does not demonstrate shared live school bookings.
 The protected Home, Studio and academic release remains separate.
 
-## Isolated administrator backend increment (pending CI)
+## Isolated administrator and configurable resource checkpoints
 
 The isolated transport now has a separately granted administrator inventory read,
 add-item, mark-unavailable and verified repair-release command. It retains the
 existing iPad/laptop quantity contract and limits, rejects changes to held devices,
 checks future ledgers before reducing capacity, and appends server-side operation
-receipts and audit events. The new emulator checks are not evidence of a pass until
-CI completes. No production callable, rules or grants were changed.
+receipts and audit events. All three workflows passed at backend checkpoint
+`f65cccd8` (48736417368, 48736417324, 48736417303). No production callable,
+rules or grants were changed.
 
 The subsequent isolated administrator panel connects the existing authenticated pilot
 entry and adapter to inventory read/add, maintenance/quarantine and repair release,
 with hardware-only QR preview and explicit manual condition/slot confirmation.
 The browser fixture exercises adding inventory and releasing a repaired item from a
 phone-sized administrator context, observing updated counts from a separate teacher.
-These new UI checks remain pending CI. Existing production/demo QR printing is unchanged.
+All three workflows passed at UI checkpoint `45d64057` (48737454716,
+48737454745, 48737454827). Existing production/demo QR printing is unchanged.
 
 A following isolated candidate generalizes category IDs, quantity maps and custody
 while retaining default iPad/laptop categories for existing records. The admin UI
@@ -33,9 +35,23 @@ can select quantities from the shared catalogue. The synthetic limit is 24 types
 and 200 individually labelled items; these are not approved production limits.
 Category deletion, retyping, slot reassignment and consumable quantity tracking
 are not implemented. New tests include configurable supplies, booking and custody.
-Remaining: verify the candidate and integrate authoritative label printing.
+The next label-printing increment uses a freshly authorized inventory read for single,
+category and whole-inventory A4 PDF batches, with hardware-only QR payloads. Actual
+printer output, camera decoding and label placement remain owner physical acceptance.
+The PDF unit test and label scope browser checks must pass at the exact candidate SHA.
 Removal, retyping and slot reassignment remain unsupported rather than unsafe. The
 existing teacher booking and local demo repair/label paths are preserved.
+
+## Consolidation before staging
+
+PR #243 is stacked on #242 and #236, not directly on main. #238 is source history,
+not a second implementation to restore or merge independently. Read-only compare
+of main `ca4c72df` and Equipment checkpoint `c17dc397` on 11 December found
+14 main-only commits from common ancestor `4815be8a`, with no overlapping changed
+file paths. This is not a mergeability or runtime acceptance claim. Re-read both
+heads before consolidation and verify the exact combined candidate preserves
+Home, appearance, Planner, Classroom, Gradebook and embedded Teaching Studio.
+Do not merge or publish without explicit owner approval.
 
 ## Next bounded implementation
 
