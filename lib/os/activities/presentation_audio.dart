@@ -47,6 +47,14 @@ class PresentationAudio {
   }
 
   void preview() { if (_enabled) _output.go(); }
+
+  /// Explicit user gesture: restore the lesson's sound preference even if
+  /// the previous tool disposed its browser audio context.
+  void previewFromGesture({required bool enabled, required double volume}) {
+    setVolume(volume);
+    if (_enabled != enabled) setEnabled(enabled);
+    preview();
+  }
   void finish() { if (_enabled) _output.finish(); }
   void dispose() { _enabled = false; _output.dispose(); }
 }

@@ -298,6 +298,17 @@ void main() {
     audio.dispose();
   });
 
+  test('sound test restores enabled audio on a fresh teaching tool without autoplay', () {
+    final output = _RecordingAudio();
+    final audio = PresentationAudio(output: output);
+    expect(output.cues,isEmpty);
+    audio.previewFromGesture(enabled:true,volume:.3);
+    expect(output.cues,['go']);
+    audio.previewFromGesture(enabled:false,volume:.3);
+    expect(output.cues,['go']);
+    audio.dispose();
+  });
+
   testWidgets('result displays full prompt and suppresses decorative animation on reduced motion', (tester) async {
     const prompt = 'Describe your favourite place and explain why you would recommend it to a friend.';
     await tester.pumpWidget(const MaterialApp(home:MediaQuery(

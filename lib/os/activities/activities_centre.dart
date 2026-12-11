@@ -160,7 +160,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             Slider(value: s.soundVolume, divisions: 10,
               label: '${(s.soundVolume * 100).round()}%',
               onChanged: (v) { s.setSoundVolume(v); _audio.setVolume(v); }),
-            TextButton.icon(onPressed: _audio.preview, icon: const Icon(Icons.play_arrow),
+            TextButton.icon(onPressed: () => _audio.previewFromGesture(enabled: s.soundEnabled, volume: s.soundVolume), icon: const Icon(Icons.play_arrow),
               label: const Text('Test sound')),
           ])),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
