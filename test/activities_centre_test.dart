@@ -33,4 +33,61 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     s.dispose();
   });
+  testWidgets('phone supports all tools and shared lesson state without overflow', (tester) async {
+    tester.view.physicalSize = const Size(390,844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession(List.generate(15, (i) => Student(
+      studentId: 'fictional-$i', chineseName: '測試$i',
+      englishFirstName: 'Sample$i', englishLastName: '', classId: 'demo',
+      seatNo: '${i+1}', createdAt: DateTime(2026), updatedAt: DateTime(2026))));
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target.first);
+      await tester.pumpAndSettle();
+      expect(target.hitTestable(), findsWidgets);
+      await tester.tap(target.hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    Future<void> open(String name) => tap(find.byKey(ValueKey('activity-$name')));
+    Future<void> hub() => tap(find.text('Activities'));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ActivitiesCentre(session: s))));
+    await open('pairs');
+    await tap(find.byKey(const ValueKey('activity-generate-teams')));
+    expect(s.teams.map((t) => t.length), [3,2,2,2,2,2,2]);
+    await hub();
+    await open('scores');
+    await tap(find.text('+1'));
+    expect(s.scores.first, 1);
+    await hub();
+    await open('order');
+    await tap(find.text('Generate order'));
+    expect(s.order.length, 15);
+    final first = s.order.first;
+    await tap(find.text('Next speaker'));
+    expect(s.order.last, first);
+    await hub();
+    await open('race');
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.picked.length, 1);
+    await hub();
+    await open('draw');
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.picked.length, 2);
+    await hub();
+    await open('mystery');
+    await tap(find.text('🎁  1'));
+    expect(find.text('Describe something in three sentences.'), findsOneWidget);
+    await hub();
+    await open('chance');
+    await tap(find.text('Roll dice'));
+    await tap(find.text('Flip coin'));
+    expect(find.text('Heads').evaluate().isNotEmpty || find.text('Tails').evaluate().isNotEmpty, isTrue);
+    expect(s.scores.first, 1);
+    expect(s.teams.length, 7);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }
