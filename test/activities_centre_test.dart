@@ -1,8 +1,21 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:gradeflow/os/activities/presentation_stage.dart';
+import 'package:gradeflow/os/activities/presentation_audio.dart';
+import 'package:gradeflow/os/activities/activity_audio_stub.dart';
+import 'package:gradeflow/os/activities/presentation_result.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/os/activities/activity_session.dart';
 import 'package:gradeflow/os/activities/activities_centre.dart';
+
+class _RecordingAudio extends ActivityAudio {
+  final cues = <String>[];
+  @override void countdown() => cues.add('count');
+  @override void go() => cues.add('go');
+  @override void tick() => cues.add('tick');
+  @override void finish() => cues.add('finish');
+}
 
 void main() {
   testWidgets('hub opens teams and wheel, preserves teams, shows English labels', (tester) async {
@@ -188,6 +201,123 @@ void main() {
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
     s.dispose();
+  });
+
+  testWidgets('switching tools restores completed activity but cancels an unfinished pick', (tester) async {
+    tester.view.physicalSize = const Size(1440,900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession(List.generate(4,(i)=>Student(
+      studentId:'demo-$i',chineseName:'測試$i',englishFirstName:'Demo$i',
+      englishLastName:'',classId:'fictional',createdAt:DateTime(2026),updatedAt:DateTime(2026))));
+    Widget activity() => MaterialApp(home:Scaffold(body:ActivitiesCentre(session:s)));
+    Future<void> leave() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+    await tester.pumpWidget(activity());
+    await tester.tap(find.byKey(const ValueKey('activity-wheel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
+    await tester.pumpAndSettle();
+    expect(s.picked.length,1);
+    final chosen=s.lastPick!;
+    await leave();
+    await tester.pumpWidget(activity());
+    await tester.pumpAndSettle();
+    expect(find.text(s.label(chosen)),findsWidgets);
+    expect(find.byKey(const ValueKey('activity-start-selection')),findsOneWidget);
+    expect(s.picked.length,1);
+    await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
+    await tester.pump(const Duration(milliseconds:200));
+    await leave();
+    expect(s.picked.length,1);
+    await tester.pumpWidget(activity());
+    await tester.pumpAndSettle();
+    expect(find.text('SELECTED'),findsNothing);
+    expect(s.picked.length,1);
+    expect(tester.takeException(),isNull);
+    await leave();
+    s.dispose();
+  });
+
+  test('shared stage releases late fullscreen success after closing', () async {
+    final pending = Completer<bool>();
+    final calls = <bool>[];
+    final stage = PresentationStageController(
+      fullscreenAvailable:()=>true, fullscreenActive:()=>false,
+      setFullscreen:(enable) {calls.add(enable); return enable ? pending.future : Future.value(true);},
+    );
+    stage.enter();
+    expect(stage.visible,isTrue);
+    stage.leave();
+    expect(stage.visible,isFalse);
+    expect(calls,[true]);
+    pending.complete(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls,[true,false]);
+    stage.dispose();
+  });
+
+  test('shared stage preserves fullscreen that existed before entry', () async {
+    final calls = <bool>[];
+    final stage = PresentationStageController(
+      fullscreenAvailable:()=>true, fullscreenActive:()=>true,
+      setFullscreen:(enable) async {calls.add(enable);return true;},
+    );
+    stage.enter();
+    stage.leave();
+    stage.dispose();
+    expect(calls,isEmpty);
+  });
+
+  test('shared audio deduplicates frame cues, resets between games and honours mute', () {
+    final output = _RecordingAudio();
+    final audio = PresentationAudio(output: output);
+    audio.begin(enabled:true,volume:.5);
+    audio.countdownFrame(3);
+    audio.countdownFrame(3);
+    audio.countdownFrame(2);
+    audio.countdownFrame(0);
+    audio.countdownFrame(0);
+    audio.wheelFrame(angle:0,entrants:4,elapsed:0);
+    audio.wheelFrame(angle:2,entrants:4,elapsed:.02);
+    audio.wheelFrame(angle:2,entrants:4,elapsed:.10);
+    audio.finish();
+    expect(output.cues,['count','count','go','tick','tick','finish']);
+    audio.setEnabled(false);
+    audio.finish();
+    audio.countdownFrame(1);
+    audio.preview();
+    expect(output.cues.length,6);
+    audio.begin(enabled:true,volume:.2);
+    audio.countdownFrame(3);
+    expect(output.cues.last,'count');
+    expect(output.cues.length,7);
+    audio.dispose();
+  });
+
+  test('sound test restores enabled audio on a fresh teaching tool without autoplay', () {
+    final output = _RecordingAudio();
+    final audio = PresentationAudio(output: output);
+    expect(output.cues,isEmpty);
+    audio.previewFromGesture(enabled:true,volume:.3);
+    expect(output.cues,['go']);
+    audio.previewFromGesture(enabled:false,volume:.3);
+    expect(output.cues,['go']);
+    audio.dispose();
+  });
+
+  testWidgets('result displays full prompt and suppresses decorative animation on reduced motion', (tester) async {
+    const prompt = 'Describe your favourite place and explain why you would recommend it to a friend.';
+    await tester.pumpWidget(const MaterialApp(home:MediaQuery(
+      data:MediaQueryData(size:Size(390,844),disableAnimations:true),
+      child:Scaffold(body:PresentationResult(name:prompt,narrow:true)))));
+    final text = tester.widget<Text>(find.text(prompt));
+    expect(text.maxLines,isNull);
+    expect(find.byType(TweenAnimationBuilder<double>),findsNothing);
+    expect(tester.takeException(),isNull);
   });
 
 }
