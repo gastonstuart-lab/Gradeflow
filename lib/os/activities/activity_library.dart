@@ -45,11 +45,18 @@ class ActivityLibrary {
   final ActivityLibraryStore _store;
   List<ActivityContent> _items=const [];
   bool _loaded=false, _writing=false;
+  Future<void>? _loading;
   List<ActivityContent> get items => List.unmodifiable(_items);
   static const maxItems=100;
 
   Future<void> load() async {
     if (_loaded) return;
+    final pending=_loading ??= _read();
+    try { await pending; }
+    finally { if (identical(_loading,pending)) _loading=null; }
+  }
+
+  Future<void> _read() async {
     final raw=await _store.read();
     if (raw!=null) {
       final decoded=jsonDecode(raw);
