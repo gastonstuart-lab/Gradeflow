@@ -13,6 +13,7 @@ import 'package:gradeflow/os/activities/activity_library_dialog.dart';
 import 'package:gradeflow/os/activities/quiz_arena.dart';
 import 'package:gradeflow/os/activities/team_identity.dart';
 import 'package:gradeflow/os/activities/team_identity_dialog.dart';
+import 'package:gradeflow/os/activities/team_badge.dart';
 import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
@@ -595,9 +596,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           for (var i = 0; i < s.teams.length; i++) SizedBox(width: width,
             child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Container(width: 42, height: 42, decoration: BoxDecoration(
+                if (pairs) Container(width: 42, height: 42, decoration: BoxDecoration(
                   color: s.teamIdentity(i).color, borderRadius: BorderRadius.circular(13)),
-                  child: Icon(pairs ? Icons.handshake_outlined : s.teamIdentity(i).icon, color: Colors.white)),
+                  child: const Icon(Icons.handshake_outlined, color: Colors.white))
+                else TeamBadge(identity:s.teamIdentity(i),size:48),
                 const SizedBox(width: 12),
                 Expanded(child: Text('${pairs ? 'Pair ${i+1}' : s.teamName(i)} · ${s.teams[i].length}',
                   style: TextStyle(color: _ink, fontSize: _project ? 28 : 22, fontWeight: FontWeight.bold))),
@@ -919,8 +921,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     for (final i in (_project ? s.rankedTeams : List.generate(s.teams.length,(i)=>i))) Padding(padding: const EdgeInsets.only(bottom: 12),
       child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
         SizedBox(width: narrow ? 125 : 240, child: Row(children: [
-          Icon(s.teamRank(i)==1 && s.scores[i]>0 ? Icons.emoji_events_rounded : s.teamIdentity(i).icon,
-            color: s.teamIdentity(i).color, size: 30),
+          TeamBadge(identity:s.teamIdentity(i),size:_project?58:44,
+            leading:s.teamRank(i)==1&&s.scores[i]>0),
           const SizedBox(width: 9), Expanded(child: Text(_project ? '#${s.teamRank(i)} · ${s.teamName(i)}' : s.teamName(i), style: TextStyle(color: _ink,
             fontSize: narrow ? 19 : 28, fontWeight: FontWeight.bold))),
         ])),

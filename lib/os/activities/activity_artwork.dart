@@ -107,7 +107,7 @@ class ActivityRacerPainter extends CustomPainter {
         canvas.drawPath(wing,enamel(const Rect.fromLTWH(13,19,23,17),
           const [Color(0xffffeb88),Color(0xfff9bc29),Color(0xffd78514)]));
         for(var i=0;i<3;i++){
-          canvas.drawPath(Path()..moveTo(17+i*3,26)..quadraticBezierTo(21+i*3,30,27+i*2,27),
+          canvas.drawPath(Path()..moveTo(17.0+i*3,26)..quadraticBezierTo(21.0+i*3,30,27.0+i*2,27),
             Paint()..color=const Color(0x66bd781c)..strokeWidth=.7..style=PaintingStyle.stroke);
         }
         round(const Rect.fromLTWH(30,1,22,8),4,[light,team,shade]);
@@ -161,8 +161,8 @@ class ActivityRacerPainter extends CustomPainter {
           const [Color(0xfff6fcff),Color(0xffbacddd),Color(0xff617b99)]));
         outline(hull,const Color(0xff49647e),.8);
         for(final sign in [-1,1]){
-          final fin=Path()..moveTo(14,22+sign*8)..lineTo(7,22+sign*20)
-            ..lineTo(29,22+sign*12)..lineTo(32,22+sign*7)..close();
+          final fin=Path()..moveTo(14,22.0+sign*8)..lineTo(7,22.0+sign*20)
+            ..lineTo(29,22.0+sign*12)..lineTo(32,22.0+sign*7)..close();
           canvas.drawPath(fin,enamel(const Rect.fromLTWH(6,1,27,42),[light,team,shade]));
         }
         final nose=Path()..moveTo(50,13)..quadraticBezierTo(57,16,62,22)
