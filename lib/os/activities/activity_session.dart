@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:gradeflow/models/student.dart';
+import 'package:gradeflow/os/activities/activity_view_state.dart';
 
 enum ActivityNames { english, chinese, both, numbers }
 enum ActivityAppearance { followApp, light, dark }
@@ -26,6 +27,7 @@ class ActivitySession extends ChangeNotifier {
   List<String> order = [];
   List<int> scores = [];
   String? lastPick;
+  ActivityViewState viewState = const ActivityViewState();
 
   List<String> get eligible => [
     for (final s in students) if (!excluded.contains(s.studentId)) s.studentId,

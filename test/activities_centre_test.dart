@@ -190,4 +190,43 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('switching tools restores completed activity but cancels an unfinished pick', (tester) async {
+    tester.view.physicalSize = const Size(1440,900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession(List.generate(4,(i)=>Student(
+      studentId:'demo-$i',chineseName:'測試$i',englishFirstName:'Demo$i',
+      englishLastName:'',classId:'fictional',createdAt:DateTime(2026),updatedAt:DateTime(2026))));
+    Widget activity() => MaterialApp(home:Scaffold(body:ActivitiesCentre(session:s)));
+    Future<void> leave() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+    await tester.pumpWidget(activity());
+    await tester.tap(find.byKey(const ValueKey('activity-wheel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
+    await tester.pumpAndSettle();
+    expect(s.picked.length,1);
+    final chosen=s.lastPick!;
+    await leave();
+    await tester.pumpWidget(activity());
+    await tester.pumpAndSettle();
+    expect(find.text(s.label(chosen)),findsWidgets);
+    expect(find.byKey(const ValueKey('activity-start-selection')),findsOneWidget);
+    expect(s.picked.length,1);
+    await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
+    await tester.pump(const Duration(milliseconds:200));
+    await leave();
+    expect(s.picked.length,1);
+    await tester.pumpWidget(activity());
+    await tester.pumpAndSettle();
+    expect(find.text('SELECTED'),findsNothing);
+    expect(s.picked.length,1);
+    expect(tester.takeException(),isNull);
+    await leave();
+    s.dispose();
+  });
+
 }

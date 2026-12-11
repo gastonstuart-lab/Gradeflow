@@ -7,6 +7,7 @@ import 'package:gradeflow/os/activities/activity_session.dart';
 import 'package:gradeflow/os/activities/race_motion.dart';
 import 'package:gradeflow/os/activities/activity_catalog.dart';
 import 'package:gradeflow/os/activities/activity_artwork.dart';
+import 'package:gradeflow/os/activities/activity_view_state.dart';
 import 'package:gradeflow/os/activities/activity_audio_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/os/activities/activity_audio_web.dart';
 import 'package:gradeflow/services/browser_fullscreen_stub.dart'
@@ -90,7 +91,22 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   @override
   void initState() {
     super.initState();
-    _animation = AnimationController(vsync: this);
+    final saved = s.viewState;
+    _activity = saved.activity;
+    _raceTheme = saved.raceTheme;
+    _arenaView = saved.arenaView;
+    _byCount = saved.byCount;
+    _size = saved.size;
+    _seconds = saved.seconds;
+    _teamRace = saved.teamRace;
+    _revealed.addAll(saved.revealed);
+    _die = saved.die;
+    _coin = saved.coin;
+    _winner = saved.winner;
+    _entrants = List.of(saved.entrants);
+    _raceOffsets = List.of(saved.raceOffsets);
+    _rotation = _fromAngle = _toAngle = saved.rotation;
+    _animation = AnimationController(vsync: this, value: _winner == null ? 0 : 1);
     _animation.addListener(() {
       if (!mounted) return;
       setState(() {
@@ -115,6 +131,18 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   }
   @override
   void dispose() {
+    // Leaving a tool cancels any unfinished selection; a random result is
+    // committed only by the existing completion callback. Completed results,
+    // settings and revealed challenges survive a round trip to another tool.
+    s.viewState = ActivityViewState(
+      activity: _activity, raceTheme: _raceTheme, arenaView: _arenaView,
+      byCount: _byCount, size: _size, seconds: _seconds, teamRace: _teamRace,
+      revealed: Set.unmodifiable(_revealed), die: _die, coin: _coin,
+      winner: _busy ? null : _winner,
+      entrants: _busy ? const [] : List.unmodifiable(_entrants),
+      raceOffsets: _busy ? const [] : List.unmodifiable(_raceOffsets),
+      rotation: _busy ? 0 : _rotation,
+    );
     if (_ownsFullscreen) unawaited(browser.setBrowserFullscreen(false));
     _animation.dispose();
     _audio.dispose();
