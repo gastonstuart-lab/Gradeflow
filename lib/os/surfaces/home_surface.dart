@@ -467,7 +467,14 @@ class _HomeSurfaceState extends State<HomeSurface> {
     );
   }
 
-  List<Color> _approvedHomeHeroColors() {
+  Future<void> _showHeroStyleSheet() =>
+      showTeacherHomeCardAppearance(context);
+
+  List<Color> _approvedHomeHeroColors(String style) {
+    if (style != 'original') {
+      return context.read<TeacherAppearanceController?>()?.renderedHeroGradient(style)
+          ?? TeacherAppearanceController.heroGradient(style);
+    }
     switch (_wallpaperStyle) {
       case _HomeWallpaperStyle.sky:
         return const [Color(0xff183855), Color(0xff245b80), Color(0xff247b91)];
@@ -636,11 +643,15 @@ class _HomeSurfaceState extends State<HomeSurface> {
           ambient.background != 'minimal' &&
           ((ambient.background == 'custom' && ambient.customImageBytes != null) ||
               ambient.intensity > 0);
-      final heroBytes =
-          (ambient?.background == 'custom' ? ambient?.customImageBytes : null) ??
+      final heroStyle = ambient?.homeHeroStyle ?? 'original';
+      final heroBytes = heroStyle == 'custom'
+          ? ambient?.homeHeroImageBytes
+          : heroStyle == 'original'
+          ? (ambient?.background == 'custom' ? ambient?.customImageBytes : null) ??
               (_wallpaperStyle == _HomeWallpaperStyle.customImage
                   ? _wallpaperImageBytes
-                  : null);
+                  : null)
+          : null;
       return Scaffold(
         // Only the decorative backdrop becomes translucent, never Home cards.
         backgroundColor: hasAmbient ? Colors.transparent : null,
@@ -673,10 +684,10 @@ class _HomeSurfaceState extends State<HomeSurface> {
             onToggleTheme: toggleTheme,
             onAttention: controller.openShade,
             onAssistant: controller.openAssistant,
-            heroGradientColors: _approvedHomeHeroColors(),
+            heroGradientColors: _approvedHomeHeroColors(heroStyle),
             heroBackgroundImage:
                 heroBytes != null ? MemoryImage(heroBytes) : null,
-            onCustomiseHome: _showWallpaperSheet,
+            onCustomiseHome: ambient == null ? null : _showHeroStyleSheet,
             timetable: timetable,
             scheduledClassId: scheduledClass?.classId,
             onFollowTimetable: scheduledClass == null ? null : () {

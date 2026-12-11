@@ -31,7 +31,9 @@ class FirestoreUserAppearanceCloudStore implements UserAppearanceCloudStore {
         .doc('appearance')
         .get();
     final data = snap.data();
-    return snap.exists ? data : null;
+    if (!snap.exists || data == null) return null;
+    final card = await snap.reference.parent.doc('appearance_home_card').get();
+    return {...data, 'homeHeroImageBase64': card.data()?['imageBase64']};
   }
 
   @override
@@ -39,12 +41,18 @@ class FirestoreUserAppearanceCloudStore implements UserAppearanceCloudStore {
     if (!FirebaseService.isAvailable) return;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid != userId) return;
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(userId)
-        .collection('preferences')
-        .doc('appearance')
-        .set(payload);
+    final firestore = FirebaseFirestore.instance;
+    final preferences = firestore.collection('users').doc(userId)
+        .collection('preferences');
+    final root = Map<String, dynamic>.of(payload);
+    final cardImage = root.remove('homeHeroImageBase64');
+    // The extra image has its own private document, avoiding a 1 MiB
+    // combined wallpaper/card payload. Both writes are atomic.
+    final batch = firestore.batch();
+    batch.set(preferences.doc('appearance'), root);
+    batch.set(preferences.doc('appearance_home_card'),
+        <String, dynamic>{'imageBase64': cardImage});
+    await batch.commit();
   }
 }
 
@@ -67,6 +75,18 @@ class TeacherAppearanceController extends ChangeNotifier {
   double _intensity = 0.40;
   bool _enabled = true;
   bool _showInTeachMode = false;
+
+  // Independent decorative choices; existing accounts keep their current look.
+  String _homeHeroStyle = 'original';
+  String? _homeHeroImageBase64;
+  Uint8List? _homeHeroImageBytes;
+  String _homeCardsStyle = 'original';
+  String _homeToolbarStyle = 'original';
+  String _navigatorStyle = 'original';
+  String _dockStyle = 'original';
+  final Map<String, Color> _surfaceTints = {};
+  final Map<String, double> _surfaceOpacities = {};
+  final Map<String, double> _surfaceBlurs = {};
 
   // Custom photo background + crop/position + readability controls.
   String? _customImageBase64;
@@ -129,6 +149,352 @@ class TeacherAppearanceController extends ChangeNotifier {
     'teal': Color(0xFF2DD4BF),
     'pink': Color(0xFFF472B6),
   };
+
+  static const homeHeroStyles = <String, String>{
+    'original': 'Match workspace wallpaper',
+    'default': 'InstructOS gradient',
+    'sky': 'Sky',
+    'meadow': 'Meadow',
+    'aurora': 'Aurora',
+    'solid': 'Solid midnight',
+    'glass': 'Frosted midnight',
+    'crystal': 'Crystal glass',
+    'warm': 'Warm frost',
+    'midnight': 'Midnight',
+    'slate': 'Slate',
+    'clear': 'Clear glass',
+    'custom': 'Your card photo',
+    'translucent': 'Clear glass',
+  };
+  static const workspaceSurfaceStyles = <String, String>{
+    'original': 'Original',
+    'solid': 'Solid',
+    'glass': 'Frosted glass',
+    'translucent': 'Translucent',
+    'crystal': 'Crystal glass',
+    'warm': 'Warm frost',
+    'midnight': 'Midnight glass',
+    'slate': 'Slate',
+    'clear': 'Clear glass',
+  };
+
+  static const workspacePresets = <String, String>{
+    'crystal': 'Crystal Glass',
+    'warm': 'Warm Frost',
+    'midnight': 'Midnight',
+    'classic': 'Classic',
+    'slate': 'Slate',
+    'clear': 'Clear Glass',
+  };
+
+  static String presetHero(String preset) =>
+      preset == 'classic' ? 'default' : preset;
+  static String presetSurface(String preset) =>
+      preset == 'classic' ? 'solid' : preset;
+
+  String? get selectedWorkspacePreset {
+    if (_surfaceTints.isNotEmpty || _surfaceOpacities.isNotEmpty ||
+        _surfaceBlurs.isNotEmpty) return null;
+    for (final preset in workspacePresets.keys) {
+      final surface = presetSurface(preset);
+      if (_homeHeroStyle == presetHero(preset) &&
+          _homeCardsStyle == surface && _homeToolbarStyle == surface &&
+          _navigatorStyle == surface && _dockStyle == surface) return preset;
+    }
+    return null;
+  }
+
+  void applyWorkspacePreset(String preset) {
+    if (!workspacePresets.containsKey(preset)) return;
+    _surfaceTints.clear();
+    _surfaceOpacities.clear();
+    _surfaceBlurs.clear();
+    _homeHeroStyle = presetHero(preset);
+    _homeCardsStyle = _homeToolbarStyle = _navigatorStyle =
+        _dockStyle = presetSurface(preset);
+    _commitMutation();
+  }
+
+  void resetWorkspaceStyles() {
+    _surfaceTints.clear();
+    _surfaceOpacities.clear();
+    _surfaceBlurs.clear();
+    _homeHeroStyle = _homeCardsStyle = _homeToolbarStyle =
+        _navigatorStyle = _dockStyle = 'original';
+    _commitMutation();
+  }
+
+  static const surfaceParts = <String, String>{
+    'hero': 'Teacher Home card',
+    'cards': 'Home content panels',
+    'toolbar': 'Top toolbar',
+    'navigator': 'Slide-in navigation',
+    'dock': 'Floating dock',
+  };
+
+  String styleFor(String part) => switch (part) {
+    'hero' => _homeHeroStyle,
+    'cards' => _homeCardsStyle,
+    'toolbar' => _homeToolbarStyle,
+    'navigator' => _navigatorStyle,
+    'dock' => _dockStyle,
+    _ => 'original',
+  };
+
+  Color? surfaceTint(String part) => _surfaceTints[part];
+  String surfaceFinish(String part) {
+    final style = styleFor(part);
+    if (style == 'custom' && part == 'hero') return 'photo';
+    if (style == 'clear' || style == 'translucent') return 'clear';
+    if (isGlassStyle(style)) return 'glass';
+    return 'solid';
+  }
+
+  double surfaceOpacity(String part, {required bool dark}) =>
+      _surfaceOpacities[part] ?? (surfaceFinish(part) == 'solid'
+          ? 1 : surfaceFinish(part) == 'clear' ? .76 : .86);
+
+  double surfaceBlur(String part, {double fallback = 12}) =>
+      _surfaceBlurs[part] ?? fallback;
+
+  void setSurfaceFinish(String part, String finish) {
+    if (!surfaceParts.containsKey(part) ||
+        !const {'solid', 'glass', 'clear'}.contains(finish)) return;
+    final style = finish == 'clear' ? 'translucent' : finish;
+    switch (part) {
+      case 'hero': _homeHeroStyle = style; break;
+      case 'cards': _homeCardsStyle = style; break;
+      case 'toolbar': _homeToolbarStyle = style; break;
+      case 'navigator': _navigatorStyle = style; break;
+      case 'dock': _dockStyle = style; break;
+    }
+    _surfaceOpacities[part] = finish == 'solid' ? 1 : finish == 'glass' ? .86 : .76;
+    _surfaceBlurs[part] = finish == 'glass' ? 12 : 0;
+    _commitMutation();
+  }
+
+  void setSurfaceTint(String part, Color? tint) {
+    if (!surfaceParts.containsKey(part)) return;
+    if (tint == null) {
+      _surfaceTints.remove(part);
+    } else {
+      _surfaceTints[part] = tint.withValues(alpha: 1);
+      // A card photo remains stored but a colour becomes the displayed finish.
+      if (part == 'hero' && const {'custom','original'}.contains(_homeHeroStyle)) {
+        _homeHeroStyle = 'solid';
+      }
+    }
+    _commitMutation();
+  }
+
+  void setSurfaceOpacity(String part, double value) {
+    if (!surfaceParts.containsKey(part) || !value.isFinite) return;
+    _surfaceOpacities[part] = value.clamp(.75, 1.0);
+    _commitMutation();
+  }
+
+  void setSurfaceBlur(String part, double value) {
+    if (!surfaceParts.containsKey(part) || !value.isFinite) return;
+    _surfaceBlurs[part] = value.clamp(0.0, 24.0);
+    _commitMutation();
+  }
+
+  void resetSurface(String part) {
+    if (!surfaceParts.containsKey(part)) return;
+    _surfaceTints.remove(part);
+    _surfaceOpacities.remove(part);
+    _surfaceBlurs.remove(part);
+    switch (part) {
+      case 'hero': _homeHeroStyle = 'original'; break;
+      case 'cards': _homeCardsStyle = 'original'; break;
+      case 'toolbar': _homeToolbarStyle = 'original'; break;
+      case 'navigator': _navigatorStyle = 'original'; break;
+      case 'dock': _dockStyle = 'original'; break;
+    }
+    _commitMutation();
+  }
+
+  /// Keep existing foreground colours usable even over a busy wallpaper.
+  /// A requested tint is adjusted toward the current display mode only when
+  /// necessary; functional button and grade palettes are never modified.
+  static Color readableTint(Color requested, {required bool dark}) {
+    final target = dark ? Colors.black : Colors.white;
+    var fill = requested.withValues(alpha: 1);
+    final limit = dark ? .075 : .73;
+    for (var i = 0; i < 24; i++) {
+      final lum = fill.computeLuminance();
+      if (dark ? lum <= limit : lum >= limit) break;
+      fill = Color.lerp(fill, target, .13)!;
+    }
+    return fill;
+  }
+
+  static Color surfaceFill(TeacherAppearanceController? choices, String part,
+      Color original, String style, {required bool dark}) {
+    final base = styledSurface(original, style, dark: dark);
+    if (choices == null) return base;
+    final tint = choices.surfaceTint(part);
+    final opacity = choices._surfaceOpacities[part];
+    if (tint == null && opacity == null) return base;
+    return readableTint(tint ?? base, dark: dark)
+        .withValues(alpha: choices.surfaceFinish(part) == 'solid'
+            ? 1 : opacity ?? base.a.clamp(.75, 1.0));
+  }
+
+  List<Color> renderedHeroGradient(String style) {
+    final base = heroGradient(style);
+    final tint = surfaceTint('hero');
+    final opacity = _surfaceOpacities['hero'];
+    if (tint == null && opacity == null) return base;
+    return base.map((c) => readableTint(tint ?? c, dark: true)
+        .withValues(alpha: surfaceFinish('hero') == 'solid' ? 1 :
+          opacity ?? c.a.clamp(.75, 1.0))).toList();
+  }
+
+  static bool isGlassStyle(String style) =>
+      const {'glass', 'crystal', 'warm', 'midnight', 'clear'}.contains(style);
+
+  static List<Color> heroGradient(String style) {
+    switch (style) {
+      case 'solid':
+        return const [Color(0xff183347), Color(0xff183347)];
+      case 'glass':
+        return const [Color(0xe6163045), Color(0xe61b414d)];
+      case 'translucent':
+        return const [Color(0xc51a3f59), Color(0xc5306076)];
+      case 'crystal':
+        return const [Color(0xe02c5877), Color(0xd6407795)];
+      case 'warm':
+        return const [Color(0xf04c5559), Color(0xe0776855)];
+      case 'midnight':
+        return const [Color(0xf010263b), Color(0xf0224159)];
+      case 'slate':
+        return const [Color(0xff3e5269), Color(0xff63758b)];
+      case 'clear':
+        return const [Color(0xc51a3f59), Color(0xc5306076)];
+      case 'sky':
+        return const [Color(0xff183855), Color(0xff245b80), Color(0xff247b91)];
+      case 'meadow':
+        return const [Color(0xff173c38), Color(0xff225e50), Color(0xff28735b)];
+      case 'aurora':
+        return const [Color(0xff282748), Color(0xff45406d), Color(0xff376478)];
+      default:
+        return const [Color(0xff103553), Color(0xff1a5875), Color(0xff148b88)];
+    }
+  }
+
+  Uint8List? get homeHeroImageBytes => _homeHeroImageBytes;
+  bool get hasHomeHeroImage => _homeHeroImageBytes != null;
+
+  void setHomeHeroImageBytes(Uint8List bytes) {
+    if (bytes.length > maxCustomImageBytes || !looksLikeSupportedImage(bytes)) {
+      throw const FormatException('Choose a PNG, JPEG, GIF or WebP card photo under 600 KB.');
+    }
+    _homeHeroImageBytes = Uint8List.fromList(bytes);
+    _homeHeroImageBase64 = base64Encode(_homeHeroImageBytes!);
+    _homeHeroStyle = 'custom';
+    _commitMutation();
+  }
+
+  void clearHomeHeroImage() {
+    _homeHeroImageBytes = null;
+    _homeHeroImageBase64 = null;
+    if (_homeHeroStyle == 'custom') _homeHeroStyle = 'default';
+    _commitMutation();
+  }
+
+  // Isolated editing session: mutations notify the preview but cannot persist.
+  TeacherAppearanceController createDraft() =>
+      TeacherAppearanceController().._applyJson(toJson());
+
+  /// Commit only edited fields, preserving unrelated changes on another device.
+  /// Never let a draft created by another signed-in teacher write this account.
+  bool applyDraft(TeacherAppearanceController draft,
+      Map<String, dynamic> baseline, String? owner) {
+    if (_userId != owner) return false;
+    final edited = draft.toJson();
+    final merged = toJson();
+    var changed = false;
+    for (final entry in edited.entries) {
+      if (entry.key == 'updatedAt' || entry.key == 'schemaVersion') continue;
+      if (entry.value != baseline[entry.key]) {
+        merged[entry.key] = entry.value;
+        changed = true;
+      }
+    }
+    if (changed) {
+      _applyJson(merged);
+      _commitMutation();
+    }
+    return true;
+  }
+
+  String get homeHeroStyle => _homeHeroStyle;
+  String get homeCardsStyle => _homeCardsStyle;
+  String get homeToolbarStyle => _homeToolbarStyle;
+  String get navigatorStyle => _navigatorStyle;
+  String get dockStyle => _dockStyle;
+
+  static String _validStyle(Object? value, Map<String, String> options) =>
+      value is String && options.containsKey(value) ? value : 'original';
+
+  /// Only decorative surface fills change, never the foreground colour scheme.
+  static Color styledSurface(Color original, String style, {required bool dark}) {
+    switch (style) {
+      case 'solid':
+        return original.withValues(alpha: 1);
+      case 'glass':
+        return original.withValues(alpha: dark ? .88 : .84);
+      case 'translucent':
+        return original.withValues(alpha: .90);
+      case 'crystal':
+        return (dark ? const Color(0xff24455c) : const Color(0xffdceef8))
+            .withValues(alpha: .86);
+      case 'warm':
+        return (dark ? const Color(0xff463d35) : const Color(0xfffff0dc))
+            .withValues(alpha: .91);
+      case 'midnight':
+        return (dark ? const Color(0xff18364e) : const Color(0xffdce8f2))
+            .withValues(alpha: .93);
+      case 'slate':
+        return dark ? const Color(0xff34465a) : const Color(0xffe6ebf1);
+      case 'clear':
+        return (dark ? const Color(0xff19374a) : const Color(0xffe9f5fc))
+            .withValues(alpha: dark ? .85 : .76);
+      default:
+        return original;
+    }
+  }
+
+  void setHomeHeroStyle(String value) {
+    if (!homeHeroStyles.containsKey(value) || value == _homeHeroStyle ||
+        (value == 'custom' && !hasHomeHeroImage)) return;
+    _homeHeroStyle = value;
+    _commitMutation();
+  }
+
+  void setWorkspaceSurfaceStyles({
+    String? homeCards,
+    String? homeToolbar,
+    String? navigator,
+    String? dock,
+  }) {
+    final nextCards = workspaceSurfaceStyles.containsKey(homeCards)
+        ? homeCards! : _homeCardsStyle;
+    final nextToolbar = workspaceSurfaceStyles.containsKey(homeToolbar)
+        ? homeToolbar! : _homeToolbarStyle;
+    final nextNavigator = workspaceSurfaceStyles.containsKey(navigator)
+        ? navigator! : _navigatorStyle;
+    final nextDock = workspaceSurfaceStyles.containsKey(dock)
+        ? dock! : _dockStyle;
+    if (nextCards == _homeCardsStyle && nextToolbar == _homeToolbarStyle &&
+        nextNavigator == _navigatorStyle && nextDock == _dockStyle) return;
+    _homeCardsStyle = nextCards;
+    _homeToolbarStyle = nextToolbar;
+    _navigatorStyle = nextNavigator;
+    _dockStyle = nextDock;
+    _commitMutation();
+  }
 
   String get background => _background;
   String get accent => _accent;
@@ -237,6 +603,16 @@ class TeacherAppearanceController extends ChangeNotifier {
     _intensity = 0.40;
     _enabled = true;
     _showInTeachMode = false;
+    _homeHeroStyle = 'original';
+    _homeHeroImageBase64 = null;
+    _homeHeroImageBytes = null;
+    _homeCardsStyle = 'original';
+    _homeToolbarStyle = 'original';
+    _navigatorStyle = 'original';
+    _dockStyle = 'original';
+    _surfaceTints.clear();
+    _surfaceOpacities.clear();
+    _surfaceBlurs.clear();
     _customImageBase64 = null;
     _customImageBytes = null;
     _imageAlignmentX = 0.0;
@@ -266,6 +642,17 @@ class TeacherAppearanceController extends ChangeNotifier {
         'intensity': _intensity,
         'enabled': _enabled,
         'showInTeachMode': _showInTeachMode,
+        'homeHeroStyle': _homeHeroStyle,
+        'homeHeroImageBase64': _homeHeroImageBase64,
+        'homeCardsStyle': _homeCardsStyle,
+        'homeToolbarStyle': _homeToolbarStyle,
+        'navigatorStyle': _navigatorStyle,
+        'dockStyle': _dockStyle,
+        for (final part in surfaceParts.keys) ...{
+          '${part}Tint': _surfaceTints[part] == null ? null : toHex(_surfaceTints[part]!),
+          '${part}Opacity': _surfaceOpacities[part],
+          '${part}Blur': _surfaceBlurs[part],
+        },
         'customImageBase64': _customImageBase64,
         'imageAlignmentX': _imageAlignmentX,
         'imageAlignmentY': _imageAlignmentY,
@@ -306,6 +693,29 @@ class TeacherAppearanceController extends ChangeNotifier {
     _intensity = ((map['intensity'] as num?)?.toDouble() ?? 0.40).clamp(0.0, 1.0);
     _enabled = map['enabled'] as bool? ?? true;
     _showInTeachMode = map['showInTeachMode'] as bool? ?? false;
+    _homeHeroImageBase64 = map['homeHeroImageBase64'] as String?;
+    _homeHeroImageBytes = _decodeImage(_homeHeroImageBase64);
+    if (_homeHeroImageBytes == null) _homeHeroImageBase64 = null;
+    _homeHeroStyle = _validStyle(map['homeHeroStyle'], homeHeroStyles);
+    if (_homeHeroStyle == 'custom' && !hasHomeHeroImage) {
+      _homeHeroStyle = 'default';
+    }
+    _homeCardsStyle = _validStyle(map['homeCardsStyle'], workspaceSurfaceStyles);
+    _homeToolbarStyle = _validStyle(map['homeToolbarStyle'], workspaceSurfaceStyles);
+    _navigatorStyle = _validStyle(map['navigatorStyle'], workspaceSurfaceStyles);
+    _dockStyle = _validStyle(map['dockStyle'], workspaceSurfaceStyles);
+    _surfaceTints.clear();
+    _surfaceOpacities.clear();
+    _surfaceBlurs.clear();
+    for (final part in surfaceParts.keys) {
+      final raw = map['${part}Tint'];
+      final tint = raw is String ? fromHex(raw) : null;
+      if (tint != null) _surfaceTints[part] = tint;
+      final opacity = map['${part}Opacity'];
+      if (opacity is num && opacity.isFinite) _surfaceOpacities[part] = opacity.toDouble().clamp(.75, 1.0);
+      final blur = map['${part}Blur'];
+      if (blur is num && blur.isFinite) _surfaceBlurs[part] = blur.toDouble().clamp(0.0, 24.0);
+    }
 
     _imageAlignmentX =
         ((map['imageAlignmentX'] as num?)?.toDouble() ?? 0.0).clamp(-1.0, 1.0);

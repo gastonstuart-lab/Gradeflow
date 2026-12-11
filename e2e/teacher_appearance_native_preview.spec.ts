@@ -52,14 +52,28 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
   await page.screenshot({ path: testInfo.outputPath('02-native-desktop-account-menu.png') });
 
   await page.getByRole('button', { name: /Appearance & colours/i }).click();
+  await expect(page.getByText('Choose your look')).toBeVisible();
+  await page.getByRole('button', { name: 'Warm Frost', exact: true }).click();
+  await page.getByRole('button', { name: 'Wallpaper', exact: true }).click();
   const neonBoxes = page.getByRole('button', { name: /Neon boxes/i });
   await expect(neonBoxes).toBeVisible();
   await neonBoxes.click();
-  await page.getByRole('radio', { name: 'Light' }).click();
+  await page.getByRole('button', { name: 'Customise', exact: true }).click();
+  await expect(page.getByText('Choose a component')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Top toolbar', exact: true }).click();
+  // The toolbar-specific swatch only exists after the preview selects that component.
+  // Flutter Web can combine static text into other semantics nodes.
+  const toolbarTint = page.getByRole('button', { name: 'Top toolbar colour #C5E1CC', exact: true });
+  await expect(toolbarTint).toBeVisible();
+  await toolbarTint.click();
+  await expect(page.getByRole('button', { name: 'Top toolbar colour #C5E1CC selected', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('03a-native-component-inspector.png') });
+  await page.getByRole('button', { name: 'Display', exact: true }).click();
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
   await page.mouse.move(790, 665);
   await page.waitForTimeout(160);
   await page.screenshot({ path: testInfo.outputPath('03-native-desktop-light-neon.png') });
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
   await page.getByRole('button', { name: 'Gradebook' }).click();
   await expect(page.getByRole('group', { name: 'J2 Science · Sample Gradebook' })).toBeVisible();
@@ -72,15 +86,23 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
   await page.getByRole('button', { name: /Account and settings/i }).first().click();
   await expect(page.getByRole('button', { name: /Appearance & colours/i })).toBeVisible();
   await page.getByRole('button', { name: /Appearance & colours/i }).click();
-  await expect(page.getByText('Curated presets — apply across your workspace')).toBeVisible();
-  const glowHeading = page.getByText('Background glow colour', { exact: true });
-  await page.mouse.move(195, 450);
-  for (let i = 0; i < 6 && !(await glowHeading.isVisible()); i++) {
-    await page.mouse.wheel(0, 260);
+  await page.getByRole('button', { name: 'Wallpaper', exact: true }).click();
+  const phoneBackground = page.getByRole('button', { name: 'Neon boxes background', exact: true });
+  await expect(phoneBackground).toBeVisible();
+  await phoneBackground.click();
+  // Flutter Web includes the Tooltip text in the accessible name (e.g.
+  // 'cyan Use cyan colour'); match the unique action suffix instead.
+  const cyan = page.getByRole('button', { name: /(?:^| )Use cyan colour$/ });
+  // The controls pane is lazy-built and independently scrollable on a phone.
+  await page.mouse.move(195, 620);
+  for (let i = 0; i < 12 && !(await cyan.isVisible()); i++) {
+    await page.mouse.wheel(0, 220);
     await page.waitForTimeout(150);
   }
-  await expect(glowHeading).toBeVisible();
+  await expect(cyan).toBeVisible();
+  await cyan.click();
   await page.screenshot({ path: testInfo.outputPath('05-native-phone-appearance.png') });
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
   // CSP must stop all remote connections; no real Firebase API calls.
   expect(academicBackendRequests).toEqual([]);

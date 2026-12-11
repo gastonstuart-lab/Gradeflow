@@ -1,6 +1,9 @@
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
+import 'package:gradeflow/components/home/teacher_home_presentation.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 
@@ -57,13 +60,16 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final ink = dark ? const Color(0xFFEAF4F8) : const Color(0xFF173B63);
     final muted = dark ? const Color(0xFFB8C9D8) : const Color(0xFF62778A);
-    return Container(
+    final appearance = context.watch<TeacherAppearanceController?>();
+    final style = appearance?.homeCardsStyle ?? 'original';
+    final rail = Container(
       key: const ValueKey('home-compact-class-rail'),
       width: double.infinity,
       padding: EdgeInsets.fromLTRB(
           12, widget.compact ? 8 : 10, 12, widget.compact ? 8 : 12),
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF102433) : const Color(0xFDFBFDFF),
+        color: TeacherAppearanceController.surfaceFill(appearance, 'cards',
+          dark ? const Color(0xFF102433) : const Color(0xFDFBFDFF), style, dark: dark),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: dark
             ? const Color(0xFF294658) : const Color(0xFFD9E6EE)),
@@ -175,6 +181,8 @@ class _TeacherHomeClassRailState extends State<TeacherHomeClassRail> {
         ]),
       ),
     );
+    return homeGlassSurface(style, BorderRadius.circular(20), rail,
+        blur: appearance?.surfaceBlur('cards') ?? 12);
   }
 
   Widget _chip(BuildContext context, Class item) {

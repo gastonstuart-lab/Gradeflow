@@ -34,6 +34,37 @@ Future<void> _flushPreferences() async {
 }
 
 void main() {
+  test('Home surface styles persist and remain isolated by teacher', () async {
+    SharedPreferences.setMockInitialValues({});
+    final auth = _FakeTeacherAuth();
+    final appearance = TeacherAppearanceController();
+    auth.signInAs('teacher_a');
+    appearance.syncAuth(auth);
+    await _flushPreferences();
+    appearance.setBackground('aurora');
+    appearance.setHomeHeroStyle('meadow');
+    appearance.setWorkspaceSurfaceStyles(homeCards: 'glass', homeToolbar: 'solid',
+        navigator: 'translucent', dock: 'glass');
+    await _flushPreferences();
+    auth.signInAs('teacher_b');
+    appearance.syncAuth(auth);
+    await _flushPreferences();
+    expect(appearance.homeHeroStyle, 'original');
+    expect(appearance.homeCardsStyle, 'original');
+    expect(appearance.navigatorStyle, 'original');
+    auth.signInAs('teacher_a');
+    appearance.syncAuth(auth);
+    await _flushPreferences();
+    expect(appearance.background, 'aurora');
+    expect(appearance.homeHeroStyle, 'meadow');
+    expect(appearance.homeCardsStyle, 'glass');
+    expect(appearance.homeToolbarStyle, 'solid');
+    expect(appearance.navigatorStyle, 'translucent');
+    expect(appearance.dockStyle, 'glass');
+    appearance.dispose();
+    auth.dispose();
+  });
+
   test('individual teachers retain different colour modes on one device',
       () async {
     SharedPreferences.setMockInitialValues({
