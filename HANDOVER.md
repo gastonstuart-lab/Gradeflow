@@ -1,5 +1,11 @@
 # GradeFlow / InstructOS handover
 
+## Equipment SDK alignment — 11 December 2026 (Taiwan)
+
+**Current draft PR #243** head `68c98877de6da1e541986266e526a582f101d3cb`. Search correction `32cb5113` adapter workflow 48745571286 failed solely at analyzer: unpinned stable installed Flutter 3.50.3, deprecation info for material.dart (job 149848202747). Pinned adapter workflow to reviewed Flutter 3.38.9 (same as existing screen/appearance jobs); did not suppress diagnostics or weaken tests. Exact one-file expected-head fast-forward. Checks: Equipment shared booking adapter checks 48745811761: in_progress; Synthetic equipment screen pilot 48745811702: in_progress; Teacher appearance PR checks 48745811695: in_progress.
+
+**Latest prepared, NOT applied:** `f2556562369e299fcae90a9f01dc3412b63e99b1`, direct child of current head, admin overview + synthetic source consolidation helper; retains search debounce/widget test and SDK pin. Supersedes earlier candidate SHAs below. Helper tested on fictional local Git repository only, not actual combined app. Advance after exact-head tests, then run combined tree acceptance. No production changes, no deploy/merge, no Work/Codex usage. No new local worker.
+
 ## Equipment mobile search stability and consolidated-source rehearsal — 11 December 2026 (Taiwan)
 
 **Current draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** head `32cb5113d806302fafa4034f9e9d1ee2c97eb133`. Prior selector commit `8b571862` passed adapter 48744475665 and appearance 48744475646; synthetic screen 48744475691 passed build/backend tests but failed second inventory query (job 149844546300): expected PENCIL-01, actual L-01, matching history button visible. Added 250 ms search debounce with cancellation/submit handling, disabled autocorrect/suggestions, atomic browser text input and Flutter widget test for full-query preservation/filter/clear. Scoped three-file expected-head fast-forward. No history assertions removed. [PR evidence](https://github.com/gastonstuart-lab/Gradeflow/pull/243#issuecomment-7614691603). New checks at inspection: Synthetic equipment screen pilot 48745571246: in_progress; Teacher appearance PR checks 48745571297: in_progress; Equipment shared booking adapter checks 48745571286: failure.
