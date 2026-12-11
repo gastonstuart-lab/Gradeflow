@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_session.dart';
 import 'package:gradeflow/os/activities/race_motion.dart';
+import 'package:gradeflow/os/activities/activity_audio_stub.dart'
+    if (dart.library.js_interop) 'package:gradeflow/os/activities/activity_audio_web.dart';
 import 'package:gradeflow/services/browser_fullscreen_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/services/browser_fullscreen_web.dart' as browser;
 
@@ -43,6 +45,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   _Activity _activity = _Activity.hub;
   bool _project = false;
   final _stage = OverlayPortalController();
+  final _audio = ActivityAudio();
+  int _lastCountdown = -1;
+  int _lastWheelTick = -1;
+  double _lastTickTime = -1;
   bool _ownsFullscreen = false;
   _RaceTheme _raceTheme = _RaceTheme.ducks;
   bool _busy = false;
@@ -107,6 +113,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         _rotation = _fromAngle + (_toAngle - _fromAngle) *
             Curves.easeOutCubic.transform(_animation.value);
       });
+      _playFrameCue();
     });
     _animation.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
@@ -114,6 +121,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           s.recordPick(_winner!);
         }
         setState(() => _busy = false);
+        if (s.soundEnabled) _audio.finish();
       }
     });
   }
@@ -121,7 +129,31 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   void dispose() {
     if (_ownsFullscreen) unawaited(browser.setBrowserFullscreen(false));
     _animation.dispose();
+    _audio.dispose();
     super.dispose();
+  }
+
+  void _toggleSound() {
+    final enabled = !s.soundEnabled;
+    _audio.setEnabled(enabled);
+    s.setSoundEnabled(enabled);
+  }
+
+  void _playFrameCue() {
+    if (!_busy || !s.soundEnabled) return;
+    if (_activity == _Activity.race) {
+      final count = _raceCountdown;
+      if (count != _lastCountdown) {
+        _lastCountdown = count;
+        if (count > 0) { _audio.countdown(); } else { _audio.go(); }
+      }
+    } else if (_activity == _Activity.wheel && _entrants.isNotEmpty) {
+      final tick = (_rotation / (2 * math.pi / _entrants.length)).floor();
+      final elapsed = _animation.value * 4;
+      if (tick != _lastWheelTick && elapsed - _lastTickTime > .075) {
+        _lastWheelTick = tick; _lastTickTime = elapsed; _audio.tick();
+      }
+    }
   }
 
   void _enterStage() {
@@ -203,11 +235,16 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       _toAngle = _rotation + 6 * math.pi + positive;
       _busy = _activity != _Activity.draw;
     });
+    _lastCountdown = -1;
+    _lastWheelTick = -1;
+    _lastTickTime = -1;
+    if (s.soundEnabled) _audio.setEnabled(true);
     if (_busy) {
       _animation.duration = Duration(seconds: _activity == _Activity.race ? _seconds + _countdownSeconds : 4);
       _animation.forward(from: 0);
     } else if (!teamMode) {
       s.recordPick(winner);
+      if (s.soundEnabled) _audio.finish();
     }
   }
 
@@ -240,7 +277,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: s,
-    builder: (context, _) => OverlayPortal.targetsRootOverlay(
+    builder: (context, _) => OverlayPortal(
+      overlayLocation: OverlayChildLocation.rootOverlay,
       controller: _stage,
       overlayChildBuilder: (context) => BlockSemantics(
         child: Material(color: _bg, child: SafeArea(
@@ -279,6 +317,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                   (s.appearance.index + 1) % ActivityAppearance.values.length]),
                 icon: _dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
                 key: const ValueKey('activity-appearance-toggle')),
+              if (_audio.available) _button(s.soundEnabled ? 'Sound on' : 'Sound off',
+                _toggleSound, icon: s.soundEnabled ? Icons.volume_up_outlined : Icons.volume_off_outlined),
               if (!stage) ...[
                 DropdownButton<ActivityNames>(
                   key: const ValueKey('activity-name-format'),
@@ -294,7 +334,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               ],
             ],
           )),
-          Expanded(child: SingleChildScrollView(
+          if (stage && !narrow && (_activity == _Activity.race || _activity == _Activity.wheel))
+            Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: _stageGame()))
+          else Expanded(child: SingleChildScrollView(
             key: ValueKey('activity-scroll-${_activity.name}'),
             padding: EdgeInsets.fromLTRB(narrow ? 14 : stage ? 16 : 28, 8,
               narrow ? 14 : stage ? 16 : 28, 24),
@@ -454,16 +497,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       if (!canStart && !_busy) const Center(child: Text('No eligible entrants. Reset selections or change participants.')),
       const SizedBox(height: 14),
       if (_winner != null && !_busy) ...[
-        _card(Center(child: Semantics(
-          container: true, label: 'Selected: ${label(_winner!)}', liveRegion: true,
-          excludeSemantics: true,
-          child: Column(children: [
-            Text('SELECTED', style: TextStyle(color: _accent, fontWeight: FontWeight.bold, letterSpacing: 2)),
-            const SizedBox(height: 6),
-            Text(label(_winner!), textAlign: TextAlign.center,
-              style: TextStyle(color: _ink, fontSize: narrow ? 30 : 46, fontWeight: FontWeight.w900)),
-          ]),
-        )), border: _accent),
+        _winnerBanner(label(_winner!), narrow: narrow),
         const SizedBox(height: 12),
       ],
       if (wheel && pool.isNotEmpty)
@@ -476,6 +510,119 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         _card(Center(child: Padding(padding: const EdgeInsets.all(40),
           child: Icon(Icons.casino_rounded, size: 100, color: _accent)))),
 
+    ]);
+  }
+
+  Widget _winnerBanner(String name, {required bool narrow, bool compact = false}) {
+    return Semantics(container: true, label: 'Selected: $name', liveRegion: true,
+      excludeSemantics: true,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xff184963), Color(0xff174b56), Color(0xff173450)]),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xffffd86b), width: 1.5),
+        ),
+        child: ClipRRect(borderRadius: BorderRadius.circular(21),
+          child: Stack(children: [
+            Positioned.fill(child: IgnorePointer(child: TweenAnimationBuilder<double>(
+              key: ValueKey('celebrate-$name'),
+              tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 850),
+              builder: (_, value, __) => CustomPaint(painter: _CelebrationPainter(value)),
+            )))),
+            Padding(padding: EdgeInsets.all(compact ? 10 : 22), child: Center(child:
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.emoji_events_rounded, color: Color(0xffffd86b), size: 30),
+                const Text('SELECTED', style: TextStyle(color: Color(0xffffe291),
+                  fontWeight: FontWeight.w800, letterSpacing: 2)),
+                Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: compact ? 30 : narrow ? 34 : 52,
+                    fontWeight: FontWeight.w900)),
+              ]))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _stageGame() {
+    final race = _activity == _Activity.race;
+    final pool = _entrants.isNotEmpty ? _entrants : race && _teamRace
+      ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
+    String label(String id) => race && _teamRace ? id : s.label(id);
+    final canStart = !_busy && (race && _teamRace ? s.teams.isNotEmpty : s.candidates.isNotEmpty);
+    final finished = _winner != null && !_busy;
+    final standings = [...pool];
+    if (race && finished) standings.sort((a,b) {
+      double position(String id) {
+        final i = pool.indexOf(id);
+        return racePosition(1, i < _raceOffsets.length ? _raceOffsets[i] : .5, id == _winner);
+      }
+      return position(b).compareTo(position(a));
+    });
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: _heading(race ? _raceTitle : 'Name wheel',
+          '${pool.length} entrants · ${race ? '$_seconds second race' : 'Fair random selection'}')),
+        if (_busy && race && _raceCountdown > 0) Text('$_raceCountdown',
+          style: TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900)),
+      ]),
+      const SizedBox(height: 10),
+      Expanded(child: race
+        ? Column(children: [
+            if (finished) ...[
+              Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                Expanded(flex: 2, child: _winnerBanner(label(_winner!), narrow: false, compact: true)),
+                if (standings.length > 1) ...[
+                  const SizedBox(width: 12),
+                  Expanded(child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('RACE STANDINGS', style: TextStyle(color: _muted, fontWeight: FontWeight.bold)),
+                    for (var i = 1; i < math.min(standings.length, 3); i++)
+                      Text('${i + 1}. ${label(standings[i])}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: _ink, fontSize: 22, fontWeight: FontWeight.w700)),
+                  ]))),
+                ],
+              ]),
+              const SizedBox(height: 10),
+            ],
+            Expanded(child: LayoutBuilder(builder: (context, box) {
+              final gap = pool.length > 10 ? 3.0 : 6.0;
+              final lane = ((box.maxHeight - 105) / math.max(1, pool.length) - gap)
+                .clamp(22.0, 68.0).toDouble();
+              return SingleChildScrollView(child: _raceTrack(pool, label, false, lane));
+            })),
+          ])
+        : LayoutBuilder(builder: (context, box) {
+            final wide = box.maxWidth > 850;
+            final wheel = Center(child: AspectRatio(aspectRatio: 1, child: CustomPaint(
+              painter: _WheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink))));
+            final result = finished ? _winnerBanner(label(_winner!), narrow: false)
+              : _card(Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.donut_large_rounded, size: 66, color: _accent),
+                  const SizedBox(height: 14),
+                  Text(_busy ? 'WHO WILL IT BE?' : 'READY TO SPIN',
+                    textAlign: TextAlign.center, style: TextStyle(color: _ink, fontSize: 25,
+                      fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Text('${s.candidates.length} eligible · ${s.picked.length} selected',
+                    textAlign: TextAlign.center, style: TextStyle(color: _muted, fontSize: 17)),
+                ]));
+            return wide ? Row(children: [
+              Expanded(flex: 3, child: wheel),
+              const SizedBox(width: 18),
+              Expanded(flex: 2, child: Center(child: result)),
+            ]) : Column(children: [
+              Expanded(child: wheel), const SizedBox(height: 8), result,
+            ]);
+          })),
+      const SizedBox(height: 10),
+      Center(child: Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        _button(_busy ? 'In progress…' : race ? 'Start race' : 'Spin', canStart ? _start : null,
+          primary: true, icon: Icons.play_arrow_rounded, key: const ValueKey('activity-start-selection')),
+        if (_busy) _button('Cancel', _cancelSelection, icon: Icons.stop_circle_outlined),
+        if (!canStart && !_busy) Text('No eligible entrants. Exit stage to reset picks.',
+          style: TextStyle(color: _muted)),
+      ])),
     ]);
   }
 
@@ -527,10 +674,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               const SizedBox(width: 5),
               Expanded(child: Text(label(pool[i]), maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700,
-                  fontSize: narrow ? 13 : _project ? 18 : 16))),
+                  fontSize: narrow ? 13 : _project ? math.min(20.0, laneHeight * .56) : 16))),
             ])),
             Expanded(child: LayoutBuilder(builder: (context, box) {
-              final racerWidth = math.min(box.maxWidth * .24, compact ? 42.0 : 68.0);
+              final racerWidth = math.min(box.maxWidth * .24, laneHeight * 1.48);
               final travel = math.max(0.0, box.maxWidth - racerWidth - 16);
               final bob = _busy && progress > 0 ? math.sin(progress * 70 + i * .8) * 1.4 : 0.0;
               return Container(height: laneHeight, decoration: BoxDecoration(
@@ -631,10 +778,17 @@ class _WheelPainter extends CustomPainter {
     final c = size.center(Offset.zero);
     final r = size.shortestSide * .46;
     final rect = Rect.fromCircle(center: c, radius: r);
+    canvas.drawCircle(c.translate(0, 5), r + 8, Paint()..color = const Color(0x33000000));
+    canvas.drawCircle(c, r + 5, Paint()..color = const Color(0xff203852));
     final sweep = math.pi * 2 / labels.length;
     for (var i = 0; i < labels.length; i++) {
       final start = angle + i * sweep;
-      canvas.drawArc(rect, start, sweep, true, Paint()..color = _palette[i % _palette.length]);
+      final color = _palette[i % _palette.length];
+      canvas.drawArc(rect, start, sweep, true, Paint()..shader = RadialGradient(
+        colors: [Color.lerp(color, Colors.white, .15)!, color, Color.lerp(color, Colors.black, .22)!],
+        stops: const [0, .65, 1]).createShader(rect));
+      canvas.drawLine(c, c + Offset(math.cos(start)*r, math.sin(start)*r),
+        Paint()..color = const Color(0x66ffffff)..strokeWidth = 1.5);
       canvas.save();
       canvas.translate(c.dx, c.dy);
       canvas.rotate(start + sweep / 2);
@@ -646,7 +800,13 @@ class _WheelPainter extends CustomPainter {
       canvas.restore();
     }
     canvas.drawCircle(c, r, Paint()..color = rim..style = PaintingStyle.stroke..strokeWidth = 3);
-    canvas.drawCircle(c, r * .18, Paint()..color = hub);
+    for (var i = 0; i < 40; i++) {
+      final a = i * math.pi / 20;
+      final point = c + Offset(math.cos(a)*(r+3), math.sin(a)*(r+3));
+      canvas.drawCircle(point, 2.5, Paint()..color = i.isEven ? const Color(0xffffe291) : rim);
+    }
+    canvas.drawCircle(c, r * .19, Paint()..color = const Color(0xffd9b95c));
+    canvas.drawCircle(c, r * .15, Paint()..color = hub);
     final pointer = Path()..moveTo(c.dx - 15, c.dy - r - 8)..lineTo(c.dx + 15, c.dy - r - 8)
       ..lineTo(c.dx, c.dy - r + 19)..close();
     canvas.drawPath(pointer, Paint()..color = pointerColor);
@@ -747,4 +907,27 @@ class _FinishPainter extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant _FinishPainter oldDelegate) => false;
+}
+
+class _CelebrationPainter extends CustomPainter {
+  const _CelebrationPainter(this.progress);
+  final double progress;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final random = math.Random(17);
+    final p = Paint();
+    for (var i = 0; i < 72; i++) {
+      final x = random.nextDouble() * size.width;
+      final y = (random.nextDouble() * size.height * .7 + progress * size.height * .5) % size.height;
+      if (x > size.width * .30 && x < size.width * .70) continue;
+      p.color = _palette[i % _palette.length].withValues(alpha: .7);
+      canvas.save();
+      canvas.translate(x,y);
+      canvas.rotate(random.nextDouble() * 6 + progress * 2);
+      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-3,-2,7,4), const Radius.circular(1)),p);
+      canvas.restore();
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _CelebrationPainter oldDelegate) => oldDelegate.progress != progress;
 }

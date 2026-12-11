@@ -139,6 +139,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Exit stage').hitTestable(), findsOneWidget);
     expect(find.text('App toolbar').hitTestable(), findsNothing);
+    expect(find.byKey(const ValueKey('race-track')).hitTestable(), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
     await tester.pumpAndSettle();
     expect(s.picked.length, 1);

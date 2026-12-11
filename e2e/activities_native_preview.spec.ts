@@ -10,6 +10,16 @@ test('native Activities projector and mobile flow with fictional roster', async 
   const button = (name: string | RegExp) => page.getByRole('button', {name, exact: typeof name === 'string'});
   await page.setViewportSize({width:1440,height:900});
   await page.emulateMedia({colorScheme:'dark'});
+  await page.addInitScript(() => {
+    const proto = AudioContext.prototype;
+    const original = proto.createOscillator;
+    const evidence = window as unknown as {activityAudioCues: number};
+    evidence.activityAudioCues = 0;
+    proto.createOscillator = function () {
+      evidence.activityAudioCues++;
+      return original.call(this);
+    };
+  });
   await page.goto('/');
   await page.waitForSelector('flt-semantics-host', {state:'attached', timeout:25000});
   await expect(button('Team builder')).toBeVisible();
@@ -53,10 +63,16 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await expect(page.getByText('Team 1 score: 1', {exact:true})).toBeVisible();
   await button('Activities').click();
   await button('Name wheel').click();
+  await expect(button('Sound off')).toBeVisible();
+  await button('Sound off').click();
+  await expect(button('Sound on')).toBeVisible();
   await button('Spin').click();
   await expect(page.locator('flt-semantics span').filter({hasText: /^Selected: \S/})).toBeVisible({timeout:15000});
   const first = await page.locator('flt-semantics span').filter({hasText: /^Selected: \S/}).textContent();
   await page.screenshot({path:info.outputPath('03-wheel.png')});
+  expect(await page.evaluate(() => (window as unknown as {activityAudioCues:number}).activityAudioCues)).toBeGreaterThan(3);
+  await button('Sound on').click();
+  await expect(button('Sound off')).toBeVisible();
   await button('Activities').click();
   await button('Race arena').click();
   await button('Projector view').click();

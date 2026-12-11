@@ -13,6 +13,7 @@ class ActivitySession extends ChangeNotifier {
   final List<Student> students;
   ActivityNames names = ActivityNames.english;
   ActivityAppearance appearance = ActivityAppearance.followApp;
+  bool soundEnabled = false;
   final Set<String> excluded = {};
   final Set<String> picked = {};
   bool avoidRepeats = true;
@@ -50,6 +51,7 @@ class ActivitySession extends ChangeNotifier {
     appearance = value;
     notifyListeners();
   }
+  void setSoundEnabled(bool value) { soundEnabled = value; notifyListeners(); }
   void setAvoidRepeats(bool value) { avoidRepeats = value; notifyListeners(); }
   void toggleIncluded(String id) {
     if (!students.any((s) => s.studentId == id)) return;
