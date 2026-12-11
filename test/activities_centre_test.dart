@@ -450,6 +450,8 @@ void main() {
     expect(s.teamName(1),'Rockets');
     expect(s.scores,[2,5,5]);
     await tap(find.text('Projector view'));
+    expect(find.byKey(const ValueKey('competition-leaderboard')),findsOneWidget);
+    expect(find.text('Classroom Championship'),findsOneWidget);
     expect(find.text('#1 · Rockets'),findsOneWidget);
     expect(find.text('#1 · Team 3'),findsOneWidget);
     expect(find.text('#3 · Team 1'),findsOneWidget);

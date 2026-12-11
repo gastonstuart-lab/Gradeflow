@@ -14,6 +14,7 @@ import 'package:gradeflow/os/activities/quiz_arena.dart';
 import 'package:gradeflow/os/activities/team_identity.dart';
 import 'package:gradeflow/os/activities/team_identity_dialog.dart';
 import 'package:gradeflow/os/activities/team_badge.dart';
+import 'package:gradeflow/os/activities/competition_leaderboard.dart';
 import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
@@ -515,7 +516,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                     padding: const EdgeInsets.all(10),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       ClipRRect(borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(height: 88, width: double.infinity,
+                        child: SizedBox(height: narrow ? 104 : 112, width: double.infinity,
                           child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
                       const SizedBox(height: 7),
                       Row(children: [
@@ -912,7 +913,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       ]))),
   ]);
 
-  Widget _scores(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _scores(bool narrow) => _project && s.teams.isNotEmpty
+    ? CompetitionLeaderboard(session:s)
+    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     _heading('Team scoreboard', 'Lesson-local points, separate from grades and participation.'),
     const SizedBox(height: 16),
     if (s.teams.isEmpty) _button('Create teams first', () => _open(ActivityKind.teams), primary: true),
