@@ -4,6 +4,9 @@ import 'package:gradeflow/os/activities/presentation_stage.dart';
 import 'package:gradeflow/os/activities/presentation_audio.dart';
 import 'package:gradeflow/os/activities/activity_audio_stub.dart';
 import 'package:gradeflow/os/activities/presentation_result.dart';
+import 'package:gradeflow/os/activities/activity_library.dart';
+import 'package:gradeflow/services/local_activity_library_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/os/activities/activity_session.dart';
@@ -318,6 +321,86 @@ void main() {
     expect(text.maxLines,isNull);
     expect(find.byType(TweenAnimationBuilder<double>),findsNothing);
     expect(tester.takeException(),isNull);
+  });
+
+  test('activity library retains saved sets, validates edits and preserves data after invalid changes', () async {
+    final store=MemoryActivityLibraryStore();
+    final first=ActivityLibrary(store:store);
+    await first.save(title:'Science',source:'Water\nIce\nSteam\nWater');
+    final second=ActivityLibrary(store:store);
+    await second.load();
+    expect(second.items.single.entries,['Water','Ice','Steam']);
+    final id=second.items.single.id;
+    await expectLater(second.save(id:id,title:'Invalid',source:'Only one'),throwsFormatException);
+    expect(second.items.single.title,'Science');
+    await second.save(id:id,title:'States of matter',source:'Solid\nLiquid\nGas');
+    final third=ActivityLibrary(store:store);
+    await third.load();
+    expect(third.items.single.title,'States of matter');
+    await third.remove(id);
+    final fourth=ActivityLibrary(store:store);
+    await fourth.load();
+    expect(fourth.items,isEmpty);
+  });
+
+  testWidgets('saved content can be opened as a wheel and mystery challenges', (tester) async {
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final library=ActivityLibrary();
+    await library.save(title:'Vocabulary',source:'Apple\nBanana\nCherry');
+    final s=ActivitySession([],library:library);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:ActivitiesCentre(session:s))));
+    await tester.tap(find.text('Activity library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use in wheel'));
+    await tester.pumpAndSettle();
+    expect(s.customEntries,['Apple','Banana','Cherry']);
+    expect(s.customWheel,isTrue);
+    await tester.tap(find.text('Saved activities'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use as mystery boxes'));
+    await tester.pumpAndSettle();
+    expect(s.mysteryEntries,['Apple','Banana','Cherry']);
+    await tester.tap(find.text('Box 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Apple'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  test('device activity library isolates fictional teacher accounts and reloads content', () async {
+    SharedPreferences.setMockInitialValues({});
+    ActivityLibrary forOwner(String owner) =>
+      ActivityLibrary(store:LocalActivityLibraryStore(owner));
+    final teacherA=forOwner('fictional-a');
+    final teacherB=forOwner('fictional-b');
+    await teacherA.save(title:'Science words',source:'Ice\nSteam');
+    await teacherB.load();
+    expect(teacherB.items,isEmpty);
+    await teacherB.save(title:'English words',source:'Run\nWalk');
+    final restoredA=forOwner('fictional-a');
+    final restoredB=forOwner('fictional-b');
+    await restoredA.load();
+    await restoredB.load();
+    expect(restoredA.items.single.title,'Science words');
+    expect(restoredA.items.single.entries,['Ice','Steam']);
+    expect(restoredB.items.single.title,'English words');
+    await restoredA.remove(restoredA.items.single.id);
+    final stillB=forOwner('fictional-b');
+    await stillB.load();
+    expect(stillB.items.single.title,'English words');
+  });
+
+  test('corrupted local library is not silently overwritten', () async {
+    const key='activities.library.v1.fictional-corrupt';
+    SharedPreferences.setMockInitialValues({key:'invalid JSON'});
+    final library=ActivityLibrary(store:LocalActivityLibraryStore('fictional-corrupt'));
+    await expectLater(library.load(),throwsFormatException);
+    await expectLater(library.save(title:'New',source:'A\nB'),throwsFormatException);
+    expect((await SharedPreferences.getInstance()).getString(key),'invalid JSON');
   });
 
 }

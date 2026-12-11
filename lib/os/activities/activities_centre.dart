@@ -9,6 +9,7 @@ import 'package:gradeflow/os/activities/activity_artwork.dart';
 import 'package:gradeflow/os/activities/activity_view_state.dart';
 import 'package:gradeflow/os/activities/presentation_audio.dart';
 import 'package:gradeflow/os/activities/presentation_result.dart';
+import 'package:gradeflow/os/activities/activity_library_dialog.dart';
 import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
@@ -219,6 +220,23 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
 
   void _clearSelectionVisual() {
     setState(() { _winner = null; _entrants = []; _rotation = 0; });
+  }
+
+  Future<void> _openLibrary({List<String> initialEntries = const []}) async {
+    if (_busy || _project) return;
+    final selected = await showDialog<ActivityLibrarySelection>(context: context,
+      builder: (_) => Theme(data: _theme, child: ActivityLibraryDialog(library: s.library, initialEntries: initialEntries)));
+    if (!mounted || selected == null) return;
+    final entries = selected.content.entries;
+    if (selected.target == ActivityLibraryTarget.wheel) {
+      if (!s.setCustomEntries(entries.join('\n'))) return;
+      s.setCustomWheel(true);
+      _open(ActivityKind.wheel);
+    } else {
+      s.mysteryEntries = List.unmodifiable(entries);
+      setState(_revealed.clear);
+      _open(ActivityKind.mystery);
+    }
   }
 
   Future<void> _editWheelEntries() async {
@@ -463,6 +481,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       ]),
     ),
     const SizedBox(height: 12),
+    _button('Activity library', () => _openLibrary(), icon: Icons.library_books_outlined),
+    const SizedBox(height: 12),
     for (final category in const ['SELECT', 'ORGANISE', 'PLAY']) ...[
       Text(category, style: TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
       const SizedBox(height: 7),
@@ -568,7 +588,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               onSelected: _busy ? null : (_) { s.setCustomWheel(false); _clearSelectionVisual(); }),
             ChoiceChip(label: const Text('Custom entries'), selected: _customWheel,
               onSelected: _busy ? null : (_) { s.setCustomWheel(true); _clearSelectionVisual(); }),
-            if (_customWheel) _button('Edit entries', _busy ? null : _editWheelEntries, icon: Icons.edit_outlined),
+            if (_customWheel) ...[
+              _button('Edit entries', _busy ? null : _editWheelEntries, icon: Icons.edit_outlined),
+              _button('Saved activities', _busy ? null : () => _openLibrary(initialEntries: s.customEntries), icon: Icons.library_books_outlined),
+            ],
           ],
           if (race) ...[
             DropdownButton<ActivityRaceTheme>(value: _raceTheme,
@@ -874,23 +897,27 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   Widget _mystery(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     _heading('Mystery challenges', 'Choose a number to reveal a speaking task.'),
     const SizedBox(height: 14),
-    if (!_project) _button('Reset boxes', () => setState(_revealed.clear), icon: Icons.refresh),
+    if (!_project) Wrap(spacing:8,runSpacing:8,children:[
+      _button('Reset boxes', () => setState(_revealed.clear), icon: Icons.refresh),
+      _button('Saved activities', () => _openLibrary(initialEntries:s.mysteryEntries??_challenges), icon:Icons.library_books_outlined),
+      if (s.mysteryEntries!=null) _button('Default challenges', () => setState((){s.mysteryEntries=null;_revealed.clear();})),
+    ]),
     const SizedBox(height: 14),
     LayoutBuilder(builder: (context, box) {
       final cols = narrow ? 2 : 3;
       final width = (box.maxWidth - (cols - 1) * 12) / cols;
       return Wrap(spacing: 12, runSpacing: 12, children: [
-        for (var i = 0; i < _challenges.length; i++) SizedBox(width: width, child: InkWell(
+        for (var i = 0; i < (s.mysteryEntries??_challenges).length; i++) SizedBox(width: width, child: InkWell(
           onTap: () => setState(() => _revealed.add(i)),
           child: _card(SizedBox(height: narrow ? 150 : 180, child: Center(child:
-            _revealed.contains(i) ? Text(_challenges[i], textAlign: TextAlign.center,
+            _revealed.contains(i) ? Text((s.mysteryEntries??_challenges)[i], textAlign: TextAlign.center,
               style: TextStyle(color: _ink, fontSize: narrow ? 18 : 24, fontWeight: FontWeight.bold))
               : Column(mainAxisSize: MainAxisSize.min, children: [
                 SizedBox(width: 110, height: 72, child: ClipRRect(borderRadius: BorderRadius.circular(14),
                   child: CustomPaint(painter: ActivityArtwork(ActivityKind.mystery)))),
                 const SizedBox(height: 8),
                 Text('Box ${i + 1}', style: TextStyle(color: _ink, fontSize: 24, fontWeight: FontWeight.w800)),
-              ]))), border: activityPalette[i]),
+              ]))), border: activityPalette[i % activityPalette.length]),
         )),
       ]);
     }),

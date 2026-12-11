@@ -2,14 +2,18 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/os/activities/activity_view_state.dart';
+import 'package:gradeflow/os/activities/activity_library.dart';
 
 enum ActivityNames { english, chinese, both, numbers }
 enum ActivityAppearance { followApp, light, dark }
 
 /// Lesson-local state. IDs are never presented as student labels.
 class ActivitySession extends ChangeNotifier {
-  ActivitySession(List<Student> roster, {Random? random})
-      : _random = random ?? Random(), students = List.unmodifiable(roster);
+  ActivitySession(List<Student> roster, {Random? random, ActivityLibrary? library})
+      : _random = random ?? Random(), students = List.unmodifiable(roster),
+        library = library ?? ActivityLibrary();
+  final ActivityLibrary library;
+  List<String>? mysteryEntries;
   final Random _random;
   final List<Student> students;
   ActivityNames names = ActivityNames.english;
