@@ -34,8 +34,9 @@ const _tools = <(_Activity, IconData, String, String, String)>[
 
 /// Projector-safe activities. Only names or seat numbers are shown.
 class ActivitiesCentre extends StatefulWidget {
-  const ActivitiesCentre({super.key, required this.session});
+  const ActivitiesCentre({super.key, required this.session, this.workspaceWallpaper = false});
   final ActivitySession session;
+  final bool workspaceWallpaper;
   @override
   State<ActivitiesCentre> createState() => _ActivitiesCentreState();
 }
@@ -380,7 +381,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
 
   Widget _workspace({required bool stage}) => Theme(
     data: _theme,
-    child: ColoredBox(key: const ValueKey('activities-background'), color: _bg,
+    child: ColoredBox(key: const ValueKey('activities-background'),
+      color: !stage && widget.workspaceWallpaper ? _bg.withValues(alpha: .76) : _bg,
       child: LayoutBuilder(builder: (context, constraints) {
         final narrow = constraints.maxWidth < 700;
         return Column(children: [

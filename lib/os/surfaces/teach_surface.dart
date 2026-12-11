@@ -33,16 +33,28 @@ import 'package:gradeflow/screens/teacher_whiteboard_screen.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/student_service.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
 class TeachSurface extends StatefulWidget {
-  const TeachSurface({super.key});
+  const TeachSurface({super.key, this.openActivities = false});
+  final bool openActivities;
 
   @override
   State<TeachSurface> createState() => _TeachSurfaceState();
 }
 
 class _TeachSurfaceState extends State<TeachSurface> {
-  _TeachTool _activeTool = _TeachTool.timer;
+  late _TeachTool _activeTool = widget.openActivities ? _TeachTool.groups : _TeachTool.timer;
+  final _workspacePointer = ValueNotifier<Offset?>(null);
+
+  @override
+  void didUpdateWidget(covariant TeachSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.openActivities != widget.openActivities) {
+      _activeTool = widget.openActivities ? _TeachTool.groups : _TeachTool.timer;
+    }
+  }
   String? _observedClassId;
   String? _observedOwner;
   ActivitySession? _activities;
@@ -98,6 +110,7 @@ class _TeachSurfaceState extends State<TeachSurface> {
   void dispose() {
     _activities?.dispose();
     _pollQuestionCtrl.dispose();
+    _workspacePointer.dispose();
     super.dispose();
   }
 
@@ -128,31 +141,33 @@ class _TeachSurfaceState extends State<TeachSurface> {
     final presenterMode =
         Provider.of<GradeFlowOSController?>(context)?.presenterMode ?? false;
 
+    final appearance = context.watch<TeacherAppearanceController?>();
+    final wallpaper = TeacherAppearanceController.hasVisibleAmbient(appearance);
+    // The teacher explicitly wants the saved wallpaper in this workspace.
+    // The underlying OS privacy policy stays unchanged. Fullscreen activities
+    // use their own opaque stage; the whiteboard keeps its writing canvas.
     return Scaffold(
-      backgroundColor: teachBg,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
+      backgroundColor: wallpaper ? Theme.of(context).scaffoldBackgroundColor : teachBg,
+      body: Stack(fit: StackFit.expand, children: [
+        if (wallpaper) TeacherAppearanceOverlay(
+          key: const ValueKey('teach-workspace-wallpaper'), pointer: _workspacePointer),
+        SafeArea(
+          child: Column(children: [
             _TeachToolbar(
-              activeTool: _activeTool,
-              presenterMode: presenterMode,
+              activeTool: _activeTool, presenterMode: presenterMode,
+              className: _activeClass?.className, studentCount: _roster.length,
               onToolSelected: (t) => setState(() => _activeTool = t),
+              onHome: presenterMode ? () => context.go(AppRoutes.osHome) : _exitTeachMode,
               onExit: _exitTeachMode,
             ),
-            if (_activeClass != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-                child: _TeachContextStrip(
-                  className: _activeClass!.className,
-                  studentCount: _roster.length,
-                ),
-              ),
-            const SizedBox(height: 6),
-            Expanded(child: _buildSurfaceBody(context)),
-          ],
+            Expanded(child: ColoredBox(
+              color: wallpaper && _activeTool != _TeachTool.groups
+                ? teachBg.withValues(alpha: .60) : Colors.transparent,
+              child: _buildSurfaceBody(context, wallpaper),
+            )),
+          ]),
         ),
-      ),
+      ]),
     );
   }
 
@@ -220,9 +235,9 @@ class _TeachSurfaceState extends State<TeachSurface> {
         _TeachTool.groups || _TeachTool.seating => true,
       };
 
-  Widget _buildSurfaceBody(BuildContext context) {
+  Widget _buildSurfaceBody(BuildContext context, bool wallpaper) {
     if (!_requiresClassContext) {
-      return _buildToolArea(context);
+      return _buildToolArea(context, wallpaper);
     }
 
     if (_loadingContext) {
@@ -235,7 +250,7 @@ class _TeachSurfaceState extends State<TeachSurface> {
         icon: Icons.class_outlined,
         title: 'No class selected',
         subtitle:
-            'Open a class workspace first, then enter Teach Mode to use the live roster, group picker, and quick poll.',
+            'Open a class workspace first, then enter Teach Mode to use the live roster and Activities Centre.',
         primaryLabel: 'Open classes',
         onPrimary: () => context.go(AppRoutes.osClasses),
         secondaryLabel: 'Back home',
@@ -256,19 +271,20 @@ class _TeachSurfaceState extends State<TeachSurface> {
       );
     }
 
-    return _buildToolArea(context);
+    return _buildToolArea(context, wallpaper);
   }
 
-  Widget _buildToolArea(BuildContext context) {
+  Widget _buildToolArea(BuildContext context, bool wallpaper) {
     switch (_activeTool) {
       case _TeachTool.whiteboard:
         return const _WhiteboardContainer();
       case _TeachTool.timer:
-        return const ClassroomTimer(fullPage: true, embedded: true);
+        return ClassroomTimer(fullPage: true, embedded: true, workspaceWallpaper: wallpaper);
       case _TeachTool.groups:
         return ActivitiesCentre(
           key: ValueKey('teach-activities-${_activeClass!.classId}'),
           session: _activities!,
+          workspaceWallpaper: wallpaper,
         );
       case _TeachTool.seating:
         return _TeachSeatingTool(
@@ -354,258 +370,64 @@ enum _PollMode { abcd, yesNo }
 
 class _TeachToolbar extends StatelessWidget {
   const _TeachToolbar({
-    required this.activeTool,
-    this.presenterMode = false,
-    required this.onToolSelected,
-    required this.onExit,
+    required this.activeTool, required this.presenterMode,
+    required this.className, required this.studentCount,
+    required this.onToolSelected, required this.onHome, required this.onExit,
   });
-
   final _TeachTool activeTool;
   final bool presenterMode;
+  final String? className;
+  final int studentCount;
   final ValueChanged<_TeachTool> onToolSelected;
+  final VoidCallback onHome;
   final VoidCallback onExit;
-
+  static const tools = [
+    (_TeachTool.groups, Icons.games_outlined, 'Activities'),
+    (_TeachTool.timer, Icons.timer_outlined, 'Timer'),
+    (_TeachTool.poll, Icons.how_to_vote_outlined, 'Poll'),
+    (_TeachTool.seating, Icons.event_seat_rounded, 'Seating'),
+    (_TeachTool.whiteboard, Icons.draw_rounded, 'Board'),
+  ];
   @override
   Widget build(BuildContext context) {
-    const bg = Color(0xCC101820);
-    const activeText = OSColors.teachAccent;
-    const inactiveText = Color(0xFF7A8FA8);
-
-    return Container(
-      height: 52,
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: OSRadius.pillBr,
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.07),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          // Mode label
-          Padding(
-            padding: const EdgeInsets.only(left: 14, right: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.cast_for_education_rounded,
-                  size: 14,
-                  color: activeText,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  presenterMode ? 'PRESENTER' : 'TEACH',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: activeText,
-                    letterSpacing: 0,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          Container(
-            width: 1,
-            height: 22,
-            color: Colors.white.withValues(alpha: 0.1),
-            margin: const EdgeInsets.symmetric(horizontal: 8),
-          ),
-
-          // Tool buttons
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _ToolButton(
-                    icon: Icons.draw_rounded,
-                    label: 'Board',
-                    tool: _TeachTool.whiteboard,
-                    active: activeTool,
-                    onTap: onToolSelected,
-                  ),
-                  _ToolButton(
-                    icon: Icons.event_seat_rounded,
-                    label: 'Seating',
-                    tool: _TeachTool.seating,
-                    active: activeTool,
-                    onTap: onToolSelected,
-                  ),
-                  _ToolButton(
-                    icon: Icons.timer_outlined,
-                    label: 'Timer',
-                    tool: _TeachTool.timer,
-                    active: activeTool,
-                    onTap: onToolSelected,
-                  ),
-                  _ToolButton(
-                    icon: Icons.games_outlined,
-                    label: 'Activities',
-                    tool: _TeachTool.groups,
-                    active: activeTool,
-                    onTap: onToolSelected,
-                  ),
-                  _ToolButton(
-                    icon: Icons.how_to_vote_outlined,
-                    label: 'Poll',
-                    tool: _TeachTool.poll,
-                    active: activeTool,
-                    onTap: onToolSelected,
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Exit button
-          GestureDetector(
-            key: const ValueKey('teach-toolbar-exit-btn'),
-            onTap: onExit,
-            child: Container(
-              margin: const EdgeInsets.only(right: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.07),
-                borderRadius: OSRadius.pillBr,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.close_rounded, size: 13, color: inactiveText),
-                  const SizedBox(width: 4),
-                  Text(
-                    presenterMode ? 'Exit presenter' : 'Exit',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: inactiveText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ToolButton extends StatelessWidget {
-  const _ToolButton({
-    required this.icon,
-    required this.label,
-    required this.tool,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final _TeachTool tool;
-  final _TeachTool active;
-  final ValueChanged<_TeachTool> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final isActive = tool == active;
-    const activeText = OSColors.teachAccent;
-    const inactiveText = Color(0xFF7A8FA8);
-
-    return GestureDetector(
-      onTap: () => onTap(tool),
-      child: AnimatedContainer(
-        duration: OSMotion.fast,
-        margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: isActive
-              ? activeText.withValues(alpha: 0.12)
-              : Colors.transparent,
-          borderRadius: OSRadius.pillBr,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: isActive ? activeText : inactiveText,
-            ),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                color: isActive ? activeText : inactiveText,
-              ),
+    final selected = tools.firstWhere((tool) => tool.$1 == activeTool);
+    return SizedBox(
+      key: const ValueKey('teach-compact-toolbar'), height: 48,
+      child: ColoredBox(color: const Color(0xee152235), child: Row(children: [
+        IconButton(key: const ValueKey('teach-toolbar-home-btn'),
+          tooltip: presenterMode ? 'Presenter Home' : 'Back to workspace',
+          onPressed: onHome,
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20)),
+        PopupMenuButton<_TeachTool>(
+          key: const ValueKey('teach-tool-menu'), tooltip: 'Switch teaching tool',
+          initialValue: activeTool, onSelected: onToolSelected,
+          itemBuilder: (_) => [
+            for (final tool in tools) PopupMenuItem(
+              key: ValueKey('teach-menu-${tool.$1.name}'), value: tool.$1,
+              child: Row(children: [
+                Icon(tool.$2, size: 20), const SizedBox(width: 10),
+                Expanded(child: Text(tool.$3)),
+                if (activeTool == tool.$1) const Icon(Icons.check_rounded, size: 18),
+              ]),
             ),
           ],
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(selected.$2, size: 18, color: OSColors.teachAccent),
+              const SizedBox(width: 6),
+              Text(selected.$3, style: const TextStyle(color: Colors.white,
+                fontWeight: FontWeight.w700, fontSize: 14)),
+              const Icon(Icons.expand_more_rounded, color: Colors.white70, size: 18),
+            ])),
         ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// WHITEBOARD CONTAINER
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _TeachContextStrip extends StatelessWidget {
-  const _TeachContextStrip({
-    required this.className,
-    required this.studentCount,
-  });
-
-  final String className;
-  final int studentCount;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: const Color(0xCC101820),
-        borderRadius: OSRadius.pillBr,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.class_rounded,
-            size: 14,
-            color: OSColors.teachAccent,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              className,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            '$studentCount students',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: Colors.white.withValues(alpha: 0.72),
-            ),
-          ),
-        ],
-      ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(className == null ? 'No class selected' : '$className · $studentCount students',
+          maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white70, fontSize: 12))),
+        IconButton(key: const ValueKey('teach-toolbar-exit-btn'),
+          tooltip: presenterMode ? 'Exit presenter' : 'Exit', onPressed: onExit,
+          icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20)),
+      ])),
     );
   }
 }
