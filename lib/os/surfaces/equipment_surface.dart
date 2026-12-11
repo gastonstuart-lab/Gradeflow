@@ -13,13 +13,14 @@ import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 import 'package:provider/provider.dart';
 
-enum _TeacherFlowStep { reserve, collect, returnDevices }
+enum _TeacherFlowStep { reserve, collect, assign, returnDevices }
 
 class EquipmentSurface extends StatefulWidget {
   /// Demo/local-only Equipment prototype gate. Production builds fail closed
   /// until multi-teacher backend rules, custom-claim roles and device checks
   /// are explicitly provisioned.
-  static const bool demoRouteAvailable = GradeFlowExistingProjectPreview.enabled;
+  static const bool demoRouteAvailable =
+      GradeFlowExistingProjectPreview.enabled;
 
   const EquipmentSurface({
     super.key,
@@ -47,7 +48,6 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
   int _quantity = 10;
   String? _selectedClassId;
   String? _activeBookingId;
-  String? _selectedLeadStudentId;
   EquipmentReturnCondition _returnCondition = EquipmentReturnCondition.good;
 
   final TextEditingController _notesCtrl = TextEditingController();
@@ -120,54 +120,55 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-            const Text(
-              'Camera QR scanning uses device labels only (GF-EQ:<deviceId>) — zero student PII is ever stored in QR codes.',
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: OSColors.blue.withValues(alpha: 0.4)),
+              const Text(
+                'Camera QR scanning uses device labels only (GF-EQ:<deviceId>) — zero student PII is ever stored in QR codes.',
               ),
-              child: const Row(
-                children: [
-                  Icon(Icons.qr_code_scanner_rounded, size: 28),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Browser / headless preview camera permission unavailable — choose a nearby cart label below or type the label manually.',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (candidates.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text(
-                booking != null
-                    ? 'Quick scan from ${booking.resourceType.pluralLabel} cart:'
-                    : 'Quick scan returned unit:',
-                style: Theme.of(dialogContext).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final item in candidates.take(6))
-                    ActionChip(
-                      key: ValueKey('camera-sim-chip-${item.deviceId}'),
-                      label: Text('${item.label} (${item.slotLabel})'),
-                      onPressed: () =>
-                          Navigator.pop(dialogContext, item.qrPayload),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(12),
+                  border:
+                      Border.all(color: OSColors.blue.withValues(alpha: 0.4)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.qr_code_scanner_rounded, size: 28),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Browser / headless preview camera permission unavailable — choose a nearby cart label below or type the label manually.',
+                        style: TextStyle(fontSize: 13),
+                      ),
                     ),
-                ],
+                  ],
+                ),
               ),
+              if (candidates.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  booking != null
+                      ? 'Quick scan from ${booking.resourceType.pluralLabel} cart:'
+                      : 'Quick scan returned unit:',
+                  style: Theme.of(dialogContext).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in candidates.take(6))
+                      ActionChip(
+                        key: ValueKey('camera-sim-chip-${item.deviceId}'),
+                        label: Text('${item.label} (${item.slotLabel})'),
+                        onPressed: () =>
+                            Navigator.pop(dialogContext, item.qrPayload),
+                      ),
+                  ],
+                ),
+              ],
             ],
-          ],
           ),
         ),
         actions: [
@@ -257,60 +258,45 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
 
     final user = auth.currentUser;
     final teacherId = user?.userId ?? 'fictional-teacher';
-    final teacherName =
-        (user?.fullName.trim().isNotEmpty ?? false) ? user!.fullName : 'Teacher';
+    final teacherName = (user?.fullName.trim().isNotEmpty ?? false)
+        ? user!.fullName
+        : 'Teacher';
 
     final classes = classService.activeClasses;
-    final Class? selectedClass = classes
-            .where((c) => c.classId == _selectedClassId)
-            .firstOrNull ??
-        classes.firstOrNull;
-    if (selectedClass != null && _loadedRosterClassId != selectedClass.classId) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _ensureRosterLoaded(selectedClass.classId);
-      });
-    }
-
+    final Class? selectedClass =
+        classes.where((c) => c.classId == _selectedClassId).firstOrNull ??
+            classes.firstOrNull;
     final dayBookings = equipment.bookings
         .where((b) =>
+            b.teacherId == teacherId &&
             b.dateKey == _dateKey &&
             b.status != EquipmentBookingStatus.cancelled &&
             b.status != EquipmentBookingStatus.completed)
         .toList(growable: false);
 
     final activeBooking = equipment.bookings
-            .where((b) => b.bookingId == _activeBookingId)
+            .where((b) =>
+                b.teacherId == teacherId && b.bookingId == _activeBookingId)
             .firstOrNull ??
         dayBookings.firstOrNull ??
         equipment.bookings
             .where(
               (b) =>
-                  b.status == EquipmentBookingStatus.reserved ||
-                  b.status == EquipmentBookingStatus.active ||
-                  b.status == EquipmentBookingStatus.overdue,
+                  b.teacherId == teacherId &&
+                  (b.status == EquipmentBookingStatus.reserved ||
+                      b.status == EquipmentBookingStatus.active ||
+                      b.status == EquipmentBookingStatus.overdue),
             )
             .firstOrNull;
-    if (activeBooking != null && _loadedRosterClassId != activeBooking.classId) {
+    if (_step == _TeacherFlowStep.assign &&
+        activeBooking != null &&
+        _loadedRosterClassId != activeBooking.classId) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _ensureRosterLoaded(activeBooking.classId);
       });
     }
 
     final roster = studentService.students;
-    final Student leadStudent =
-        roster.where((s) => s.studentId == _selectedLeadStudentId).firstOrNull ??
-            roster.firstOrNull ??
-            Student(
-              studentId: 'fictional-stu-01',
-              chineseName: '林子軒',
-              englishFirstName: 'Ethan',
-              englishLastName: 'Lin',
-              seatNo: '01',
-              classId: activeBooking?.classId ?? 'fictional-j2a',
-              createdAt: DateTime(2026, 9, 1),
-              updatedAt: DateTime(2026, 9, 1),
-            );
-
     return Scaffold(
       backgroundColor: TeacherAppearanceOverlay.scaffoldColor(
         context,
@@ -352,7 +338,6 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                           _activeBookingId = activeBooking.bookingId;
                           _step = _TeacherFlowStep.collect;
                         });
-                        _ensureRosterLoaded(activeBooking.classId);
                       },
                       onReturn: () {
                         setState(() {
@@ -361,7 +346,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                         });
                       },
                       onCancel: activeBooking.outstandingCount == 0 &&
-                              activeBooking.status == EquipmentBookingStatus.reserved
+                              activeBooking.status ==
+                                  EquipmentBookingStatus.reserved
                           ? () => _setFeedback(
                                 equipment.cancelBooking(
                                   bookingId: activeBooking.bookingId,
@@ -394,8 +380,14 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                         dark: dark,
                         equipment: equipment,
                         booking: activeBooking,
+                        teacherId: teacherId,
+                        teacherName: teacherName,
+                      ),
+                    _TeacherFlowStep.assign => _buildAssignStep(
+                        dark: dark,
+                        equipment: equipment,
+                        booking: activeBooking,
                         roster: roster,
-                        leadStudent: leadStudent,
                         teacherId: teacherId,
                         teacherName: teacherName,
                       ),
@@ -560,12 +552,21 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           onSelected: (_) => setState(() => _step = _TeacherFlowStep.collect),
         ),
         ChoiceChip(
+          key: const ValueKey('equipment-step-assign'),
+          avatar: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+          label: const Text('3. Assign in class'),
+          selected: _step == _TeacherFlowStep.assign,
+          onSelected: (activeBooking?.outstandingCount ?? 0) > 0
+              ? (_) => setState(() => _step = _TeacherFlowStep.assign)
+              : null,
+        ),
+        ChoiceChip(
           key: const ValueKey('equipment-step-return'),
           avatar: const Icon(Icons.assignment_returned_outlined, size: 17),
           label: Text(
             activeBooking == null
-                ? '3. Return'
-                : '3. Return (${activeBooking.returnedDeviceIds.length} of ${activeBooking.checkedOutDeviceIds.length})',
+                ? '4. Return'
+                : '4. Return (${activeBooking.returnedDeviceIds.length} of ${activeBooking.checkedOutDeviceIds.length})',
           ),
           selected: _step == _TeacherFlowStep.returnDevices,
           onSelected: (_) =>
@@ -622,7 +623,6 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                   ],
             onChanged: (val) {
               setState(() => _selectedClassId = val);
-              _ensureRosterLoaded(val);
             },
           ),
           const SizedBox(height: 12),
@@ -716,7 +716,6 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                   // Teacher path: Reserve -> straight to Collect for that booking!
                   _step = _TeacherFlowStep.collect;
                 });
-                _ensureRosterLoaded(res.booking!.classId);
                 _notesCtrl.clear();
               }
               _setFeedback(res);
@@ -736,17 +735,16 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     required bool dark,
     required EquipmentService equipment,
     required EquipmentBooking? booking,
-    required List<Student> roster,
-    required Student leadStudent,
     required String teacherId,
     required String teacherName,
   }) {
     final openBookings = equipment.bookings
         .where(
           (b) =>
-              b.status == EquipmentBookingStatus.reserved ||
-              b.status == EquipmentBookingStatus.active ||
-              b.status == EquipmentBookingStatus.overdue,
+              b.teacherId == teacherId &&
+              (b.status == EquipmentBookingStatus.reserved ||
+                  b.status == EquipmentBookingStatus.active ||
+                  b.status == EquipmentBookingStatus.overdue),
         )
         .toList(growable: false);
     final availableCandidates = booking == null
@@ -763,7 +761,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           : 'Step 2 · Collect for ${booking.className} (P${booking.period})',
       subtitle: booking == null
           ? 'Reserve devices in Step 1 first to begin collecting.'
-          : '${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity} collected · Scan hardware QR, assign 1 lead pupil, repeat.',
+          : '${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity} collected · Scan each device now. Assign students in class.',
       trailing: booking != null && booking.checkedOutDeviceIds.isNotEmpty
           ? FilledButton.tonalIcon(
               key: const ValueKey('equipment-go-return-btn'),
@@ -775,8 +773,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           : null,
       child: openBookings.isEmpty
           ? OutlinedButton.icon(
-              onPressed: () =>
-                  setState(() => _step = _TeacherFlowStep.reserve),
+              onPressed: () => setState(() => _step = _TeacherFlowStep.reserve),
               icon: const Icon(Icons.arrow_back_rounded, size: 18),
               label: const Text('Go to Step 1 · Pick a period & reserve'),
             )
@@ -804,45 +801,10 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     ],
                     onChanged: (id) {
                       setState(() => _activeBookingId = id);
-                      final found =
-                          openBookings.where((b) => b.bookingId == id).firstOrNull;
-                      if (found != null) _ensureRosterLoaded(found.classId);
                     },
                   ),
                   const SizedBox(height: 12),
                 ],
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('equipment-lead-student-select'),
-                  initialValue: leadStudent.studentId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Lead pupil for next device',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: roster.isEmpty
-                      ? [
-                          DropdownMenuItem(
-                            value: leadStudent.studentId,
-                            child: Text(
-                              '${leadStudent.englishFullName} (${leadStudent.chineseName})',
-                            ),
-                          ),
-                        ]
-                      : [
-                          for (final stu in roster)
-                            DropdownMenuItem(
-                              value: stu.studentId,
-                              child: Text(
-                                stu.chineseName.trim().isNotEmpty
-                                    ? '${stu.englishFullName} (${stu.chineseName})'
-                                    : stu.englishFullName,
-                              ),
-                            ),
-                        ],
-                  onChanged: (id) => setState(() => _selectedLeadStudentId = id),
-                ),
-                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -850,7 +812,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                         key: const ValueKey('equipment-checkout-qr-input'),
                         controller: _checkoutQrCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Scan or enter device label (e.g. GF-EQ:IPAD-01)',
+                          labelText:
+                              'Scan or enter device label (e.g. GF-EQ:IPAD-01)',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -875,10 +838,9 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                   onPressed: booking == null
                       ? null
                       : () {
-                          final res = equipment.checkoutWithStudent(
+                          final res = equipment.checkoutDeviceToBooking(
                             bookingId: booking.bookingId,
                             qrOrDeviceInput: _checkoutQrCtrl.text,
-                            leadStudent: leadStudent,
                             actorTeacherId: teacherId,
                             actorTeacherName: teacherName,
                           );
@@ -886,9 +848,10 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                           _setFeedback(res);
                         },
                   icon: const Icon(Icons.qr_code_2_rounded),
-                  label: const Text('Collect & assign to lead pupil'),
+                  label: const Text('Collect device'),
                 ),
-                if (booking != null && booking.checkedOutDeviceIds.isNotEmpty) ...[
+                if (booking != null &&
+                    booking.checkedOutDeviceIds.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Text(
                     'Collected in this booking (${booking.checkedOutDeviceIds.length} of ${booking.requestedQuantity}):',
@@ -910,6 +873,75 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                 ],
               ],
             ),
+    );
+  }
+
+  Widget _buildAssignStep({
+    required bool dark,
+    required EquipmentService equipment,
+    required EquipmentBooking? booking,
+    required List<Student> roster,
+    required String teacherId,
+    required String teacherName,
+  }) {
+    final outstanding = booking?.checkedOutDeviceIds
+            .where((id) => !booking.returnedDeviceIds.contains(id))
+            .toList() ??
+        const <String>[];
+    final classmates =
+        roster.where((student) => student.classId == booking?.classId).toList();
+    return _SectionCard(
+      dark: dark,
+      title: 'Step 3: Assign in class',
+      subtitle: 'Collect first. Then select one lead student per device.',
+      child: booking == null || outstanding.isEmpty
+          ? const Text('No collected devices to assign yet.')
+          : classmates.isEmpty
+              ? const Text(
+                  'No students loaded for this class. You can still return devices.')
+              : Column(
+                  children: [
+                    for (final id in outstanding)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey('equipment-assign-$id'),
+                          isExpanded: true,
+                          initialValue: classmates.any((s) =>
+                                  s.studentId ==
+                                  booking.studentAssignments[id]?.studentId)
+                              ? booking.studentAssignments[id]?.studentId
+                              : null,
+                          decoration: InputDecoration(
+                            labelText: '$id lead student',
+                            border: const OutlineInputBorder(),
+                          ),
+                          items: [
+                            for (final student in classmates)
+                              DropdownMenuItem(
+                                value: student.studentId,
+                                child: Text(
+                                    student.englishFullName.trim().isNotEmpty
+                                        ? student.englishFullName
+                                        : student.chineseName),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            final student = classmates
+                                .firstWhere((s) => s.studentId == value);
+                            _setFeedback(equipment.assignCollectedDevice(
+                              bookingId: booking.bookingId,
+                              deviceId: id,
+                              student: student,
+                              actorTeacherId: teacherId,
+                              actorTeacherName: teacherName,
+                            ));
+                          },
+                        ),
+                      ),
+                  ],
+                ),
     );
   }
 
@@ -935,8 +967,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     return _SectionCard(
       dark: dark,
       title: booking == null
-          ? 'Step 3 · Return devices'
-          : 'Step 3 · Return · $returnedCount of $totalOut returned',
+          ? 'Step 4: Return devices'
+          : 'Step 4: Return · $returnedCount of $totalOut returned',
       subtitle:
           'Confirm each device is placed into its exact charging slot. Locked or damaged units are quarantined automatically.',
       child: Column(
@@ -964,7 +996,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                     '${item.label} → Required slot: ${item.cartName} · ${item.slotLabel}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  subtitle: Text('Lead pupil: ${item.leadStudentName ?? 'Assigned'}'),
+                  subtitle: Text(
+                      'Lead pupil: ${item.leadStudentName ?? 'Not assigned'}'),
                   trailing: TextButton(
                     onPressed: () {
                       setState(() {
@@ -1057,7 +1090,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                 _returnQrCtrl.clear();
                 _returnSlotCtrl.clear();
                 _returnIssueCtrl.clear();
-                setState(() => _returnCondition = EquipmentReturnCondition.good);
+                setState(
+                    () => _returnCondition = EquipmentReturnCondition.good);
               }
               _setFeedback(res);
             },
@@ -1142,7 +1176,8 @@ class _RepairsAndCustodySheet extends StatelessWidget {
                         '${item.condition.label} · ${item.issueNote ?? ''}',
                       ),
                       trailing: FilledButton(
-                        key: ValueKey('equipment-admin-repair-${item.deviceId}'),
+                        key:
+                            ValueKey('equipment-admin-repair-${item.deviceId}'),
                         onPressed: () {
                           final res = equipment.adminSetDeviceStatus(
                             actor: user,
@@ -1167,7 +1202,8 @@ class _RepairsAndCustodySheet extends StatelessWidget {
               ListTile(
                 dense: true,
                 title: Text(ev.detail),
-                subtitle: Text('${ev.actorTeacherName} · ${ev.action.toUpperCase()}'),
+                subtitle:
+                    Text('${ev.actorTeacherName} · ${ev.action.toUpperCase()}'),
               ),
           ],
         ),
@@ -1267,7 +1303,8 @@ class _NextBookingHero extends StatelessWidget {
                       : Icons.qr_code_scanner_rounded,
                   size: 18,
                 ),
-                label: Text(hasCollected ? 'Return devices' : 'Collect devices'),
+                label:
+                    Text(hasCollected ? 'Return devices' : 'Collect devices'),
               ),
               if (onCancel != null)
                 TextButton(
