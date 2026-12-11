@@ -1,5 +1,15 @@
 # GradeFlow / InstructOS handover
 
+## Controlled release phase — 11 December 2026 (Taiwan)
+
+Owner directed continued work from existing checkpoint, resolve concrete failures only, finish booking/collection/custody/return verification, preserve integrations/designs, reuse evidence, conserve credits and identify genuine blockers. No scope expansion, paid infrastructure, merge or production deployment without approval.
+
+**Current draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** head `ba665da69e8ca376cc5bb66b384456eb6213702b`. Authenticated staging checkpoint `b874b55d` adapter 48754327743 passed; combined 48754327709, appearance 48754327706 and screen 48754328138 failed solely on the same FirebaseService ambiguous import (jobs 149877762495, 149877762410, 149877764253). Combined source reconciliation itself passed (tree `5de81e384ccc362fee3cee323180242a7cb7d932`). Corrected one line in authenticated_equipment_gateway.dart: import firebase_core with show Firebase. Expected-head non-forced fast-forward; no workflow behavior, tests or approved design changed. [PR correction](https://github.com/gastonstuart-lab/Gradeflow/pull/243#issuecomment-7616557884).
+
+Current exact-head checks: Synthetic Equipment consolidated acceptance 48757908477: in_progress; Teacher appearance PR checks 48757908355: in_progress; Synthetic equipment screen pilot 48757908553: in_progress; Equipment shared booking adapter checks 48757908344: in_progress. Reconciliation passed in combined job 149889994407. Do not start redundant audits/builds or modify application while this CI runs absent a demonstrated failure. Prior all-green `4569ec94` remains valid evidence for isolated booking/custody/return and its pinned integrated source, not for the newly authenticated path. Once current checks conclude, use the actual job logs and fix only specific failures.
+
+Remaining release gates: actual hosted authenticated staging (entry not registered in production; separate staging packaging and authorized project operations required), real Auth/session transitions and grant/index checks, physical QR/print and browser text entry, owner design acceptance and final latest-main runtime verification. No project provisioning, production access, live data, merge/deploy, Codex or Work usage this turn. No additional feature development. Local Windows worktree not freshly inspected.
+
 ## Owner-approved authenticated Equipment staging implementation — 11 December 2026 (Taiwan)
 
 **Current draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** head `b874b55d8a335701cddb51652024fe46321c6261`, non-forced expected-head fast-forward from fully verified `4569ec946e33ba1584d69aac8af73d927c37f030`. Stuart explicitly approved the bounded staging implementation in chat, NOT deployment/provisioning/production. All-green predecessor remains recoverable.
