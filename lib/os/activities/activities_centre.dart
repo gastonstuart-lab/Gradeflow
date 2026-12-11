@@ -10,6 +10,11 @@ import 'package:gradeflow/os/activities/activity_view_state.dart';
 import 'package:gradeflow/os/activities/presentation_audio.dart';
 import 'package:gradeflow/os/activities/presentation_result.dart';
 import 'package:gradeflow/os/activities/activity_library_dialog.dart';
+import 'package:gradeflow/os/activities/quiz_arena.dart';
+import 'package:gradeflow/os/activities/team_identity.dart';
+import 'package:gradeflow/os/activities/team_identity_dialog.dart';
+import 'package:gradeflow/os/activities/team_badge.dart';
+import 'package:gradeflow/os/activities/competition_leaderboard.dart';
 import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
@@ -29,6 +34,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   final _stage = PresentationStageController();
   bool get _project => _stage.visible;
   final _audio = PresentationAudio();
+  final _workspaceScroll = ScrollController();
+  final _stageScroll = ScrollController();
   ActivityRaceTheme _raceTheme = ActivityRaceTheme.ducks;
   bool _arenaView = true;
   bool _busy = false;
@@ -141,6 +148,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _stage.dispose();
     _animation.dispose();
     _audio.dispose();
+    _workspaceScroll.dispose();
+    _stageScroll.dispose();
     super.dispose();
   }
 
@@ -213,7 +222,15 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   bool get _teamSelection => _activity == ActivityKind.race && _teamRace;
   List<String> get _selectionCandidates => _customWheel ? s.customCandidates :
     _teamSelection ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
-  String _entryLabel(String id) => _customWheel || _teamSelection ? id : s.label(id);
+  String _entryLabel(String id) {
+    if (_customWheel) return id;
+    if (_teamSelection) {
+      final index = int.tryParse(id.substring(5));
+      if(index!=null&&index>0&&index<=s.teams.length)return s.teamName(index-1);
+      return id;
+    }
+    return s.label(id);
+  }
   int get _selectionCount => _customWheel ? s.customPicked.length : s.picked.length;
   String get _selectionSummary =>
     '${_selectionCandidates.length} remaining · $_selectionCount selected${_customWheel ? '' : ' this lesson'}';
@@ -408,15 +425,24 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           if (stage && !narrow && (_activity == ActivityKind.race || _activity == ActivityKind.wheel))
             Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
               child: _stageGame()))
-          else Expanded(child: SingleChildScrollView(
-            key: ValueKey('activity-scroll-${_activity.name}'),
-            padding: EdgeInsets.fromLTRB(narrow ? 14 : stage ? 16 : 28, 8,
-              narrow ? 14 : stage ? 16 : 28, 24),
-            child: Center(child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: stage ? double.infinity : 1320),
-              child: _body(narrow),
-            )),
-          )),
+          else Expanded(child: LayoutBuilder(builder: (context, viewport) {
+            final controller = stage ? _stageScroll : _workspaceScroll;
+            final inset = narrow ? 14.0 : stage ? 16.0 : 28.0;
+            return Scrollbar(
+              controller: controller,
+              thumbVisibility: !narrow,
+              child: SingleChildScrollView(
+                key: ValueKey('activity-scroll-${_activity.name}'),
+                controller: controller,
+                primary: false,
+                padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
+                child: Center(child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: stage ? double.infinity : 1320),
+                  child: _body(narrow, viewport.maxHeight),
+                )),
+              ),
+            );
+          })),
         ]);
       }),
     ),
@@ -440,19 +466,24 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     )));
   }
 
-  Widget _body(bool narrow) => switch (_activity) {
-    ActivityKind.hub => _hub(narrow),
+  Widget _body(bool narrow, double viewportHeight) => switch (_activity) {
+    ActivityKind.hub => _hub(narrow, viewportHeight),
     ActivityKind.teams || ActivityKind.pairs => _teams(narrow),
-    ActivityKind.wheel || ActivityKind.race || ActivityKind.draw => _selection(narrow),
+    ActivityKind.wheel || ActivityKind.race || ActivityKind.draw => _selection(narrow, viewportHeight),
     ActivityKind.order => _order(),
     ActivityKind.scores => _scores(narrow),
     ActivityKind.mystery => _mystery(narrow),
     ActivityKind.chance => _chance(),
+    ActivityKind.quiz => QuizArena(session:s,audio:_audio,stage:_project),
   };
 
-  Widget _hub(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _hub(bool narrow, double viewportHeight) {
+    // Fit the three catalogue rows after both Presenter and activity toolbars.
+    // 900px browser windows have substantially less usable workspace height.
+    final compact = !narrow && viewportHeight < 860;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Container(
-      padding: EdgeInsets.all(narrow ? 16 : 16),
+      padding: EdgeInsets.all(compact ? 12 : 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [Color(0xff163654), Color(0xff195866), Color(0xff173b63)],
           begin: Alignment.topLeft, end: Alignment.bottomRight),
@@ -465,17 +496,19 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           const SizedBox(height: 8),
           Text('Activities Centre', style: TextStyle(color: Colors.white,
             fontSize: narrow ? 25 : 29, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 5),
-          const Text('Choose a game, organise your class or start a friendly competition.',
-            style: TextStyle(color: Color(0xffd8edf7), fontSize: 14)),
-          const SizedBox(height: 8),
+          if (!compact) ...[
+            const SizedBox(height: 5),
+            const Text('Choose a game, organise your class or start a friendly competition.',
+              style: TextStyle(color: Color(0xffd8edf7), fontSize: 14)),
+          ],
+          SizedBox(height: compact ? 4 : 8),
           Wrap(spacing: 12, runSpacing: 6, children: [
             Text('${s.eligible.length} ready to play', style: const TextStyle(
               color: Color(0xffffe291), fontWeight: FontWeight.bold)),
             Text('${s.teams.length} teams · ${s.picked.length} selected', style: const TextStyle(color: Colors.white)),
           ]),
         ])),
-        if (!narrow) const SizedBox(width: 180, height: 86,
+        if (!narrow && !compact) const SizedBox(width: 180, height: 86,
           child: ClipRRect(borderRadius: BorderRadius.all(Radius.circular(14)),
             child: CustomPaint(painter: ActivityArtwork(ActivityKind.race)))),
       ]),
@@ -487,10 +520,12 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       Text(category, style: TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
       const SizedBox(height: 7),
       LayoutBuilder(builder: (context, box) {
-        final columns = narrow ? (box.maxWidth < 380 ? 1 : 2) : 3;
+        final tools = activityCatalog.where((t) => t.$5 == category).toList();
+        final columns = narrow ? (box.maxWidth < 380 ? 1 : 2)
+          : (box.maxWidth >= 930 ? tools.length : 2);
         final width = (box.maxWidth - (columns - 1) * 12) / columns;
         return Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final tool in activityCatalog.where((t) => t.$5 == category))
+          for (final tool in tools)
             SizedBox(width: width, child: Semantics(button: true, label: tool.$3,
               excludeSemantics: true, onTap: () => _open(tool.$1),
               child: Material(color: _panel, borderRadius: BorderRadius.circular(18),
@@ -499,10 +534,20 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                   child: Container(
                     decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: _border)),
-                    padding: const EdgeInsets.all(10),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    padding: EdgeInsets.all(compact ? 8 : 10),
+                    child: compact ? Row(children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(width: math.min(112.0, width*.40), height: 64,
+                          child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
+                      const SizedBox(width: 10),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 16)),
+                        Text(tool.$4, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: _muted, fontSize: 12)),
+                      ])),
+                    ]) : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       ClipRRect(borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(height: narrow ? 70 : 62, width: double.infinity,
+                        child: SizedBox(height: narrow ? 104 : 88, width: double.infinity,
                           child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
                       const SizedBox(height: 7),
                       Row(children: [
@@ -521,6 +566,37 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       const SizedBox(height: 12),
     ],
   ]);
+  }
+
+  Future<void> _editTeam(int index) async {
+    final generation=s.teamGeneration;
+    final value=await showDialog<TeamIdentity>(context:context,builder:(_)=>Theme(data:_theme,
+      child:TeamIdentityDialog(identity:s.teamIdentity(index),
+        otherNames:[for(var i=0;i<s.teams.length;i++)if(i!=index)s.teamName(i)])));
+    if(mounted&&value!=null&&generation==s.teamGeneration)s.updateTeamIdentity(index,value);
+  }
+
+  Future<void> _regenerateTeams(bool pairs) async {
+    if(s.scores.any((points)=>points>0)){
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Replace current teams?'),
+        content:const Text('Creating new teams or pairs will reset the current team identities and competition scores.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Replace teams'))]));
+      if(!mounted||confirmed!=true)return;
+    }
+    if(pairs){s.makePairs();}else{s.makeTeams(_size,byCount:_byCount);}
+  }
+
+  Future<void> _resetCompetitionScores() async {
+    if(!s.scores.any((points)=>points>0))return;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Reset competition scores?'),
+      content:const Text('All current team points will be reset to zero. Teams and names will remain.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Reset points'))]));
+    if(mounted&&confirmed==true)s.resetScores();
+  }
 
   Widget _teams(bool narrow) {
     final pairs = _activity == ActivityKind.pairs;
@@ -538,7 +614,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               onSelected: (_) => setState(() => _size = n)),
           ],
           _button(pairs ? 'Create pairs' : 'Randomise', s.eligible.isEmpty ? null :
-            () => pairs ? s.makePairs() : s.makeTeams(_size, byCount: _byCount),
+            () => _regenerateTeams(pairs),
             key: const ValueKey('activity-generate-teams'), primary: true, icon: Icons.shuffle),
           if (s.teams.isNotEmpty)
             _button('Scoreboard', () => _open(ActivityKind.scores), icon: Icons.emoji_events_outlined),
@@ -553,12 +629,14 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           for (var i = 0; i < s.teams.length; i++) SizedBox(width: width,
             child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Container(width: 42, height: 42, decoration: BoxDecoration(
-                  color: activityPalette[i % activityPalette.length], borderRadius: BorderRadius.circular(13)),
-                  child: Icon(pairs ? Icons.handshake_outlined : Icons.groups_rounded, color: Colors.white)),
+                if (pairs) Container(width: 42, height: 42, decoration: BoxDecoration(
+                  color: s.teamIdentity(i).color, borderRadius: BorderRadius.circular(13)),
+                  child: const Icon(Icons.handshake_outlined, color: Colors.white))
+                else TeamBadge(identity:s.teamIdentity(i),size:48),
                 const SizedBox(width: 12),
-                Expanded(child: Text('${pairs ? 'Pair' : 'Team'} ${i + 1} · ${s.teams[i].length}',
+                Expanded(child: Text('${pairs ? 'Pair ${i+1}' : s.teamName(i)} · ${s.teams[i].length}',
                   style: TextStyle(color: _ink, fontSize: _project ? 28 : 22, fontWeight: FontWeight.bold))),
+                if (!_project && !pairs) IconButton(tooltip:'Edit team ${i+1}',onPressed:()=>_editTeam(i),icon:Icon(Icons.edit_outlined,color:_muted)),
               ]),
               const SizedBox(height: 10),
               for (final id in s.teams[i]) Padding(padding: const EdgeInsets.symmetric(vertical: 5),
@@ -569,7 +647,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     ]);
   }
 
-  Widget _selection(bool narrow) {
+  Widget _selection(bool narrow, double viewportHeight) {
     final race = _activity == ActivityKind.race;
     final wheel = _activity == ActivityKind.wheel;
     final title = race ? _raceTitle : wheel ? (_customWheel ? 'Custom wheel' : 'Name wheel') : 'Lucky draw';
@@ -622,15 +700,33 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       if (!canStart && !_busy) Center(child: Text(_customWheel ?
         'Add entries or reset the custom selection history.' : 'No eligible entrants. Reset selections or change participants.')),
       const SizedBox(height: 14),
-      if (_winner != null && !_busy) ...[
-        _winnerBanner(label(_winner!), narrow: narrow),
-        const SizedBox(height: 12),
+      if (wheel && pool.isNotEmpty && !narrow)
+        LayoutBuilder(builder: (context, box) {
+          final hasResult = _winner != null && !_busy;
+          final diameter = math.min(520.0, math.max(180.0, viewportHeight - 245));
+          final wheelView = Center(child: SizedBox.square(
+            key: const ValueKey('activity-wheel-canvas'),
+            dimension: math.min(diameter, hasResult ? (box.maxWidth-16)*.55 : box.maxWidth),
+            child: CustomPaint(painter: ActivityWheelPainter(
+              pool.map(label).toList(), _rotation, _accent, _bg, _ink))));
+          return hasResult ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Expanded(flex: 11, child: wheelView),
+            const SizedBox(width: 16),
+            Expanded(flex: 9, child: _winnerBanner(label(_winner!), narrow: false)),
+          ]) : wheelView;
+        })
+      else ...[
+        if (_winner != null && !_busy) ...[
+          _winnerBanner(label(_winner!), narrow: narrow),
+          const SizedBox(height: 12),
+        ],
+        if (wheel && pool.isNotEmpty)
+          Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 340),
+            child: AspectRatio(aspectRatio: 1, child: CustomPaint(
+              key: const ValueKey('activity-wheel-canvas'),
+              painter: ActivityWheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink),
+            )))),
       ],
-      if (wheel && pool.isNotEmpty)
-        Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: narrow ? 340 : _project ? 680 : 520),
-          child: AspectRatio(aspectRatio: 1, child: CustomPaint(
-            painter: ActivityWheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink),
-          )))),
       if (race) _raceTrack(pool, label, narrow, laneHeight),
       if (_activity == ActivityKind.draw && (_winner == null || _busy))
         _card(Center(child: ClipRRect(borderRadius: BorderRadius.circular(20),
@@ -867,31 +963,34 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       ]))),
   ]);
 
-  Widget _scores(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _scores(bool narrow) => _project && s.teams.isNotEmpty
+    ? CompetitionLeaderboard(session:s)
+    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     _heading('Team scoreboard', 'Lesson-local points, separate from grades and participation.'),
     const SizedBox(height: 16),
     if (s.teams.isEmpty) _button('Create teams first', () => _open(ActivityKind.teams), primary: true),
-    if (!_project && s.teams.isNotEmpty) _button('Reset scores', s.resetScores, icon: Icons.refresh),
+    if (!_project && s.teams.isNotEmpty) _button('Reset scores', _resetCompetitionScores, icon: Icons.refresh),
     const SizedBox(height: 16),
-    for (var i = 0; i < s.teams.length; i++) Padding(padding: const EdgeInsets.only(bottom: 12),
+    for (final i in (_project ? s.rankedTeams : List.generate(s.teams.length,(i)=>i))) Padding(padding: const EdgeInsets.only(bottom: 12),
       child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
         SizedBox(width: narrow ? 125 : 240, child: Row(children: [
-          Icon(s.scores[i] > 0 && s.scores[i] == s.scores.reduce(math.max) ? Icons.emoji_events_rounded : Icons.shield_rounded,
-            color: activityPalette[i % activityPalette.length], size: 30),
-          const SizedBox(width: 9), Expanded(child: Text('Team ${i + 1}', style: TextStyle(color: _ink,
+          TeamBadge(identity:s.teamIdentity(i),size:_project?58:44,
+            leading:s.teamRank(i)==1&&s.scores[i]>0),
+          const SizedBox(width: 9), Expanded(child: Text(_project ? '#${s.teamRank(i)} · ${s.teamName(i)}' : s.teamName(i), style: TextStyle(color: _ink,
             fontSize: narrow ? 19 : 28, fontWeight: FontWeight.bold))),
         ])),
-        Semantics(container: true, label: 'Team ${i + 1} score: ${s.scores[i]}', excludeSemantics: true,
+        Semantics(container: true, label: '${s.teamName(i)} score: ${s.scores[i]}', excludeSemantics: true,
           child: Container(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
-            decoration: BoxDecoration(color: activityPalette[i % activityPalette.length].withValues(alpha: .13),
+            decoration: BoxDecoration(color: s.teamIdentity(i).color.withValues(alpha: .13),
               borderRadius: BorderRadius.circular(13)),
             child: Text('${s.scores[i]}', style: TextStyle(color: _ink, fontSize: 46, fontWeight: FontWeight.w900)))),
         if (!_project) ...[
+          _button('Edit team', () => _editTeam(i), icon:Icons.edit_outlined),
           _button('−1', () => s.score(i, -1)),
           _button('+1', () => s.score(i, 1), primary: true, semanticLabel: 'Add one point to team ${i + 1}'),
           _button('+5', () => s.score(i, 5)),
         ],
-      ]), border: activityPalette[i % activityPalette.length])),
+      ]), border: s.teamIdentity(i).color)),
   ]);
 
   Widget _mystery(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

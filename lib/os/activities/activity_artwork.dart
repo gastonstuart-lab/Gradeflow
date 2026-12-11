@@ -36,14 +36,26 @@ class ActivityWheelPainter extends CustomPainter {
       text.paint(canvas, Offset(r * .24, -text.height / 2));
       canvas.restore();
     }
-    canvas.drawCircle(c, r, Paint()..color = rim..style = PaintingStyle.stroke..strokeWidth = 3);
+    // Multi-layer metallic bezel and glass highlight.
+    canvas.drawCircle(c, r+3, Paint()..shader=const LinearGradient(
+      begin:Alignment.topLeft,end:Alignment.bottomRight,
+      colors:[Color(0xffffe7a2),Color(0xffb67b24),Color(0xfffff0bd),Color(0xff78501e)]
+    ).createShader(rect)..style=PaintingStyle.stroke..strokeWidth=6);
+    canvas.drawCircle(c, r-2, Paint()..color = rim..style = PaintingStyle.stroke..strokeWidth = 2);
+    canvas.drawArc(Rect.fromCircle(center:c,radius:r-8),math.pi*1.08,math.pi*.62,false,
+      Paint()..color=Colors.white.withValues(alpha:.34)..style=PaintingStyle.stroke..strokeWidth=3..strokeCap=StrokeCap.round);
     for (var i = 0; i < 40; i++) {
       final a = i * math.pi / 20;
       final point = c + Offset(math.cos(a)*(r+3), math.sin(a)*(r+3));
       canvas.drawCircle(point, 2.5, Paint()..color = i.isEven ? const Color(0xffffe291) : rim);
     }
     canvas.drawCircle(c, r * .19, Paint()..color = const Color(0xffd9b95c));
-    canvas.drawCircle(c, r * .15, Paint()..color = hub);
+    canvas.drawCircle(c, r * .15, Paint()..shader=RadialGradient(
+      center:const Alignment(-.35,-.4),colors:[Color.lerp(hub,Colors.white,.55)!,hub,Color.lerp(hub,Colors.black,.3)!]
+    ).createShader(Rect.fromCircle(center:c,radius:r*.15)));
+    canvas.drawCircle(c, r*.095, Paint()..shader=const RadialGradient(
+      center:Alignment(-.3,-.4),colors:[Color(0xfffff7d2),Color(0xffdca63b),Color(0xff855a20)]
+    ).createShader(Rect.fromCircle(center:c,radius:r*.095)));
     final pointer = Path()..moveTo(c.dx - 15, c.dy - r - 8)..lineTo(c.dx + 15, c.dy - r - 8)
       ..lineTo(c.dx, c.dy - r + 19)..close();
     canvas.drawPath(pointer, Paint()..color = pointerColor);
@@ -62,41 +74,104 @@ class ActivityRacerPainter extends CustomPainter {
     canvas.save();
     canvas.scale(size.width / 64, size.height / 44);
     final p = Paint()..isAntiAlias = true;
-    canvas.drawOval(const Rect.fromLTWH(6,36,53,6), p..color = const Color(0x6607192c));
+    // Sculpted silhouettes, coloured enamel, rim lighting and small details.
+    // No images fetched at runtime; safe at both thumbnail and stage sizes.
+    final light=Color.lerp(team,Colors.white,.55)!;
+    final shade=Color.lerp(team,Colors.black,.40)!;
+    Paint enamel(Rect rect,List<Color> colors)=>Paint()..shader=LinearGradient(
+      begin:Alignment.topLeft,end:Alignment.bottomRight,colors:colors).createShader(rect);
+    void oval(Rect rect,List<Color> colors)=>canvas.drawOval(rect,enamel(rect,colors));
+    void round(Rect rect,double radius,List<Color> colors)=>canvas.drawRRect(
+      RRect.fromRectAndRadius(rect,Radius.circular(radius)),enamel(rect,colors));
+    void outline(Path path,Color color,double width)=>canvas.drawPath(path,
+      Paint()..color=color..style=PaintingStyle.stroke..strokeWidth=width..strokeJoin=StrokeJoin.round);
+    oval(const Rect.fromLTWH(4,36,57,7),[const Color(0x2207192c),const Color(0x9907192c),const Color(0x2207192c)]);
     switch (theme) {
       case ActivityRaceTheme.ducks:
-        canvas.drawOval(const Rect.fromLTWH(4,18,42,20), p..shader =
-          const LinearGradient(colors: [Color(0xffffef80), Color(0xffffae16)],
-            begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(const Rect.fromLTWH(4,18,42,20)));
-        p.shader = null;
-        canvas.drawCircle(const Offset(40,14), 12, p..color = const Color(0xffffdf59));
-        canvas.drawOval(const Rect.fromLTWH(46,13,15,7), p..color = const Color(0xfff48b26));
-        canvas.drawCircle(const Offset(44,11), 2.6, p..color = const Color(0xff172335));
-        canvas.drawCircle(const Offset(45,10), .9, p..color = Colors.white);
-        canvas.drawOval(const Rect.fromLTWH(14,23,21,11), p..color = const Color(0xffeda415));
-        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(29,3,22,7), const Radius.circular(4)), p..color = team);
-        canvas.drawOval(const Rect.fromLTWH(25,8,30,3), p..color = team);
+        final body=Path()..moveTo(9,20)..quadraticBezierTo(4,17,3,13)
+          ..quadraticBezierTo(1,30,11,35)..cubicTo(23,42,49,37,50,26)
+          ..quadraticBezierTo(36,14,9,20)..close();
+        canvas.drawPath(body,enamel(const Rect.fromLTWH(1,12,50,29),
+          const [Color(0xfffff6b0),Color(0xffffd448),Color(0xffde8514)]));
+        outline(body,const Color(0xffbe741a),.7);
+        final head=const Rect.fromLTWH(28,3,25,25);
+        oval(head,const [Color(0xfffff9b9),Color(0xffffdd53),Color(0xffeba61f)]);
+        oval(const Rect.fromLTWH(46,13,17,9),const [Color(0xffffc35d),Color(0xffed791c),Color(0xffbe4f13)]);
+        canvas.drawPath(Path()..moveTo(47,17)..quadraticBezierTo(54,19,62,17),
+          Paint()..color=const Color(0xffa9501a)..strokeWidth=.8..style=PaintingStyle.stroke);
+        oval(const Rect.fromLTWH(42,9,5,7),const [Color(0xff172437),Color(0xff09101c)]);
+        canvas.drawCircle(const Offset(45,10.4),1.3,p..color=Colors.white);
+        oval(const Rect.fromLTWH(37,17,7,4),const [Color(0x88ffac73),Color(0x22ff9d55)]);
+        final wing=Path()..moveTo(13,23)..cubicTo(17,17,31,20,36,23)
+          ..cubicTo(32,33,21,36,13,28)..close();
+        canvas.drawPath(wing,enamel(const Rect.fromLTWH(13,19,23,17),
+          const [Color(0xffffeb88),Color(0xfff9bc29),Color(0xffd78514)]));
+        for(var i=0;i<3;i++){
+          canvas.drawPath(Path()..moveTo(17.0+i*3,26)..quadraticBezierTo(21.0+i*3,30,27.0+i*2,27),
+            Paint()..color=const Color(0x66bd781c)..strokeWidth=.7..style=PaintingStyle.stroke);
+        }
+        round(const Rect.fromLTWH(30,1,22,8),4,[light,team,shade]);
+        oval(const Rect.fromLTWH(25,7,31,4),[light,team,shade]);
+        round(const Rect.fromLTWH(37,2,6,4),1,const [Color(0xfffff6c7),Color(0xffe6a947)]);
+        // Racing scarf, with a coloured tail and a bright buckle.
+        final scarf=Path()..moveTo(29,23)..quadraticBezierTo(38,27,48,23)
+          ..lineTo(47,28)..quadraticBezierTo(37,31,29,27)..close();
+        canvas.drawPath(scarf,enamel(const Rect.fromLTWH(26,21,23,10),[light,team,shade]));
+        canvas.drawPath(Path()..moveTo(31,26)..lineTo(20,19)..lineTo(24,30)..close(),
+          enamel(const Rect.fromLTWH(20,19,13,12),[light,team,shade]));
         break;
       case ActivityRaceTheme.cars:
-        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(4,18,55,16), const Radius.circular(6)), p..color = team);
-        final roof = Path()..moveTo(17,18)..lineTo(25,8)..lineTo(42,8)..lineTo(51,18)..close();
-        canvas.drawPath(roof,p..color=const Color(0xffb9eaff));
-        canvas.drawRect(const Rect.fromLTWH(6,24,49,3),p..color=Colors.white.withValues(alpha:.65));
-        for (final x in [17.0,47.0]) {
-          canvas.drawCircle(Offset(x,34),7,p..color=const Color(0xff111827));
-          canvas.drawCircle(Offset(x,34),3,p..color=const Color(0xff9aafc1));
+        for(final x in [16.0,49.0]){
+          oval(Rect.fromCircle(center:Offset(x,33),radius:8),
+            const [Color(0xff536171),Color(0xff111b29),Color(0xff050a11)]);
+          oval(Rect.fromCircle(center:Offset(x,33),radius:4.3),
+            const [Color(0xffe2eef6),Color(0xff718599),Color(0xffbacdd8)]);
+          canvas.drawCircle(Offset(x,33),1.4,p..color=const Color(0xff263747));
         }
-        canvas.drawOval(const Rect.fromLTWH(53,19,7,5),p..color=const Color(0xffffee8a));
+        final chassis=Path()..moveTo(4,29)..lineTo(6,21)..quadraticBezierTo(12,17,22,16)
+          ..lineTo(30,8)..quadraticBezierTo(41,6,46,13)..lineTo(52,18)
+          ..quadraticBezierTo(62,18,62,26)..lineTo(59,33)..lineTo(5,33)..close();
+        canvas.drawPath(chassis,enamel(const Rect.fromLTWH(3,6,60,28),[light,team,shade]));
+        outline(chassis,shade,1);
+        final glass=Path()..moveTo(23,17)..lineTo(31,10)..quadraticBezierTo(40,8,44,14)
+          ..lineTo(48,17)..close();
+        canvas.drawPath(glass,enamel(const Rect.fromLTWH(23,8,25,10),
+          const [Color(0xffd5f6ff),Color(0xff60a7d3),Color(0xff234d76)]));
+        canvas.drawLine(const Offset(36,10),const Offset(36,17),Paint()..color=shade..strokeWidth=1);
+        round(const Rect.fromLTWH(7,21,51,3),1,[Colors.white.withValues(alpha:.85),light]);
+        round(const Rect.fromLTWH(53,21,8,5),2,const [Color(0xfffff5c9),Color(0xfff8c456)]);
+        round(const Rect.fromLTWH(3,24,6,5),2,const [Color(0xffffb0a2),Color(0xffb8273c)]);
+        round(const Rect.fromLTWH(28,24,12,6),2,const [Color(0xffeaf6ff),Color(0xffb1d2df)]);
+        canvas.drawLine(const Offset(30,28),const Offset(38,28),Paint()..color=shade..strokeWidth=1);
+        for(final x in [16.0,49.0]){
+          oval(Rect.fromCircle(center:Offset(x,33),radius:6.6),
+            const [Color(0xff3c4c5d),Color(0xff111923),Color(0xff050a11)]);
+          oval(Rect.fromCircle(center:Offset(x,33),radius:3.8),
+            const [Color(0xffe0edf6),Color(0xff748b9c),Color(0xffcfdfeb)]);
+        }
         break;
       case ActivityRaceTheme.space:
-        final rocket = Path()..moveTo(12,12)..quadraticBezierTo(39,4,61,22)
-          ..quadraticBezierTo(39,40,12,32)..close();
-        canvas.drawPath(rocket,p..color=const Color(0xffdceeff));
-        canvas.drawPath(Path()..moveTo(12,12)..lineTo(5,3)..lineTo(28,9)..close(),p..color=team);
-        canvas.drawPath(Path()..moveTo(12,32)..lineTo(5,41)..lineTo(28,35)..close(),p..color=team);
-        canvas.drawCircle(const Offset(38,22),7,p..color=team);
-        canvas.drawCircle(const Offset(38,22),4,p..color=const Color(0xff92e9ff));
-        canvas.drawPath(Path()..moveTo(12,17)..lineTo(0,22)..lineTo(12,27)..close(),p..color=const Color(0xffffb23d));
+        final flame=Path()..moveTo(14,15)..cubicTo(8,15,5,20,0,22)
+          ..cubicTo(7,24,8,29,14,29)..close();
+        canvas.drawPath(flame,enamel(const Rect.fromLTWH(0,15,14,14),
+          const [Color(0x00ff831e),Color(0xffff8538),Color(0xfffff5b3)]));
+        final hull=Path()..moveTo(12,12)..cubicTo(26,4,48,7,62,22)
+          ..cubicTo(48,37,26,40,12,32)..close();
+        canvas.drawPath(hull,enamel(const Rect.fromLTWH(10,6,52,32),
+          const [Color(0xfff6fcff),Color(0xffbacddd),Color(0xff617b99)]));
+        outline(hull,const Color(0xff49647e),.8);
+        for(final sign in [-1,1]){
+          final fin=Path()..moveTo(14,22.0+sign*8)..lineTo(7,22.0+sign*20)
+            ..lineTo(29,22.0+sign*12)..lineTo(32,22.0+sign*7)..close();
+          canvas.drawPath(fin,enamel(const Rect.fromLTWH(6,1,27,42),[light,team,shade]));
+        }
+        final nose=Path()..moveTo(50,13)..quadraticBezierTo(57,16,62,22)
+          ..quadraticBezierTo(57,28,50,31)..quadraticBezierTo(54,22,50,13)..close();
+        canvas.drawPath(nose,enamel(const Rect.fromLTWH(49,12,14,20),[light,team,shade]));
+        oval(const Rect.fromLTWH(30,12,18,18),[shade,light,team]);
+        oval(const Rect.fromLTWH(33,15,12,12),const [Color(0xffc0faff),Color(0xff3d9bcd),Color(0xff184b83)]);
+        oval(const Rect.fromLTWH(35,16,5,3),const [Color(0xfff6ffff),Color(0x3375dcff)]);
+        round(const Rect.fromLTWH(11,16,6,12),2,const [Color(0xff5d7188),Color(0xff25354a)]);
         break;
     }
     canvas.restore();
@@ -213,13 +288,26 @@ class ActivityArtwork extends CustomPainter {
       ActivityKind.order=>const [Color(0xff34477f),Color(0xff5c85bb)],
       ActivityKind.scores=>const [Color(0xff674522),Color(0xffa87837)],
       ActivityKind.mystery=>const [Color(0xff44337b),Color(0xff8a54af)],
+      ActivityKind.quiz=>const [Color(0xff233f80),Color(0xff307c9f)],
       _=>const [Color(0xff2e4c73),Color(0xff5089a6)],
     };
     final rect=Offset.zero&size;
     canvas.drawRect(rect,p..shader=LinearGradient(colors:colors,
       begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(rect));p.shader=null;
     final c=size.center(Offset.zero);
-    final r=math.min(size.height*.41,size.width*.23);
+    final r=math.min(size.height*.43,size.width*.27);
+    // Layered stage lighting gives each tile a consistent dimensional setting.
+    canvas.drawRect(rect,Paint()..shader=RadialGradient(center:const Alignment(-.10,-.55),
+      radius:1.15,colors:[Colors.white.withValues(alpha:.18),Colors.transparent,
+        Colors.black.withValues(alpha:.22)],stops:const [0,.48,1]).createShader(rect));
+    canvas.drawRRect(RRect.fromRectAndRadius(rect.deflate(1),const Radius.circular(10)),
+      Paint()..color=Colors.white.withValues(alpha:.18)..style=PaintingStyle.stroke..strokeWidth=1);
+    for(final sign in [-1,1]){
+      final side=Path()..moveTo(c.dx+sign*size.width*.27,0)
+        ..lineTo(c.dx+sign*size.width*.42,0)..lineTo(c.dx+sign*size.width*.23,size.height)
+        ..lineTo(c.dx+sign*size.width*.12,size.height)..close();
+      canvas.drawPath(side,Paint()..color=Colors.white.withValues(alpha:.035));
+    }
     // Atmospheric spotlights and floor shadow provide depth, without external art.
     for(final x in [.16,.84]){
       canvas.drawPath(Path()..moveTo(size.width*x,0)..lineTo(c.dx-r*.8,size.height)
@@ -312,6 +400,18 @@ class ActivityArtwork extends CustomPainter {
           p..color=const Color(0xffffdf84)..style=PaintingStyle.stroke..strokeWidth=2.8);
       }
       p.style=PaintingStyle.fill;
+    }else if(activity==ActivityKind.quiz){
+      for(var i=0;i<4;i++){
+        final x=c.dx+(i%2==0?-1:1)*r*.62;
+        final y=c.dy+(i<2?-1:1)*r*.47;
+        final card=Rect.fromCenter(center:Offset(x,y),width:r*1.12,height:r*.78);
+        canvas.drawRRect(RRect.fromRectAndRadius(card,const Radius.circular(4)),
+          p..color=activityPalette[i]);
+        final label=TextPainter(text:TextSpan(text:String.fromCharCode(65+i),
+          style:TextStyle(color:Colors.white,fontFamily:appFontFamily,fontSize:r*.48,fontWeight:FontWeight.w900)),
+          textDirection:TextDirection.ltr)..layout();
+        label.paint(canvas,card.center-Offset(label.width/2,label.height/2));
+      }
     }else if(activity==ActivityKind.draw){
       for(var i=0;i<3;i++){
         canvas.save();canvas.translate(c.dx+(i-1)*r*.53,c.dy);canvas.rotate((i-1)*.18);

@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/os/activities/activity_view_state.dart';
 import 'package:gradeflow/os/activities/activity_library.dart';
+import 'package:gradeflow/os/activities/quiz_session.dart';
+import 'package:gradeflow/os/activities/team_identity.dart';
 
 enum ActivityNames { english, chinese, both, numbers }
 enum ActivityAppearance { followApp, light, dark }
@@ -13,6 +15,9 @@ class ActivitySession extends ChangeNotifier {
       : _random = random ?? Random(), students = List.unmodifiable(roster),
         library = library ?? ActivityLibrary();
   final ActivityLibrary library;
+  final QuizSession quiz = QuizSession();
+  int teamGeneration = 0;
+  @override void dispose() { quiz.dispose(); super.dispose(); }
   List<String>? mysteryEntries;
   final Random _random;
   final List<Student> students;
@@ -30,6 +35,21 @@ class ActivitySession extends ChangeNotifier {
   List<List<String>> teams = [];
   List<String> order = [];
   List<int> scores = [];
+  List<TeamIdentity> _identities = [];
+  TeamIdentity teamIdentity(int index) => _identities[index];
+  String teamName(int index) => teamIdentity(index).name;
+  List<int> get rankedTeams => List.generate(teams.length,(i)=>i)..sort((a,b){
+    final comparison=scores[b].compareTo(scores[a]);
+    return comparison==0?a.compareTo(b):comparison;
+  });
+  int teamRank(int index) => 1+scores.where((score)=>score>scores[index]).length;
+  bool updateTeamIdentity(int index,TeamIdentity value) {
+    final name=value.name.trim();
+    if(index<0||index>=teams.length||name.isEmpty||name.length>24||value.colorIndex<0||
+        _identities.asMap().entries.any((entry)=>entry.key!=index&&entry.value.name.toLowerCase()==name.toLowerCase())) return false;
+    _identities[index]=TeamIdentity(name:name,colorIndex:value.colorIndex,mascot:value.mascot);
+    notifyListeners();return true;
+  }
   String? lastPick;
   ActivityViewState viewState = const ActivityViewState();
 
@@ -106,7 +126,8 @@ class ActivitySession extends ChangeNotifier {
     if (!students.any((s) => s.studentId == id)) return;
     if (!excluded.add(id)) excluded.remove(id);
     // Changed participants invalidate old teams and speaking order.
-    teams = []; scores = []; order = []; lastPick = null;
+    teamGeneration++;
+    teams = []; scores = []; _identities = []; order = []; lastPick = null;
     picked.remove(id);
     notifyListeners();
   }
@@ -131,9 +152,11 @@ class ActivitySession extends ChangeNotifier {
     if (ids.isEmpty) return;
     final count = (byCount ? size : (ids.length / size.clamp(1, ids.length)).ceil())
         .clamp(1, ids.length).toInt();
+    teamGeneration++;
     teams = List.generate(count, (_) => <String>[]);
     for (var i = 0; i < ids.length; i++) { teams[i % count].add(ids[i]); }
     scores = List.filled(count, 0);
+    _identities = List.generate(count, TeamIdentity.initial);
     notifyListeners();
   }
   // An odd roster has one trio rather than an isolated student.
