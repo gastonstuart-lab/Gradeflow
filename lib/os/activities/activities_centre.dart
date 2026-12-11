@@ -514,7 +514,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                     padding: const EdgeInsets.all(10),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       ClipRRect(borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(height: narrow ? 70 : 62, width: double.infinity,
+                        child: SizedBox(height: 88, width: double.infinity,
                           child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
                       const SizedBox(height: 7),
                       Row(children: [
