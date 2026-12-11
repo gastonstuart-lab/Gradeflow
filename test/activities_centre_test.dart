@@ -158,4 +158,36 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('custom wheel preset draws without using student turns', (tester) async {
+    tester.view.physicalSize = const Size(1440,900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession([Student(studentId:'demo', chineseName:'測試',
+      englishFirstName:'Demo', englishLastName:'', classId:'fictional',
+      createdAt:DateTime(2026), updatedAt:DateTime(2026))]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ActivitiesCentre(session:s))));
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target.first);
+      await tester.tap(target.first);
+      await tester.pumpAndSettle();
+    }
+    await tap(find.byKey(const ValueKey('activity-wheel')));
+    await tap(find.text('Custom entries'));
+    await tap(find.text('Edit entries'));
+    await tap(find.text('Speaking prompts'));
+    await tap(find.text('Save entries'));
+    expect(s.customEntries.length,6);
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.customPicked.length,1);
+    expect(s.picked,isEmpty);
+    await tap(find.text('Student names'));
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.picked.length,1);
+    expect(s.customPicked.length,1);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }

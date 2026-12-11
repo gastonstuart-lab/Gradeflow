@@ -46,4 +46,27 @@ void main() {
     expect(s.order.toSet(), s.eligible.toSet());
     s.dispose();
   });
+  test('custom wheel validation, fairness and history are separate from student draws', () {
+    final s = ActivitySession(roster, random: Random(7));
+    final student = s.draw();
+    expect(s.setCustomEntries('  Story  \n\nQuestion\nStory\nTopic'), isTrue);
+    expect(s.customEntries, ['Story','Question','Topic']);
+    expect(s.setCustomEntries('One\nOne'), isFalse);
+    expect(s.setCustomEntries(List.generate(25,(i)=>'Entry $i').join('\n')), isFalse);
+    expect(s.setCustomEntries('Valid\n${List.filled(81,'x').join()}'), isFalse);
+    final pending = s.chooseCustomEntry();
+    expect(s.customPicked, isEmpty);
+    expect(s.recordCustomPick(pending!), isTrue);
+    expect(s.recordCustomPick(pending), isFalse);
+    for (var i=0; i<2; i++) {
+      expect(s.recordCustomPick(s.chooseCustomEntry()!), isTrue);
+    }
+    expect(s.chooseCustomEntry(), isNull);
+    expect(s.picked, {student});
+    s.resetCustomPicks();
+    expect(s.customCandidates.length, 3);
+    expect(s.picked, {student});
+    s.dispose();
+  });
+
 }

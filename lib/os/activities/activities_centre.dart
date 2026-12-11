@@ -118,8 +118,12 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     });
     _animation.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
-        if (_winner != null && !(_activity == _Activity.race && _teamRace)) {
-          s.recordPick(_winner!);
+        if (_winner != null) {
+          if (_customWheel) {
+            s.recordCustomPick(_winner!);
+          } else if (!(_activity == _Activity.race && _teamRace)) {
+            s.recordPick(_winner!);
+          }
         }
         setState(() => _busy = false);
         if (s.soundEnabled) _audio.finish();
@@ -231,15 +235,73 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     });
   }
 
+  bool get _customWheel => _activity == _Activity.wheel && s.customWheel;
+  bool get _teamSelection => _activity == _Activity.race && _teamRace;
+  List<String> get _selectionCandidates => _customWheel ? s.customCandidates :
+    _teamSelection ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
+  String _entryLabel(String id) => _customWheel || _teamSelection ? id : s.label(id);
+  int get _selectionCount => _customWheel ? s.customPicked.length : s.picked.length;
+  String get _selectionSummary =>
+    '${_selectionCandidates.length} remaining · $_selectionCount selected${_customWheel ? '' : ' this lesson'}';
+
+  void _clearSelectionVisual() {
+    setState(() { _winner = null; _entrants = []; _rotation = 0; });
+  }
+
+  Future<void> _editWheelEntries() async {
+    var draft = s.customEntries.join('\n');
+    var revision = 0;
+    String? error;
+    final accepted = await showDialog<String>(context: context, builder: (context) =>
+      StatefulBuilder(builder: (context, update) => Theme(data: _theme, child: AlertDialog(
+        title: const Text('Custom wheel entries'),
+        content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            const Text('Enter 2–24 distinct items, one per line (80 characters per item). Blank lines and exact duplicates are ignored.'),
+            const SizedBox(height: 12),
+            const Text('Quick-start examples'),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final preset in const [
+                ('Speaking prompts', 'Describe a picture\nTell a short story\nAsk a question\nGive an opinion\nExplain a word\nMake a sentence'),
+                ('Lesson topics', 'People\nPlaces\nAnimals\nFood\nScience\nSports'),
+                ('Classroom rewards', 'Choose the next game\nPick a team name\nChoose a song title\nChoose a speaking topic'),
+              ]) ActionChip(label: Text(preset.$1), onPressed: () => update(() {
+                draft = preset.$2; revision++; error = null;
+              })),
+            ]),
+            const SizedBox(height: 12),
+            TextFormField(key: ValueKey('custom-entry-input-$revision'), initialValue: draft,
+              minLines: 5, maxLines: 8, onChanged: (value) { draft = value; },
+              decoration: InputDecoration(labelText: 'Wheel entries', alignLabelWithHint: true,
+                hintText: 'One item per line', border: const OutlineInputBorder(), errorText: error)),
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () {
+            final items = ActivitySession.parseWheelEntries(draft);
+            if (items.length < 2 || items.length > ActivitySession.maxCustomEntries ||
+                items.any((item) => item.length > ActivitySession.maxCustomEntryLength)) {
+              update(() => error = 'Use 2–24 distinct entries, at most 80 characters each.');
+              return;
+            }
+            Navigator.pop(context, draft);
+          }, child: const Text('Save entries')),
+        ],
+      ))));
+    if (!mounted || accepted == null) return;
+    if (s.setCustomEntries(accepted)) _clearSelectionVisual();
+  }
+
   void _start() {
     if (_busy) return;
-    final teamMode = _activity == _Activity.race && _teamRace;
-    final pool = teamMode
-        ? List.generate(s.teams.length, (i) => 'Team ${i + 1}')
-        : s.candidates;
+    final teamMode = _teamSelection;
+    final pool = _selectionCandidates;
     if (pool.isEmpty) return;
     // Team races draw from the teams; student draws share the no-repeat pool.
-    final winner = teamMode ? pool[_random.nextInt(pool.length)] : s.chooseCandidate();
+    final winner = _customWheel ? s.chooseCustomEntry() :
+      teamMode ? pool[_random.nextInt(pool.length)] : s.chooseCandidate();
     if (winner == null) return;
     final index = pool.indexOf(winner);
     final slice = 2 * math.pi / pool.length;
@@ -521,19 +583,24 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   Widget _selection(bool narrow) {
     final race = _activity == _Activity.race;
     final wheel = _activity == _Activity.wheel;
-    final title = race ? _raceTitle : wheel ? 'Name wheel' : 'Lucky draw';
-    final pool = _entrants.isNotEmpty ? _entrants : race && _teamRace
-      ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
-    String label(String id) => race && _teamRace ? id : s.label(id);
-    final canStart = !_busy && (race && _teamRace ? s.teams.isNotEmpty : s.candidates.isNotEmpty);
+    final title = race ? _raceTitle : wheel ? (_customWheel ? 'Custom wheel' : 'Name wheel') : 'Lucky draw';
+    final pool = _entrants.isNotEmpty ? _entrants : _selectionCandidates;
+    String label(String id) => _entryLabel(id);
+    final canStart = !_busy && _selectionCandidates.isNotEmpty;
     final compactRace = pool.length > 10;
     final laneHeight = compactRace ? (_project ? 34.0 : 32.0) : (_project ? 62.0 : 48.0);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _heading(title, race && _teamRace ? 'Race between your existing teams' :
-        '${s.candidates.length} remaining · ${s.picked.length} selected this lesson'),
+      _heading(title, race && _teamRace ? 'Race between your existing teams' : _selectionSummary),
       if (!_project) ...[
         const SizedBox(height: 12),
         Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (wheel) ...[
+            ChoiceChip(label: const Text('Student names'), selected: !_customWheel,
+              onSelected: _busy ? null : (_) { s.setCustomWheel(false); _clearSelectionVisual(); }),
+            ChoiceChip(label: const Text('Custom entries'), selected: _customWheel,
+              onSelected: _busy ? null : (_) { s.setCustomWheel(true); _clearSelectionVisual(); }),
+            if (_customWheel) _button('Edit entries', _busy ? null : _editWheelEntries, icon: Icons.edit_outlined),
+          ],
           if (race) ...[
             DropdownButton<_RaceTheme>(value: _raceTheme,
               onChanged: _busy ? null : (v) { if (v != null) setState(() => _raceTheme = v); },
@@ -547,10 +614,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             DropdownButton<int>(value: _seconds, onChanged: _busy ? null : (v) => setState(() => _seconds = v ?? 5),
               items: [5,10,15,20,30].map((n) => DropdownMenuItem(value: n, child: Text('${n}s'))).toList()),
           ],
-          FilterChip(label: const Text('No repeats'), selected: s.avoidRepeats,
-            onSelected: _busy ? null : s.setAvoidRepeats),
+          FilterChip(label: const Text('No repeats'), selected: _customWheel ? s.customAvoidRepeats : s.avoidRepeats,
+            onSelected: _busy ? null : (_customWheel ? s.setCustomAvoidRepeats : s.setAvoidRepeats)),
           _button(narrow ? 'Reset picks' : 'Reset selection history', _busy ? null : () {
-            s.resetPicks(); setState(() { _entrants = []; _winner = null; });
+            if (_customWheel) { s.resetCustomPicks(); } else { s.resetPicks(); }
+            _clearSelectionVisual();
           }, icon: Icons.refresh, semanticLabel: 'Reset selection history'),
         ]),
       ],
@@ -559,7 +627,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         canStart ? _start : null, primary: true, icon: Icons.play_arrow_rounded,
         key: const ValueKey('activity-start-selection'))),
       if (_busy) Center(child: _button('Cancel', _cancelSelection, icon: Icons.stop_circle_outlined)),
-      if (!canStart && !_busy) const Center(child: Text('No eligible entrants. Reset selections or change participants.')),
+      if (!canStart && !_busy) Center(child: Text(_customWheel ?
+        'Add entries or reset the custom selection history.' : 'No eligible entrants. Reset selections or change participants.')),
       const SizedBox(height: 14),
       if (_winner != null && !_busy) ...[
         _winnerBanner(label(_winner!), narrow: narrow),
@@ -612,10 +681,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
 
   Widget _stageGame() {
     final race = _activity == _Activity.race;
-    final pool = _entrants.isNotEmpty ? _entrants : race && _teamRace
-      ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
-    String label(String id) => race && _teamRace ? id : s.label(id);
-    final canStart = !_busy && (race && _teamRace ? s.teams.isNotEmpty : s.candidates.isNotEmpty);
+    final pool = _entrants.isNotEmpty ? _entrants : _selectionCandidates;
+    String label(String id) => _entryLabel(id);
+    final canStart = !_busy && _selectionCandidates.isNotEmpty;
     final finished = _winner != null && !_busy;
     final standings = [...pool];
     if (race && finished) standings.sort((a,b) {
@@ -627,7 +695,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     });
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        Expanded(child: _heading(race ? _raceTitle : 'Name wheel',
+        Expanded(child: _heading(race ? _raceTitle : _customWheel ? 'Custom wheel' : 'Name wheel',
           '${pool.length} entrants · ${race ? '$_seconds second race' : 'Fair random selection'}')),
         if (_busy && race && _raceCountdown > 0) Text('$_raceCountdown',
           style: TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900)),
@@ -672,7 +740,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                     textAlign: TextAlign.center, style: TextStyle(color: _ink, fontSize: 25,
                       fontWeight: FontWeight.w900)),
                   const SizedBox(height: 8),
-                  Text('${s.candidates.length} eligible · ${s.picked.length} selected',
+                  Text(_selectionSummary,
                     textAlign: TextAlign.center, style: TextStyle(color: _muted, fontSize: 17)),
                 ]));
             return wide ? Row(children: [

@@ -79,6 +79,18 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await expect(button('Sound off')).toBeVisible();
   const mutedCues = await page.evaluate(() => (window as unknown as {activityAudioCues:number}).activityAudioCues);
   await button('Activities').click();
+  await button('Name wheel').click();
+  await page.getByText('Custom entries', {exact:true}).click();
+  await button('Edit entries').click();
+  await page.getByText('Speaking prompts',{exact:true}).click();
+  await page.getByRole('button',{name:'Save entries',exact:true}).click();
+  await button('Spin').click();
+  const custom = page.locator('flt-semantics span').filter({hasText: /^Selected: \S/});
+  await expect(custom).toBeVisible({timeout:15000});
+  expect(await custom.textContent()).toMatch(/^Selected: (Describe a picture|Tell a short story|Ask a question|Give an opinion|Explain a word|Make a sentence)$/);
+  await page.screenshot({path:info.outputPath('03b-custom-wheel.png')});
+  await page.getByText('Student names',{exact:true}).click();
+  await button('Activities').click();
   await button('Race arena').click();
   await button('Projector view').click();
   await expect(button('Exit stage')).toBeVisible();

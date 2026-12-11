@@ -18,6 +18,10 @@ class ActivitySession extends ChangeNotifier {
   final Set<String> excluded = {};
   final Set<String> picked = {};
   bool avoidRepeats = true;
+  bool customWheel = false;
+  bool customAvoidRepeats = true;
+  List<String> customEntries = const [];
+  final Set<String> customPicked = {};
   List<List<String>> teams = [];
   List<String> order = [];
   List<int> scores = [];
@@ -29,6 +33,40 @@ class ActivitySession extends ChangeNotifier {
   List<String> get candidates => [
     for (final id in eligible) if (!avoidRepeats || !picked.contains(id)) id,
   ];
+
+  static const maxCustomEntries = 24;
+  static const maxCustomEntryLength = 80;
+  static List<String> parseWheelEntries(String source) =>
+      source.split(RegExp(r'[\r\n]+')).map((entry) => entry.trim())
+        .where((entry) => entry.isNotEmpty).toSet().toList();
+
+  List<String> get customCandidates => [
+    for (final entry in customEntries)
+      if (!customAvoidRepeats || !customPicked.contains(entry)) entry,
+  ];
+
+  void setCustomWheel(bool value) { customWheel = value; notifyListeners(); }
+  void setCustomAvoidRepeats(bool value) { customAvoidRepeats = value; notifyListeners(); }
+  void resetCustomPicks() { customPicked.clear(); notifyListeners(); }
+  bool setCustomEntries(String source) {
+    final entries = parseWheelEntries(source);
+    if (entries.length < 2 || entries.length > maxCustomEntries ||
+        entries.any((entry) => entry.length > maxCustomEntryLength)) return false;
+    customEntries = List.unmodifiable(entries);
+    customPicked.clear();
+    notifyListeners();
+    return true;
+  }
+  String? chooseCustomEntry() {
+    final pool = customCandidates;
+    return pool.isEmpty ? null : pool[_random.nextInt(pool.length)];
+  }
+  bool recordCustomPick(String entry) {
+    if (!customCandidates.contains(entry)) return false;
+    customPicked.add(entry);
+    notifyListeners();
+    return true;
+  }
 
   String label(String id) {
     final index = students.indexWhere((s) => s.studentId == id);
