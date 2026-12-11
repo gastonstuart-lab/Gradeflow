@@ -135,8 +135,26 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
 
   void _toggleSound() {
     final enabled = !s.soundEnabled;
+    _audio.setVolume(s.soundVolume);
     _audio.setEnabled(enabled);
     s.setSoundEnabled(enabled);
+  }
+
+  Future<void> _volumeDialog() async {
+    await showDialog<void>(context: context, builder: (context) =>
+      Theme(data: _theme, child: AlertDialog(
+        title: const Text('Classroom sound'),
+        content: ListenableBuilder(listenable: s, builder: (_, __) => Column(
+          mainAxisSize: MainAxisSize.min, children: [
+            Text('Volume: ${(s.soundVolume * 100).round()}%'),
+            Slider(value: s.soundVolume, divisions: 10,
+              label: '${(s.soundVolume * 100).round()}%',
+              onChanged: (v) { s.setSoundVolume(v); _audio.setVolume(v); }),
+            TextButton.icon(onPressed: _audio.go, icon: const Icon(Icons.play_arrow),
+              label: const Text('Test sound')),
+          ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
+      )));
   }
 
   void _playFrameCue() {
@@ -238,7 +256,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _lastCountdown = -1;
     _lastWheelTick = -1;
     _lastTickTime = -1;
-    if (s.soundEnabled) _audio.setEnabled(true);
+    if (s.soundEnabled) {
+      _audio.setVolume(s.soundVolume);
+      _audio.setEnabled(true);
+    }
     if (_busy) {
       _animation.duration = Duration(seconds: _activity == _Activity.race ? _seconds + _countdownSeconds : 4);
       _animation.forward(from: 0);
@@ -319,6 +340,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                 key: const ValueKey('activity-appearance-toggle')),
               if (_audio.available) _button(s.soundEnabled ? 'Sound on' : 'Sound off',
                 _toggleSound, icon: s.soundEnabled ? Icons.volume_up_outlined : Icons.volume_off_outlined),
+              if (_audio.available && !stage && s.soundEnabled)
+                _button('Volume: ${(s.soundVolume * 100).round()}%', _volumeDialog,
+                  icon: Icons.tune),
               if (!stage) ...[
                 DropdownButton<ActivityNames>(
                   key: const ValueKey('activity-name-format'),
@@ -380,8 +404,35 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   };
 
   Widget _hub(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    _heading('Activities Centre', 'Choose a classroom activity · shared roster, teams and selection history'),
-    const SizedBox(height: 22),
+    Container(
+      padding: EdgeInsets.all(narrow ? 16 : 24),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xff163654), Color(0xff195866), Color(0xff173b63)],
+          begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('INSTRUCTOS  /  CLASSROOM LIVE', style: TextStyle(
+            color: Color(0xff9bdfe9), fontWeight: FontWeight.w800, letterSpacing: 1.4, fontSize: 11)),
+          const SizedBox(height: 8),
+          Text('Activities Centre', style: TextStyle(color: Colors.white,
+            fontSize: narrow ? 25 : 34, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 5),
+          const Text('Choose a game, organise your class or start a friendly competition.',
+            style: TextStyle(color: Color(0xffd8edf7), fontSize: 14)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 12, runSpacing: 6, children: [
+            Text('${s.eligible.length} ready to play', style: const TextStyle(
+              color: Color(0xffffe291), fontWeight: FontWeight.bold)),
+            Text('${s.teams.length} teams · ${s.picked.length} selected', style: const TextStyle(color: Colors.white)),
+          ]),
+        ])),
+        if (!narrow) const SizedBox(width: 150, height: 100,
+          child: CustomPaint(painter: _ActivityArtwork(_Activity.race))),
+      ]),
+    ),
+    const SizedBox(height: 18),
     for (final category in const ['SELECT', 'ORGANISE', 'PLAY']) ...[
       Text(category, style: TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
       const SizedBox(height: 10),
@@ -395,14 +446,23 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               child: Material(color: _panel, borderRadius: BorderRadius.circular(18),
                 child: InkWell(key: ValueKey('activity-${tool.$1.name}'),
                   borderRadius: BorderRadius.circular(18), onTap: () => _open(tool.$1),
-                  child: Padding(padding: const EdgeInsets.all(19), child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Icon(tool.$2, color: _palette[_tools.indexOf(tool) % _palette.length].withValues(alpha: 1), size: 33),
+                  child: Container(
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: _border)),
+                    padding: const EdgeInsets.all(13),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(height: narrow ? 64 : 80, width: double.infinity,
+                          child: CustomPaint(painter: _ActivityArtwork(tool.$1)))),
                       const SizedBox(height: 10),
-                      Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 19)),
-                      const SizedBox(height: 5), Text(tool.$4, style: TextStyle(color: _muted)),
-                    ],
-                  )),
+                      Row(children: [
+                        Expanded(child: Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 19))),
+                        Icon(Icons.arrow_forward_rounded, size: 18, color: _accent),
+                      ]),
+                      const SizedBox(height: 4),
+                      Text(tool.$4, style: TextStyle(color: _muted, fontSize: 13)),
+                    ]),
+                  ),
                 ),
               ),
             )),
@@ -930,4 +990,87 @@ class _CelebrationPainter extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant _CelebrationPainter oldDelegate) => oldDelegate.progress != progress;
+}
+
+/// Compact illustrated game covers, drawn locally to preserve offline previews.
+class _ActivityArtwork extends CustomPainter {
+  const _ActivityArtwork(this.activity);
+  final _Activity activity;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint();
+    final colors = switch (activity) {
+      _Activity.wheel => const [Color(0xff2d376a), Color(0xff654ca5)],
+      _Activity.race => const [Color(0xff12466d), Color(0xff168d9d)],
+      _Activity.draw => const [Color(0xff59386e), Color(0xffa65388)],
+      _Activity.teams || _Activity.pairs => const [Color(0xff155b59), Color(0xff278c72)],
+      _Activity.order => const [Color(0xff3c4f86), Color(0xff567cb5)],
+      _Activity.scores => const [Color(0xff725028), Color(0xff9b7438)],
+      _Activity.mystery => const [Color(0xff483c84), Color(0xff8c5aa8)],
+      _ => const [Color(0xff34466c), Color(0xff517aa7)],
+    };
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, p..shader = LinearGradient(colors: colors).createShader(rect));
+    p.shader = null;
+    final c = size.center(Offset.zero);
+    final r = size.height * .35;
+    for (var i = 0; i < 11; i++) {
+      final x = size.width * (i + .5) / 11;
+      canvas.drawCircle(Offset(x, size.height * (.15 + .65 * ((i*7)%11)/11)), 2,
+        p..color = Colors.white.withValues(alpha:.20));
+    }
+    if (activity == _Activity.wheel) {
+      for (var i = 0; i < 8; i++) {
+        canvas.drawArc(Rect.fromCircle(center:c,radius:r), i*math.pi/4,math.pi/4,true,
+          p..color=_palette[i%_palette.length]);
+      }
+      canvas.drawCircle(c,r,p..color=const Color(0xffffe291)..style=PaintingStyle.stroke..strokeWidth=3);
+      p.style=PaintingStyle.fill;
+      canvas.drawCircle(c, r*.20,p..color=const Color(0xffffe291));
+    } else if (activity == _Activity.race) {
+      for (var i=0;i<3;i++) {
+        canvas.drawLine(Offset(0,size.height*(i+1)/4),Offset(size.width,size.height*(i+1)/4),
+          p..color=Colors.white.withValues(alpha:.25)..strokeWidth=1);
+      }
+      for (var i=0;i<3;i++) {
+        canvas.save();
+        canvas.translate(size.width*(.22+i*.23),size.height*(.10+i*.18));
+        _RacerPainter(_RaceTheme.ducks,_palette[i]).paint(canvas,Size(r*1.7,r*1.15));
+        canvas.restore();
+      }
+    } else if (activity == _Activity.teams || activity == _Activity.pairs) {
+      final count=activity==_Activity.pairs?2:3;
+      for(var i=0;i<count;i++){
+        final x=c.dx+(i-(count-1)/2)*r*.95;
+        final color=[const Color(0xff9de7d5),const Color(0xffffe291),const Color(0xffa4c7ff)][i];
+        canvas.drawCircle(Offset(x,c.dy-r*.36),r*.32,p..color=color);
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:Offset(x,c.dy+r*.42),
+          width:r*.8,height:r*.82),Radius.circular(r*.32)),p);
+      }
+    } else if(activity==_Activity.scores || activity==_Activity.order){
+      for(var i=0;i<3;i++){
+        final height=r*(i==1?1.7:i==0?1.1:.8);
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(c.dx+(i-1)*r*.85-r*.35,c.dy+r*.8-height,r*.7,height),
+          const Radius.circular(4)),p..color=[const Color(0xffc2d8f2),const Color(0xffffe291),const Color(0xffe9af83)][i]);
+      }
+    } else {
+      final a=r*1.45;
+      canvas.save();
+      canvas.translate(c.dx,c.dy);
+      canvas.rotate(-.12);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:Offset.zero,width:a,height:a),Radius.circular(r*.2)),
+        p..color=const Color(0xffffe291));
+      if(activity==_Activity.mystery){
+        canvas.drawRect(Rect.fromCenter(center:Offset.zero,width:a*.22,height:a),p..color=const Color(0xffb15b8c));
+        canvas.drawRect(Rect.fromCenter(center:Offset.zero,width:a,height:a*.22),p);
+      }else{
+        for(final point in [Offset(-r*.38,-r*.38),Offset(r*.38,-r*.38),Offset.zero,Offset(-r*.38,r*.38),Offset(r*.38,r*.38)]){
+          canvas.drawCircle(point,r*.12,p..color=const Color(0xff35476e));
+        }
+      }
+      canvas.restore();
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _ActivityArtwork oldDelegate) => oldDelegate.activity != activity;
 }

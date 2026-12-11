@@ -66,6 +66,10 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await expect(button('Sound off')).toBeVisible();
   await button('Sound off').click();
   await expect(button('Sound on')).toBeVisible();
+  await button('Volume: 50%').click();
+  await expect(page.getByRole('button', {name:'Test sound'})).toBeVisible();
+  await page.getByRole('button', {name:'Test sound'}).click();
+  await page.getByRole('button', {name:'Done',exact:true}).click();
   await button('Spin').click();
   await expect(page.locator('flt-semantics span').filter({hasText: /^Selected: \S/})).toBeVisible({timeout:15000});
   const first = await page.locator('flt-semantics span').filter({hasText: /^Selected: \S/}).textContent();
@@ -73,6 +77,7 @@ test('native Activities projector and mobile flow with fictional roster', async 
   expect(await page.evaluate(() => (window as unknown as {activityAudioCues:number}).activityAudioCues)).toBeGreaterThan(3);
   await button('Sound on').click();
   await expect(button('Sound off')).toBeVisible();
+  const mutedCues = await page.evaluate(() => (window as unknown as {activityAudioCues:number}).activityAudioCues);
   await button('Activities').click();
   await button('Race arena').click();
   await button('Projector view').click();
@@ -84,6 +89,7 @@ test('native Activities projector and mobile flow with fictional roster', async 
   expect(await page.locator('flt-semantics span').filter({hasText: /^Selected: \S/}).textContent()).toMatch(/^Selected: \S/);
   expect(await page.locator('flt-semantics span').filter({hasText: /^Selected: \S/}).textContent()).not.toBe(first);
   await page.screenshot({path:info.outputPath('04-race.png')});
+  expect(await page.evaluate(() => (window as unknown as {activityAudioCues:number}).activityAudioCues)).toBe(mutedCues);
   await button('Exit stage').click();
   await button('Activities').click();
   await button('Scoreboard').click();

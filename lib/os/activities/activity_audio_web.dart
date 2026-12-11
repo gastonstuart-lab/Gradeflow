@@ -8,6 +8,11 @@ class ActivityAudio {
   web.AudioContext? _context;
   web.GainNode? _master;
   bool _enabled = false;
+  double _volume = .5;
+  void setVolume(double value) {
+    _volume = value.clamp(0.0, 1.0).toDouble();
+    if (_master != null) _master!.gain.value = _enabled ? .4 * _volume : 0;
+  }
   bool get available => true;
 
   void setEnabled(bool enabled) {
@@ -22,7 +27,7 @@ class ActivityAudio {
       final master = _master ??= audio.createGain();
       master.disconnect();
       master.connect(audio.destination);
-      master.gain.value = .20;
+      master.gain.value = .4 * _volume;
       if (audio.state != 'running') {
         unawaited(audio.resume().toDart.then<void>((_) {}).catchError((Object _) {}));
       }

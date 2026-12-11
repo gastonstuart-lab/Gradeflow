@@ -14,6 +14,7 @@ class ActivitySession extends ChangeNotifier {
   ActivityNames names = ActivityNames.english;
   ActivityAppearance appearance = ActivityAppearance.followApp;
   bool soundEnabled = false;
+  double soundVolume = .5;
   final Set<String> excluded = {};
   final Set<String> picked = {};
   bool avoidRepeats = true;
@@ -52,6 +53,10 @@ class ActivitySession extends ChangeNotifier {
     notifyListeners();
   }
   void setSoundEnabled(bool value) { soundEnabled = value; notifyListeners(); }
+  void setSoundVolume(double value) {
+    soundVolume = value.clamp(0.0,1.0).toDouble();
+    notifyListeners();
+  }
   void setAvoidRepeats(bool value) { avoidRepeats = value; notifyListeners(); }
   void toggleIncluded(String id) {
     if (!students.any((s) => s.studentId == id)) return;
