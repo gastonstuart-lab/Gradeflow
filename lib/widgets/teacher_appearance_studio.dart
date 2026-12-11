@@ -951,16 +951,27 @@ class _HeroPreview extends StatelessWidget {
             gradient: LinearGradient(colors: [Color(0xb80b2438), Color(0x7a0b2438), Color(0x420b2438)])))),
         ],
         Positioned.fill(child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('TEACHER HOME', style: TextStyle(color: Colors.white70, fontSize: 11)),
-            const SizedBox(height: 6),
-            const Text('Teaching now · 34 min remaining', style: TextStyle(color: Colors.white, fontSize: 12)),
-            const Spacer(),
-            const Text('Science · Sample class', maxLines: 1,
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-            const Text('18 students', style: TextStyle(color: Colors.white70, fontSize: 11)),
-          ]),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('TEACHER HOME', maxLines: 1,
+                    style: TextStyle(color: Colors.white70, fontSize: 11)),
+                SizedBox(height: 3),
+                Text('Teaching now · 34 min remaining', maxLines: 1,
+                    style: TextStyle(color: Colors.white, fontSize: 12)),
+                SizedBox(height: 6),
+                Text('Science · Sample class', maxLines: 1,
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                Text('18 students', maxLines: 1,
+                    style: TextStyle(color: Colors.white70, fontSize: 11)),
+              ],
+            ),
+          ),
         )),
       ]),
     );
