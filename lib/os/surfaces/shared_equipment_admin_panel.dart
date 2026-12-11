@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -22,9 +24,18 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   String? operationId;
   final inventorySearchController = TextEditingController();
   String inventorySearch = '';
+  Timer? inventorySearchDebounce;
+
+  void scheduleInventorySearch(String value) {
+    inventorySearchDebounce?.cancel();
+    inventorySearchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => inventorySearch = value);
+    });
+  }
 
   @override
   void dispose() {
+    inventorySearchDebounce?.cancel();
     inventorySearchController.dispose();
     super.dispose();
   }
@@ -259,14 +270,22 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
         TextField(
           key: const ValueKey('shared-inventory-search'),
           controller: inventorySearchController,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.search,
           decoration: InputDecoration(labelText: 'Search inventory',
             hintText: 'Hardware ID, slot or category', prefixIcon: const Icon(Icons.search),
             suffixIcon: query.isEmpty ? null : IconButton(tooltip: 'Clear inventory search',
               icon: const Icon(Icons.clear), onPressed: () {
+                inventorySearchDebounce?.cancel();
                 inventorySearchController.clear();
                 setState(() => inventorySearch = '');
               })),
-          onChanged: (value) => setState(() => inventorySearch = value),
+          onChanged: scheduleInventorySearch,
+          onSubmitted: (value) {
+            inventorySearchDebounce?.cancel();
+            setState(() => inventorySearch = value);
+          },
         ),
         const SizedBox(height: 8),
         if (query.isNotEmpty) Text('${visibleItems.length} matching items'),

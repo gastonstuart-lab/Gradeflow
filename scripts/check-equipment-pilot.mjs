@@ -83,6 +83,19 @@ try {
     await field.pressSequentially(value);
     await expect(field).toHaveValue(value);
   };
+  const searchInventory = async (page, value) => {
+    const field = page.getByRole('textbox', {name: /Search inventory/});
+    await field.click();
+    await expect(field).toBeFocused();
+    await field.evaluate(() => new Promise(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    }));
+    // Search results rebuild the surrounding semantics after the debounce.
+    // Enter the complete query in one input operation rather than a key burst.
+    await field.fill(value);
+    await expect(field).toHaveValue(value);
+    await expect.poll(() => page.locator('body').ariaSnapshot()).toContain('1 matching items');
+  };
   const custody = async (action, expected, slot) => {
     await b.getByRole('button',{name:'Manage devices'}).click();
     const dialog = b.getByRole('alertdialog');
@@ -123,7 +136,7 @@ try {
   await inventoryDialog.getByRole('button',{name:'Confirm inventory change'}).click();
   await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('Inventory update confirmed.');
   await expect(b.getByRole('checkbox',{name:'P2 · 2 iPad · 1 laptop',exact:true})).toBeVisible({timeout:20000});
-  await enterCustodyText(admin.locator('body'),/Search inventory/,'IPAD-02');
+  await searchInventory(admin,'IPAD-02');
   await admin.getByRole('button',{name:'Mark repaired · IPAD-02',exact:true}).click();
   await enterCustodyText(inventoryDialog,'Storage slot','A02');
   await enterCustodyText(inventoryDialog,'Reason','Verified repair');
@@ -157,7 +170,7 @@ try {
   await enterCustodyText(suppliesDialog,'Device code','PENCIL-01');
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · collected');
-  await enterCustodyText(admin.locator('body'),/Search inventory/,'PENCIL-01');
+  await searchInventory(admin,'PENCIL-01');
   await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('1 matching items');
   await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Teacher: teacher-b');

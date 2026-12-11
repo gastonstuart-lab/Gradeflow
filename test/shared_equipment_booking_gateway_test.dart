@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/os/surfaces/shared_equipment_admin_panel.dart';
 import 'package:gradeflow/services/shared_equipment_labels.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 
@@ -227,6 +229,35 @@ void main() {
       'lessons':[{'period':3,'classId':'a','label':'A'},{'period':3,'classId':'b','label':'B'}],
     });
     await expectLater(duplicate.loadDay(date:'2026-12-10'),throwsA(isA<SharedEquipmentFailure>()));
+  });
+
+  testWidgets('inventory search retains a complete query and clears results', (tester) async {
+    final gateway=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_)async=>{
+      'inventory':[
+        {'id':'IPAD-01','type':'ipad','status':'ready','slot':'A01'},
+        {'id':'PENCIL-01','type':'pencil_set','status':'ready','slot':'P01'},
+      ],
+      'categories':[{'id':'ipad','label':'iPad'},{'id':'laptop','label':'Laptop'},
+        {'id':'pencil_set','label':'Colouring pencils'}],
+      'heldDeviceIds':[], 'replayed':false,
+    });
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:SharedEquipmentAdminPanel(gateway:gateway),
+    ))));
+    await tester.pumpAndSettle();
+    final search=find.byKey(const ValueKey('shared-inventory-search'));
+    await tester.enterText(search,'PENCIL-01');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text,'PENCIL-01');
+    expect(find.text('1 matching items'),findsOneWidget);
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
+    expect(find.text('History · IPAD-01'),findsNothing);
+    await tester.tap(find.byTooltip('Clear inventory search'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text,isEmpty);
+    expect(find.text('History · IPAD-01'),findsOneWidget);
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
   });
 
   test('malformed admin inventory fails closed', () async {
