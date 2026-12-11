@@ -34,6 +34,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   final _stage = PresentationStageController();
   bool get _project => _stage.visible;
   final _audio = PresentationAudio();
+  final _workspaceScroll = ScrollController();
+  final _stageScroll = ScrollController();
   ActivityRaceTheme _raceTheme = ActivityRaceTheme.ducks;
   bool _arenaView = true;
   bool _busy = false;
@@ -146,6 +148,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _stage.dispose();
     _animation.dispose();
     _audio.dispose();
+    _workspaceScroll.dispose();
+    _stageScroll.dispose();
     super.dispose();
   }
 
@@ -421,15 +425,24 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           if (stage && !narrow && (_activity == ActivityKind.race || _activity == ActivityKind.wheel))
             Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
               child: _stageGame()))
-          else Expanded(child: SingleChildScrollView(
-            key: ValueKey('activity-scroll-${_activity.name}'),
-            padding: EdgeInsets.fromLTRB(narrow ? 14 : stage ? 16 : 28, 8,
-              narrow ? 14 : stage ? 16 : 28, 24),
-            child: Center(child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: stage ? double.infinity : 1320),
-              child: _body(narrow),
-            )),
-          )),
+          else Expanded(child: LayoutBuilder(builder: (context, viewport) {
+            final controller = stage ? _stageScroll : _workspaceScroll;
+            final inset = narrow ? 14.0 : stage ? 16.0 : 28.0;
+            return Scrollbar(
+              controller: controller,
+              thumbVisibility: !narrow,
+              child: SingleChildScrollView(
+                key: ValueKey('activity-scroll-${_activity.name}'),
+                controller: controller,
+                primary: false,
+                padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
+                child: Center(child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: stage ? double.infinity : 1320),
+                  child: _body(narrow, viewport.maxHeight),
+                )),
+              ),
+            );
+          })),
         ]);
       }),
     ),
@@ -453,10 +466,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     )));
   }
 
-  Widget _body(bool narrow) => switch (_activity) {
-    ActivityKind.hub => _hub(narrow),
+  Widget _body(bool narrow, double viewportHeight) => switch (_activity) {
+    ActivityKind.hub => _hub(narrow, viewportHeight),
     ActivityKind.teams || ActivityKind.pairs => _teams(narrow),
-    ActivityKind.wheel || ActivityKind.race || ActivityKind.draw => _selection(narrow),
+    ActivityKind.wheel || ActivityKind.race || ActivityKind.draw => _selection(narrow, viewportHeight),
     ActivityKind.order => _order(),
     ActivityKind.scores => _scores(narrow),
     ActivityKind.mystery => _mystery(narrow),
@@ -464,9 +477,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     ActivityKind.quiz => QuizArena(session:s,audio:_audio,stage:_project),
   };
 
-  Widget _hub(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _hub(bool narrow, double viewportHeight) {
+    final compact = !narrow && viewportHeight < 720;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Container(
-      padding: EdgeInsets.all(narrow ? 16 : 16),
+      padding: EdgeInsets.all(compact ? 12 : 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [Color(0xff163654), Color(0xff195866), Color(0xff173b63)],
           begin: Alignment.topLeft, end: Alignment.bottomRight),
@@ -479,17 +494,19 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           const SizedBox(height: 8),
           Text('Activities Centre', style: TextStyle(color: Colors.white,
             fontSize: narrow ? 25 : 29, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 5),
-          const Text('Choose a game, organise your class or start a friendly competition.',
-            style: TextStyle(color: Color(0xffd8edf7), fontSize: 14)),
-          const SizedBox(height: 8),
+          if (!compact) ...[
+            const SizedBox(height: 5),
+            const Text('Choose a game, organise your class or start a friendly competition.',
+              style: TextStyle(color: Color(0xffd8edf7), fontSize: 14)),
+          ],
+          SizedBox(height: compact ? 4 : 8),
           Wrap(spacing: 12, runSpacing: 6, children: [
             Text('${s.eligible.length} ready to play', style: const TextStyle(
               color: Color(0xffffe291), fontWeight: FontWeight.bold)),
             Text('${s.teams.length} teams · ${s.picked.length} selected', style: const TextStyle(color: Colors.white)),
           ]),
         ])),
-        if (!narrow) const SizedBox(width: 180, height: 86,
+        if (!narrow && !compact) const SizedBox(width: 180, height: 86,
           child: ClipRRect(borderRadius: BorderRadius.all(Radius.circular(14)),
             child: CustomPaint(painter: ActivityArtwork(ActivityKind.race)))),
       ]),
@@ -501,10 +518,12 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       Text(category, style: TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
       const SizedBox(height: 7),
       LayoutBuilder(builder: (context, box) {
-        final columns = narrow ? (box.maxWidth < 380 ? 1 : 2) : 3;
+        final tools = activityCatalog.where((t) => t.$5 == category).toList();
+        final columns = narrow ? (box.maxWidth < 380 ? 1 : 2)
+          : (box.maxWidth >= 930 ? tools.length : 2);
         final width = (box.maxWidth - (columns - 1) * 12) / columns;
         return Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final tool in activityCatalog.where((t) => t.$5 == category))
+          for (final tool in tools)
             SizedBox(width: width, child: Semantics(button: true, label: tool.$3,
               excludeSemantics: true, onTap: () => _open(tool.$1),
               child: Material(color: _panel, borderRadius: BorderRadius.circular(18),
@@ -513,10 +532,20 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                   child: Container(
                     decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: _border)),
-                    padding: const EdgeInsets.all(10),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    padding: EdgeInsets.all(compact ? 8 : 10),
+                    child: compact ? Row(children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(width: math.min(94.0, width*.34), height: 60,
+                          child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
+                      const SizedBox(width: 10),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 16)),
+                        Text(tool.$4, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: _muted, fontSize: 12)),
+                      ])),
+                    ]) : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       ClipRRect(borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(height: narrow ? 104 : 112, width: double.infinity,
+                        child: SizedBox(height: narrow ? 104 : 88, width: double.infinity,
                           child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
                       const SizedBox(height: 7),
                       Row(children: [
@@ -535,6 +564,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       const SizedBox(height: 12),
     ],
   ]);
+  }
 
   Future<void> _editTeam(int index) async {
     final generation=s.teamGeneration;
@@ -615,7 +645,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     ]);
   }
 
-  Widget _selection(bool narrow) {
+  Widget _selection(bool narrow, double viewportHeight) {
     final race = _activity == ActivityKind.race;
     final wheel = _activity == ActivityKind.wheel;
     final title = race ? _raceTitle : wheel ? (_customWheel ? 'Custom wheel' : 'Name wheel') : 'Lucky draw';
@@ -668,15 +698,33 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       if (!canStart && !_busy) Center(child: Text(_customWheel ?
         'Add entries or reset the custom selection history.' : 'No eligible entrants. Reset selections or change participants.')),
       const SizedBox(height: 14),
-      if (_winner != null && !_busy) ...[
-        _winnerBanner(label(_winner!), narrow: narrow),
-        const SizedBox(height: 12),
+      if (wheel && pool.isNotEmpty && !narrow)
+        LayoutBuilder(builder: (context, box) {
+          final hasResult = _winner != null && !_busy;
+          final diameter = math.min(520.0, math.max(180.0, viewportHeight - 245));
+          final wheelView = Center(child: SizedBox.square(
+            key: const ValueKey('activity-wheel-canvas'),
+            dimension: math.min(diameter, hasResult ? (box.maxWidth-16)*.55 : box.maxWidth),
+            child: CustomPaint(painter: ActivityWheelPainter(
+              pool.map(label).toList(), _rotation, _accent, _bg, _ink))));
+          return hasResult ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Expanded(flex: 11, child: wheelView),
+            const SizedBox(width: 16),
+            Expanded(flex: 9, child: _winnerBanner(label(_winner!), narrow: false)),
+          ]) : wheelView;
+        })
+      else ...[
+        if (_winner != null && !_busy) ...[
+          _winnerBanner(label(_winner!), narrow: narrow),
+          const SizedBox(height: 12),
+        ],
+        if (wheel && pool.isNotEmpty)
+          Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 340),
+            child: AspectRatio(aspectRatio: 1, child: CustomPaint(
+              key: const ValueKey('activity-wheel-canvas'),
+              painter: ActivityWheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink),
+            )))),
       ],
-      if (wheel && pool.isNotEmpty)
-        Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: narrow ? 340 : _project ? 680 : 520),
-          child: AspectRatio(aspectRatio: 1, child: CustomPaint(
-            painter: ActivityWheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink),
-          )))),
       if (race) _raceTrack(pool, label, narrow, laneHeight),
       if (_activity == ActivityKind.draw && (_winner == null || _busy))
         _card(Center(child: ClipRRect(borderRadius: BorderRadius.circular(20),

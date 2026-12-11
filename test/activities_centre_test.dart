@@ -498,4 +498,46 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('compact desktop displays entire activity catalogue at 1280 by 720', (tester) async {
+    tester.view.physicalSize=const Size(1280,720);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s=ActivitySession([]);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Column(children:[
+      const SizedBox(height:96),
+      Expanded(child:ActivitiesCentre(session:s)),
+    ]))));
+    await tester.pumpAndSettle();
+    final last=find.byKey(const ValueKey('activity-quiz'));
+    expect(last,findsOneWidget);
+    expect(tester.getBottomRight(last).dy,lessThanOrEqualTo(720));
+    expect(last.hitTestable(),findsOneWidget);
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(find.text('Start quiz'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('phone scroll reaches and opens the final activity', (tester) async {
+    tester.view.physicalSize=const Size(390,844);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s=ActivitySession([]);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:ActivitiesCentre(session:s))));
+    final last=find.byKey(const ValueKey('activity-quiz'));
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(),findsOneWidget);
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(find.text('Start quiz'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }
