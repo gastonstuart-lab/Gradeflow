@@ -155,6 +155,10 @@ try {
   await enterCustodyText(suppliesDialog,'Device code','PENCIL-01');
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · collected');
+  await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
+  await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Teacher: teacher-b');
+  await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Class: class-teacher-b');
+  await admin.getByRole('alertdialog').getByRole('button',{name:'Close',exact:true}).click();
   await b.getByRole('button',{name:'Manage devices',exact:true}).click();
   await suppliesDialog.getByRole('radio',{name:'Return',exact:true})
     .or(suppliesDialog.getByRole('checkbox',{name:'Return',exact:true}))
@@ -163,6 +167,10 @@ try {
   await enterCustodyText(suppliesDialog,'Charging slot','P01');
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · returned');
+  await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
+  await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('No outstanding custody');
+  await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Returned');
+  await admin.getByRole('alertdialog').getByRole('button',{name:'Close',exact:true}).click();
   await admin.getByRole('button',{name:'Print labels',exact:true}).click();
   await expect(admin.getByText('Colouring pencils (1)',{exact:true})).toBeVisible();
   await admin.getByText('Cancel',{exact:true}).click();

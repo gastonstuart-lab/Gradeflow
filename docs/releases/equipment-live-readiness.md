@@ -42,6 +42,18 @@ The PDF unit test and label scope browser checks must pass at the exact candidat
 Removal, retyping and slot reassignment remain unsupported rather than unsafe. The
 existing teacher booking and local demo repair/label paths are preserved.
 
+## Administrator custody and history increment (pending exact-head checks)
+
+A separately authorized read-only item-history command exposes current teacher custody,
+class/lesson date and periods, collected/due timestamps and overdue status, plus the latest
+25 item-level custody and maintenance events. Explicit projection excludes student identities
+and rosters. Reasons are administrator notes, not student records; UI prompts not to include
+student details. Older append-only events remain intact. Timestamps in this pilot history
+view are explicitly UTC. Named staging must validate the query indexes for each school-scoped
+`equipmentPilotEvents` and `equipmentPilotAdminEvents` collection (deviceId equality, at
+descending); no production index/rules changes here. Actual staff display names and localized
+school-time rendering remain part of consolidated live UI review.
+
 ## Consolidation before staging
 
 PR #243 is stacked on #242 and #236, not directly on main. #238 is source history,

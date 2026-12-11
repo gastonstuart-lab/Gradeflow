@@ -31,13 +31,14 @@ export async function checkAdminInventory(app,users) {
   const a='equipment-admin-a',b='equipment-admin-b';
   const deny=code=>e=>e?.code===code;
   const read=who=>command(who,{action:'adminInventory'});
+  const history=(who,deviceId='IPAD-01')=>command(who,{action:'adminItemHistory',deviceId});
   const mutation=(who,action,operationId,deviceId,extra={})=>command(who,{
     action,operationId,deviceId,reason:'Synthetic inventory check',...extra});
   const avail=(date='2026-12-10',periods=[1])=>command('teacher-a',{action:'availability',date,periods});
   const reserve=(operationId,date)=>command('teacher-a',{action:'reserve',operationId,date,
     periods:[1],classId:'class-teacher-a',quantities:{ipad:1,laptop:0}});
   for(const who of ['teacher-a','equipment-admin-revoked','equipment-admin-inactive','equipment-admin-outside'])
-    await assert.rejects(read(who),deny('denied'));
+    { await assert.rejects(read(who),deny('denied')); await assert.rejects(history(who),deny('denied')); }
   assert.equal((await read(a)).inventory.length,2);
   await assert.rejects(command(a,{action:['adminInventory']}),deny('invalid'));
   await assert.rejects(command(a,{action:'adminInventory',adminId:b}),deny('invalid'));
@@ -67,6 +68,16 @@ export async function checkAdminInventory(app,users) {
   const custody=(action,operationId,extra={})=>command('teacher-a',{
     action,operationId,bookingId:booking.id,deviceId:'IPAD-01',...extra});
   await custody('pickup','collect');
+  await custody('assign','history-assignment',{studentId:'student-teacher-a'});
+  const heldHistory=await history(a);
+  assert.equal(heldHistory.currentCustody.teacherId,'teacher-a');
+  assert.equal(heldHistory.currentCustody.classId,'class-teacher-a');
+  assert.deepEqual(heldHistory.currentCustody.periods,[1]);
+  assert.equal(heldHistory.currentCustody.dueAt,'2026-12-10T08:50:00.000Z');
+  assert.equal(heldHistory.currentCustody.overdue,false);
+  assert.ok(heldHistory.events.some(e=>e.action==='assign'));
+  assert.ok(!JSON.stringify(heldHistory).includes('student-teacher-a'));
+  assert.ok(!JSON.stringify(heldHistory).includes('studentId'));
   assert.deepEqual((await read(a)).heldDeviceIds,['IPAD-01']);
   await assert.rejects(block(a,'held-block'),deny('conflict'));
   await custody('return','damaged',{slot:'A01',condition:'damaged'});
@@ -74,6 +85,12 @@ export async function checkAdminInventory(app,users) {
   const retries=await Promise.all([repair(a,'repair'),repair(a,'repair')]);
   assert.equal(retries.filter(x=>x.replayed).length,1);
   assert.equal((await avail('2026-12-10',[2])).slots[0].remaining.ipad,1);
+  const repairedHistory=await history(b);
+  assert.equal(repairedHistory.currentCustody,null);
+  assert.ok(repairedHistory.events.some(e=>e.action==='return'&&e.condition==='damaged'));
+  assert.ok(repairedHistory.events.some(e=>e.action==='adminRepair'&&e.reason==='Synthetic inventory check'));
+  assert.ok(repairedHistory.events.every(e=>typeof e.at==='string'&&e.actorId));
+  await assert.rejects(history(b,'MISSING'),deny('conflict'));
   const events=await root.collection('equipmentPilotAdminEvents').get();
   assert.equal(events.size,4);
   assert.ok(events.docs.every(d=>d.data().at&&d.data().reason&&d.data().adminId));
@@ -100,6 +117,7 @@ export async function checkAdminInventory(app,users) {
   assert.equal(supplyBooking.status,'completed');
   await root.collection('equipmentPilotAdminGrants').doc(a).update({active:false});
   await assert.rejects(read(a),deny('denied'));
+  await assert.rejects(history(a),deny('denied'));
   await assert.rejects(repair(a,'repair'),deny('denied'));
   const url='http://127.0.0.1:18186/v1/projects/'+PILOT_PROJECT+'/databases/(default)/documents/schools/'+schoolKey+'/equipmentPilot/config';
   const direct=await fetch(url,{method:'PATCH',headers:{Authorization:'Bearer '+users[b],'Content-Type':'application/json'},

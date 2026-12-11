@@ -188,6 +188,31 @@ void main() {
     await expectLater(buildSharedEquipmentLabelPdf([]),throwsA(isA<SharedEquipmentFailure>()));
   });
 
+  test('administrator item history parses a bounded custody and event view', () async {
+    final sent = <Map<String,dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(command) async {
+      sent.add(command);
+      return {
+        'deviceId':'PENCIL-01','truncated':false,
+        'currentCustody':{'teacherId':'teacher-a','classId':'class-a','date':'2026-12-10',
+          'periods':[1],'collectedAt':'2026-12-10T08:10:00.000Z',
+          'dueAt':'2026-12-10T08:50:00.000Z','overdue':false},
+        'events':[{'action':'pickup','actorId':'teacher-a','actorRole':'teacher',
+          'classId':'class-a','date':'2026-12-10','periods':[1],'at':'2026-12-10T08:10:00.000Z'}],
+      };
+    });
+    final view=await gateway.loadItemHistory('PENCIL-01');
+    expect(sent.single,{'schoolKey':'pilot-school','action':'adminItemHistory','deviceId':'PENCIL-01'});
+    expect(view.currentCustody!.teacherId,'teacher-a');
+    expect(view.currentCustody!.dueAt,DateTime.utc(2026,12,10,8,50));
+    expect(view.events.single.action,'pickup');
+    expect(view.truncated,isFalse);
+    final wrong = IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_) async => {
+      'deviceId':'OTHER','currentCustody':null,'events':[],'truncated':false,
+    });
+    await expectLater(wrong.loadItemHistory('PENCIL-01'),throwsA(isA<SharedEquipmentFailure>()));
+  });
+
   test('malformed admin inventory fails closed', () async {
     final gateway = IsolatedEquipmentBookingAdapter(
       schoolKey:'pilot-school', request: (_) async => {

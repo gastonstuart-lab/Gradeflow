@@ -136,6 +136,41 @@ class SharedEquipmentInventory {
   final bool replayed;
 }
 
+class SharedEquipmentCustodyInfo {
+  const SharedEquipmentCustodyInfo({
+    required this.teacherId, required this.classId, required this.date,
+    required this.periods, required this.collectedAt, required this.dueAt,
+    required this.overdue,
+  });
+  final String teacherId, classId, date;
+  final List<int> periods;
+  final DateTime collectedAt, dueAt;
+  final bool overdue;
+}
+
+class SharedEquipmentHistoryEvent {
+  const SharedEquipmentHistoryEvent({
+    required this.action, required this.actorId, required this.actorRole,
+    required this.at, this.classId, this.date, this.periods = const [],
+    this.condition, this.reason, this.status,
+  });
+  final String action, actorId, actorRole;
+  final DateTime at;
+  final String? classId, date, condition, reason, status;
+  final List<int> periods;
+}
+
+class SharedEquipmentItemHistory {
+  const SharedEquipmentItemHistory({
+    required this.deviceId, required this.currentCustody,
+    required this.events, required this.truncated,
+  });
+  final String deviceId;
+  final SharedEquipmentCustodyInfo? currentCustody;
+  final List<SharedEquipmentHistoryEvent> events;
+  final bool truncated;
+}
+
 typedef EquipmentPilotRequest = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> command,
 );
@@ -338,6 +373,71 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     }
     return SharedEquipmentInventory(items: items, heldDeviceIds: held,
         replayed: result['replayed'] as bool, categories: categories);
+  }
+
+  static DateTime _timestamp(Object? value) {
+    final raw = _string(value);
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null || !parsed.isUtc || !raw.endsWith('Z')) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid history timestamp.');
+    }
+    return parsed;
+  }
+
+  static bool _boolean(Object? value) {
+    if (value is bool) return value;
+    throw const SharedEquipmentFailure('invalid', 'Invalid history response.');
+  }
+
+  static List<int> _historyPeriods(Object? value) {
+    final periods = _array(value).map(_number).toList(growable: false);
+    if (periods.isEmpty || periods.length > 8 || periods.toSet().length != periods.length ||
+        periods.any((p) => p < 1 || p > 8)) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid history periods.');
+    }
+    return periods;
+  }
+
+  Future<SharedEquipmentItemHistory> loadItemHistory(String deviceId) async {
+    final result = await _send({'action':'adminItemHistory','deviceId':deviceId});
+    if (result['deviceId'] != deviceId || !result.containsKey('currentCustody')) {
+      throw const SharedEquipmentFailure('invalid', 'Equipment history was not confirmed.');
+    }
+    SharedEquipmentCustodyInfo? current;
+    if (result['currentCustody'] != null) {
+      final data = _object(result['currentCustody']);
+      current = SharedEquipmentCustodyInfo(
+        teacherId:_string(data['teacherId']), classId:_string(data['classId']),
+        date:_string(data['date']), periods:_historyPeriods(data['periods']),
+        collectedAt:_timestamp(data['collectedAt']), dueAt:_timestamp(data['dueAt']),
+        overdue:_boolean(data['overdue']),
+      );
+    }
+    final rawEvents = _array(result['events']);
+    if (rawEvents.length > 25) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid history limit.');
+    }
+    final events = rawEvents.map((raw) {
+      final event = _object(raw);
+      final role = _string(event['actorRole']);
+      final action = _string(event['action']);
+      final teacher = role == 'teacher';
+      if (!(teacher ? ['pickup','assign','return'].contains(action)
+          : role == 'admin' && ['adminAddItem','adminSetUnavailable','adminRepair'].contains(action))) {
+        throw const SharedEquipmentFailure('invalid', 'Invalid history event.');
+      }
+      return SharedEquipmentHistoryEvent(action:action,actorId:_string(event['actorId']),
+        actorRole:role,at:_timestamp(event['at']),
+        classId:teacher?_string(event['classId']):null,
+        date:teacher?_string(event['date']):null,
+        periods:teacher?_historyPeriods(event['periods']):const [],
+        condition:event['condition']==null?null:_string(event['condition']),
+        reason:teacher?null:_string(event['reason']),
+        status:teacher?null:_string(event['status']),
+      );
+    }).toList(growable:false);
+    return SharedEquipmentItemHistory(deviceId:deviceId,currentCustody:current,
+      events:events,truncated:_boolean(result['truncated']));
   }
 
   Future<SharedEquipmentInventory> loadInventory() async =>

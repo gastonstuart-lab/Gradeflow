@@ -94,6 +94,26 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
     await submit();
   }
 
+  Future<void> viewHistory(SharedEquipmentInventoryItem item) async {
+    if (busy || pending != null) return;
+    setState(() { busy = true; feedback = null; });
+    SharedEquipmentItemHistory? history;
+    try {
+      history = await widget.gateway.loadItemHistory(item.id);
+    } on SharedEquipmentFailure catch (e) {
+      if (mounted) setState(() {
+        feedback = e.message;
+        if (e.code == 'denied') inventory = null;
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (!mounted || history == null) return;
+    final current = history;
+    await showDialog<void>(context: context,
+      builder: (_) => _ItemHistoryDialog(history: current));
+  }
+
   Future<void> printLabels({String? itemId, String? categoryId}) async {
     if (busy || pending != null) return;
     setState(() { busy = true; feedback = null; });
@@ -231,6 +251,8 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
               Wrap(spacing: 8, children: [
                 TextButton.icon(onPressed: editable ? () => label(item) : null,
                     icon: const Icon(Icons.qr_code), label: const Text('QR label')),
+                TextButton.icon(onPressed: editable ? () => viewHistory(item) : null,
+                    icon: const Icon(Icons.history), label: Text('History · ${item.id}')),
                 if (item.status == 'ready' && !held.contains(item.id))
                   OutlinedButton(onPressed: editable ? () => edit('adminSetUnavailable', item) : null,
                       child: Text('Maintenance · ${item.id}')),
@@ -317,7 +339,7 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
           items: const [DropdownMenuItem(value: 'maintenance', child: Text('Maintenance')),
             DropdownMenuItem(value: 'quarantined', child: Text('Quarantine'))],
           onChanged: (value) => setState(() => status = value!)),
-      TextField(controller: reason, maxLength: 300, decoration: const InputDecoration(labelText: 'Reason')),
+      TextField(controller: reason, maxLength: 300, decoration: const InputDecoration(labelText: 'Reason', helperText: 'Do not include student details.')),
       if (error != null) Text(error!),
     ])),
     actions: [
@@ -376,4 +398,55 @@ class _CategoryDialogState extends State<_CategoryDialog> {
       FilledButton(onPressed:save,child:const Text('Save category')),
     ],
   );
+}
+
+class _ItemHistoryDialog extends StatelessWidget {
+  const _ItemHistoryDialog({required this.history});
+  final SharedEquipmentItemHistory history;
+
+  String _time(DateTime date) =>
+      '${date.toUtc().toIso8601String().substring(0,16).replaceFirst('T',' ')} UTC';
+
+  String _action(String action) => const {
+    'pickup':'Collected', 'assign':'Assigned in class', 'return':'Returned',
+    'adminAddItem':'Added to inventory', 'adminSetUnavailable':'Marked unavailable',
+    'adminRepair':'Repair verified',
+  }[action] ?? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final hold = history.currentCustody;
+    return AlertDialog(title: Text('Equipment history · ${history.deviceId}'),
+      content: SizedBox(width: 480, child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Current custody', style: Theme.of(context).textTheme.titleMedium),
+          if (hold == null) const Text('No outstanding custody')
+          else ...[
+            Text('Teacher: ${hold.teacherId}'),
+            Text('Class: ${hold.classId} · ${hold.date} · P${hold.periods.join(', ')}'),
+            Text('Collected: ${_time(hold.collectedAt)}'),
+            Text('Due: ${_time(hold.dueAt)}'),
+            if (hold.overdue) const Text('Overdue'),
+          ],
+          const Divider(height: 24),
+          Text('Recent activity', style: Theme.of(context).textTheme.titleMedium),
+          if (history.events.isEmpty) const Text('No recorded events'),
+          for (final event in history.events)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_action(event.action), style: Theme.of(context).textTheme.titleSmall),
+                Text('${event.actorRole == 'teacher' ? 'Teacher' : 'Administrator'}: ${event.actorId}'),
+                Text(_time(event.at)),
+                if (event.classId != null)
+                  Text('Class: ${event.classId} · ${event.date} · P${event.periods.join(', ')}'),
+                if (event.condition != null) Text('Condition: ${event.condition}'),
+                if (event.status != null) Text('Status: ${event.status}'),
+                if (event.reason != null) Text('Reason: ${event.reason}'),
+              ])),
+          if (history.truncated) const Text('Showing the latest 25 events; earlier records are retained.'),
+        ]),
+      )),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))]);
+  }
 }

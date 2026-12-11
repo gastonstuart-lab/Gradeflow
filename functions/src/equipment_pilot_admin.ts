@@ -4,17 +4,20 @@ import {Firestore, DocumentData, FieldValue} from "firebase-admin/firestore";
 import {EquipmentQuantities, EquipmentReservationError, EquipmentSlotState, equipmentSlotKey, PILOT_MAX_ITEMS, validResourceType} from "./equipment_reservations";
 import {categoriesFor, ResourceCategory, validCategoryLabel} from "./equipment_pilot_catalog";
 import {schoolClock, withPhysicalHolds} from "./equipment_pilot_custody";
+import {AdminItemHistory, readAdminItemHistory} from "./equipment_pilot_admin_history";
 
 type AssetType = string;
 type AssetStatus = "ready" | "maintenance" | "quarantined";
 type Asset = {id:string; type:AssetType; status:AssetStatus; slot?:string};
 type Change = {schoolKey:string; operationId:string; deviceId:string; reason:string};
 export type AdminCommand = {action:"adminInventory";schoolKey:string}
+  | {action:"adminItemHistory";schoolKey:string;deviceId:string}
   | {action:"adminSaveCategory";schoolKey:string;operationId:string;categoryId:string;label:string;reason:string}
   | (Change & {action:"adminAddItem";type:AssetType;slot:string;condition:"good"})
   | (Change & {action:"adminSetUnavailable";status:"maintenance"|"quarantined"})
   | (Change & {action:"adminRepair";slot:string;condition:"good"});
-export type AdminResponse = {inventory:Asset[];heldDeviceIds:string[];replayed:boolean;categories:ResourceCategory[]};
+type AdminInventoryResponse = {inventory:Asset[];heldDeviceIds:string[];replayed:boolean;categories:ResourceCategory[]};
+export type AdminResponse = AdminInventoryResponse | AdminItemHistory;
 
 function fail(code:"invalid"|"denied"|"conflict"|"capacity", message:string):never {
   throw new EquipmentReservationError(code,message);
@@ -34,11 +37,15 @@ function keys(x:Record<string,unknown>, allowed:string[]) {
 export function parseAdminCommand(raw:unknown):AdminCommand|undefined {
   if(!raw||typeof raw!=="object"||Array.isArray(raw)) return undefined;
   const x=raw as Record<string,unknown>;
-  if(typeof x.action!=="string"||!["adminInventory","adminSaveCategory","adminAddItem","adminSetUnavailable","adminRepair"].includes(x.action)) return undefined;
+  if(typeof x.action!=="string"||!["adminInventory","adminItemHistory","adminSaveCategory","adminAddItem","adminSetUnavailable","adminRepair"].includes(x.action)) return undefined;
   const schoolKey=ident(x.schoolKey);
   if(x.action==="adminInventory") {
     keys(x,["action","schoolKey"]);
     return {action:x.action,schoolKey};
+  }
+  if(x.action==="adminItemHistory") {
+    keys(x,["action","schoolKey","deviceId"]);
+    return {action:x.action,schoolKey,deviceId:ident(x.deviceId)};
   }
   if(x.action==="adminSaveCategory") {
     keys(x,["action","schoolKey","operationId","categoryId","label","reason"]);
@@ -104,8 +111,12 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
     const held=await tx.get(root.collection("equipmentPilotCustody").limit(PILOT_MAX_ITEMS+1));
     if(held.size>PILOT_MAX_ITEMS) fail("conflict","Custody exceeds pilot inventory.");
     const heldDeviceIds=held.docs.map(d=>d.id).sort();
-    const response=(next:Asset[],replayed:boolean,types=categories):AdminResponse=>({inventory:next,heldDeviceIds,replayed,categories:types});
+    const response=(next:Asset[],replayed:boolean,types=categories):AdminInventoryResponse=>({inventory:next,heldDeviceIds,replayed,categories:types});
     if(c.action==="adminInventory") return response(inventory,false);
+    if(c.action==="adminItemHistory") {
+      if(!inventory.some(i=>i.id===c.deviceId)) fail("conflict","Unknown equipment.");
+      return readAdminItemHistory(tx,root,c.deviceId,held.docs.find(d=>d.id===c.deviceId)?.data(),now);
+    }
     const opKey=hash(uid+":"+c.operationId),digest=hash(JSON.stringify(c));
     const receipt=root.collection("equipmentPilotAdminReceipts").doc(opKey);
     const prior=(await tx.get(receipt)).data();
