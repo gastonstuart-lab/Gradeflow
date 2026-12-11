@@ -1,0 +1,63 @@
+{
+  "checkedAt": "2026-12-04T03:15:16.167Z",
+  "commit": "0b1ec9eaccc7001eef31f6398bf019ecdbbcf366",
+  "tree": "f322e6d69953a5df0c99b154a0b7982f6e15dfba",
+  "run": "47257237174",
+  "features": {
+    "cloudClassroomParticipation": false,
+    "cloudGradingPeriods": true
+  },
+  "fileCount": 822,
+  "routes": [
+    {
+      "path": "/",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/os/home",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/main.dart.js",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/flutter_bootstrap.js",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/teaching-studio/",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/teaching-studio/index.html",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/teaching-studio/pdfjs/web/viewer.html",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/teaching-studio/pdfjs/web/gradeflow-pen.mjs",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/teaching-studio/pdfjs/web/gradeflow-pen.css",
+      "status": 200,
+      "sha256Match": true
+    },
+    {
+      "path": "/teaching-studio/pdfjs/build/pdf.worker.mjs",
+      "status": 200,
+      "sha256Match": true
+    }
+  ]
+}
