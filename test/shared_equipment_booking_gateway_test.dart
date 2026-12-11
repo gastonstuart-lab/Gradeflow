@@ -1,7 +1,33 @@
+import 'package:flutter/material.dart';
+import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/os/surfaces/shared_equipment_admin_panel.dart';
+import 'package:gradeflow/services/shared_equipment_labels.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 
 void main() {
+  test('equipment staging requires an exact isolated HTTPS project and mode', () {
+    bool allowed({bool enabled=true,bool staging=true,bool preview=false,bool synthetic=false,
+      bool live=false,bool emulator=false,bool isWeb=true,
+      String project='gradeflow-staging-20261204',String origin='https://gradeflow-staging-20261204.web.app'}) =>
+      EquipmentStagingSafety.permitted(enabled:enabled,staging:staging,preview:preview,
+        synthetic:synthetic,live:live,emulator:emulator,isWeb:isWeb,
+        configuredProject:project,origin:Uri.parse(origin));
+    expect(allowed(),isTrue);
+    expect(allowed(origin:'https://gradeflow-staging-20261204.firebaseapp.com'),isTrue);
+    expect(allowed(enabled:false),isFalse);
+    expect(allowed(staging:false),isFalse);
+    expect(allowed(preview:true),isFalse);
+    expect(allowed(synthetic:true),isFalse);
+    expect(allowed(live:true),isFalse);
+    expect(allowed(emulator:true),isFalse);
+    expect(allowed(isWeb:false),isFalse);
+    expect(allowed(project:'gradeflow-20260113'),isFalse);
+    expect(allowed(origin:'https://gradeflow-20260113.web.app'),isFalse);
+    expect(allowed(origin:'https://gradeflow-staging-20261204.web.app.example.com'),isFalse);
+    expect(allowed(origin:'http://gradeflow-staging-20261204.web.app'),isFalse);
+  });
+
   final slot = <String, dynamic>{
     'period': 3,
     'remaining': {'ipad': 8, 'laptop': 2},
@@ -13,6 +39,8 @@ void main() {
     'classId': 'class-1',
     'quantities': {'ipad': 10, 'laptop': 2},
     'status': 'reserved',
+    'roster':[{'id':'student-1','label':'Sample lead'}],
+    'items':[{'deviceId':'IPAD-01','state':'collected','overdue':true}],
   };
 
   test('day maps authoritative availability, open flag and own bookings', () async {
@@ -40,6 +68,8 @@ void main() {
     expect(day.slots.single.remaining.laptop, 2);
     expect(day.slots.single.bookingOpen, isTrue);
     expect(day.ownBookings.single.periods, [3, 4]);
+    expect(day.ownBookings.single.roster.single.id,'student-1');
+    expect(day.ownBookings.single.custody.single,'IPAD-01 · collected · overdue');
   });
 
   test('reserve sends a stable operation ID and mixed period quantities', () async {
@@ -102,6 +132,205 @@ void main() {
       throwsA(isA<SharedEquipmentFailure>()
           .having((e) => e.code, 'code', 'unconfirmed')),
     );
+  });
+
+  test('administrator inventory uses server snapshots and stable operation IDs', () async {
+    final sent = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        sent.add(command);
+        return {
+          'inventory': [{'id':'IPAD-01','type':'ipad','status':'ready','slot':'A01'}],
+          'heldDeviceIds':['IPAD-01'], 'replayed': false,
+        };
+      },
+    );
+    final initial = await gateway.loadInventory();
+    expect(initial.items.single.qrPayload, 'GF-EQ:IPAD-01');
+    expect(initial.heldDeviceIds, {'IPAD-01'});
+    final command = {'action':'adminRepair','deviceId':'IPAD-01','slot':'A01',
+      'condition':'good','reason':'Synthetic verification'};
+    await gateway.changeInventory(command,operationId:'same-retry-id');
+    await gateway.changeInventory(command,operationId:'same-retry-id');
+    expect(sent[0], {'schoolKey':'pilot-school','action':'adminInventory'});
+    expect(sent[1], sent[2]);
+    expect(sent[1]['operationId'], 'same-retry-id');
+  });
+
+  test('configured categories retain independent quantity and labels', () async {
+    final sent = <Map<String,dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey:'pilot-school',request:(command) async {
+        sent.add(command);
+        if(command['action']=='reserve') return {'booking':{
+          ...booking,'quantities':{'pencil_set':2}},'replayed':false};
+        return {'date':'2026-12-10','bookingOpen':true,'bookings':[],
+          'categories':[{'id':'ipad','label':'iPad'},{'id':'laptop','label':'Laptop'},
+            {'id':'pencil_set','label':'Colouring pencils'}],
+          'slots':[{'period':1,'remaining':{'ipad':1,'laptop':1,'pencil_set':3}}]};
+      });
+    final day=await gateway.loadDay(date:'2026-12-10');
+    expect(day.categories.last.label,'Colouring pencils');
+    expect(day.slots.single.remaining.forType('pencil_set'),3);
+    final booked=await gateway.reserve(operationId:'supply-booking',date:'2026-12-10',
+      periods:[1],classId:'class-1',quantities:const SharedEquipmentCounts(ipad:0,laptop:0,
+        additional:{'pencil_set':2}));
+    expect(booked.quantities.forType('pencil_set'),2);
+    expect(sent.last['quantities'],{'ipad':0,'laptop':0,'pencil_set':2});
+  });
+
+  test('shared label selection and multi-page PDF use hardware-only data', () async {
+    final inventory = SharedEquipmentInventory(
+      items: [
+        for (var i = 1; i <= 13; i++)
+          SharedEquipmentInventoryItem(id:'PENCIL-$i',type:'pencil_set',
+            status:'ready',slot:'P$i'),
+        const SharedEquipmentInventoryItem(id:'IPAD-01',type:'ipad',
+          status:'quarantined',slot:'A01'),
+      ],
+      heldDeviceIds: const {}, replayed:false,
+      categories: const [...SharedEquipmentCategory.defaults,
+        SharedEquipmentCategory(id:'pencil_set',label:'Colouring pencils')],
+    );
+    final selected = selectSharedEquipmentLabels(inventory, categoryId:'pencil_set');
+    expect(selected.length,13);
+    expect(selected.first.qrPayload,'GF-EQ:PENCIL-1');
+    expect(selectSharedEquipmentLabels(inventory,itemId:'IPAD-01').single.id,'IPAD-01');
+    expect(selectSharedEquipmentLabels(inventory).length,14);
+    expect(() => selectSharedEquipmentLabels(inventory,itemId:'MISSING'),throwsA(isA<SharedEquipmentFailure>()));
+    expect(() => selectSharedEquipmentLabels(inventory,categoryId:'unknown'),throwsA(isA<SharedEquipmentFailure>()));
+    expect(() => selectSharedEquipmentLabels(inventory,itemId:'IPAD-01',categoryId:'ipad'),throwsA(isA<SharedEquipmentFailure>()));
+    final bytes=await buildSharedEquipmentLabelPdf(selected);
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    expect(bytes.length,greaterThan(1000));
+    final single=await buildSharedEquipmentLabelPdf(selectSharedEquipmentLabels(inventory,itemId:'IPAD-01'));
+    expect(String.fromCharCodes(single.take(5)), '%PDF-');
+    final long=await buildSharedEquipmentLabelPdf([
+      SharedEquipmentInventoryItem(id:List.filled(100,'W').join(),type:'pencil_set',status:'ready',slot:List.filled(100,'S').join()),
+    ]);
+    expect(String.fromCharCodes(long.take(5)), '%PDF-');
+    await expectLater(buildSharedEquipmentLabelPdf([]),throwsA(isA<SharedEquipmentFailure>()));
+  });
+
+  test('administrator item history parses a bounded custody and event view', () async {
+    final sent = <Map<String,dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(command) async {
+      sent.add(command);
+      return {
+        'deviceId':'PENCIL-01','truncated':false,
+        'currentCustody':{'teacherId':'teacher-a','classId':'class-a','date':'2026-12-10',
+          'periods':[1],'collectedAt':'2026-12-10T08:10:00.000Z',
+          'dueAt':'2026-12-10T08:50:00.000Z','overdue':false},
+        'events':[{'action':'pickup','actorId':'teacher-a','actorRole':'teacher',
+          'classId':'class-a','date':'2026-12-10','periods':[1],'at':'2026-12-10T08:10:00.000Z'}],
+      };
+    });
+    final view=await gateway.loadItemHistory('PENCIL-01');
+    expect(sent.single,{'schoolKey':'pilot-school','action':'adminItemHistory','deviceId':'PENCIL-01'});
+    expect(view.currentCustody!.teacherId,'teacher-a');
+    expect(view.currentCustody!.dueAt,DateTime.utc(2026,12,10,8,50));
+    expect(view.events.single.action,'pickup');
+    expect(view.truncated,isFalse);
+    final wrong = IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_) async => {
+      'deviceId':'OTHER','currentCustody':null,'events':[],'truncated':false,
+    });
+    await expectLater(wrong.loadItemHistory('PENCIL-01'),throwsA(isA<SharedEquipmentFailure>()));
+  });
+
+  test('day exposes only explicit server-linked lesson context', () async {
+    final gateway = IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_) async => {
+      'date':'2026-12-10','bookingOpen':true,'slots':[slot],'bookings':[],
+      'lessons':[{'period':3,'classId':'actual-class','label':'Science B'}],
+    });
+    final day=await gateway.loadDay(date:'2026-12-10');
+    expect(day.lessons.single.classId,'actual-class');
+    expect(day.lessons.single.period,3);
+    expect(day.lessons.single.label,'Science B');
+    final duplicate=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_) async => {
+      'date':'2026-12-10','bookingOpen':true,'slots':[slot],'bookings':[],
+      'lessons':[{'period':3,'classId':'a','label':'A'},{'period':3,'classId':'b','label':'B'}],
+    });
+    await expectLater(duplicate.loadDay(date:'2026-12-10'),throwsA(isA<SharedEquipmentFailure>()));
+  });
+
+  testWidgets('inventory search retains a complete query and clears results', (tester) async {
+    final gateway=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_)async=>{
+      'inventory':[
+        {'id':'IPAD-01','type':'ipad','status':'ready','slot':'A01'},
+        {'id':'PENCIL-01','type':'pencil_set','status':'ready','slot':'P01'},
+      ],
+      'categories':[{'id':'ipad','label':'iPad'},{'id':'laptop','label':'Laptop'},
+        {'id':'pencil_set','label':'Colouring pencils'}],
+      'heldDeviceIds':[], 'replayed':false,
+    });
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:SharedEquipmentAdminPanel(gateway:gateway,initialDate:'2026-12-10'),
+    ))));
+    await tester.pumpAndSettle();
+    final search=find.byKey(const ValueKey('shared-inventory-search'));
+    await tester.enterText(search,'PENCIL-01');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text,'PENCIL-01');
+    expect(find.text('1 matching items'),findsOneWidget);
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
+    expect(find.text('History · IPAD-01'),findsNothing);
+    await tester.tap(find.byTooltip('Clear inventory search'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text,isEmpty);
+    expect(find.text('History · IPAD-01'),findsOneWidget);
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
+    await tester.ensureVisible(find.text('Filter by category'));
+    await tester.tap(find.text('Filter by category'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show Colouring pencils'));
+    await tester.pumpAndSettle();
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
+    expect(find.text('History · IPAD-01'),findsNothing);
+    await tester.ensureVisible(find.text('Filter: Colouring pencils'));
+    await tester.tap(find.text('Filter: Colouring pencils'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show all categories'));
+    await tester.pumpAndSettle();
+    expect(find.text('History · IPAD-01'),findsOneWidget);
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
+  });
+
+  test('administrator day projects bookings and outstanding custody without rosters', () async {
+    final sent=<Map<String,dynamic>>[];
+    final response=<String,dynamic>{
+      'date':'2026-12-10','schoolToday':'2026-12-10','timeZone':'Asia/Taipei',
+      'bookingOpen':true,
+      'slots':[for(var p=1;p<=8;p++) {'period':p,'remaining':{'ipad':1,'laptop':0}}],
+      'bookings':[{'id':'booking-a','teacherId':'teacher-a','classId':'class-a',
+        'status':'collected','periods':[1],'quantities':{'ipad':1,'laptop':0}}],
+      'outstanding':[{'deviceId':'IPAD-01','teacherId':'teacher-b','classId':'class-b',
+        'date':'2026-12-09','dueAt':'2026-12-09T08:50:00.000Z','overdue':true}],
+    };
+    final gateway=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(command)async{
+      sent.add(command);return response;
+    });
+    final view=await gateway.loadAdminDay('2026-12-10');
+    expect(sent.single,{'schoolKey':'pilot-school','action':'adminDay','date':'2026-12-10'});
+    expect(view.slots.length,8);
+    expect(view.bookings.single.teacherId,'teacher-a');
+    expect(view.bookings.single.booking.roster,isEmpty);
+    expect(view.bookings.single.booking.custody,isEmpty);
+    expect(view.outstanding.single.overdue,isTrue);
+    expect(view.outstanding.single.date,'2026-12-09');
+    final wrong=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_)async=>{...response,'slots':[slot]});
+    await expectLater(wrong.loadAdminDay('2026-12-10'),throwsA(isA<SharedEquipmentFailure>()));
+  });
+
+  test('malformed admin inventory fails closed', () async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey:'pilot-school', request: (_) async => {
+        'inventory':[{'id':'IPAD-01','type':'ipad','status':'ready'}],
+        'heldDeviceIds':[], 'replayed':false,
+      },
+    );
+    await expectLater(gateway.loadInventory(), throwsA(isA<SharedEquipmentFailure>()));
   });
 
   test('malformed server response fails closed', () async {

@@ -1,0 +1,95 @@
+name: Synthetic Equipment consolidated acceptance
+on:
+  pull_request:
+    branches: [equipment/shared-booking-ui-adapter]
+    paths:
+      - '.github/workflows/equipment-consolidated-review.yml'
+      - 'scripts/prepare-equipment-consolidated-review.sh'
+      - 'scripts/check-equipment-pilot.mjs'
+      - 'lib/**'
+      - 'functions/**'
+      - 'test/**'
+permissions:
+  contents: read
+concurrency:
+  group: equipment-consolidated-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  combined:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'equipment/teacher-booking-integration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      REVIEW_MAIN: '42570a8048ffa16bef124ac583a26e6d556a1e0c'
+      REVIEW_EQUIPMENT: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconcile exact source snapshots without merging
+        run: |
+          set -euo pipefail
+          bash scripts/prepare-equipment-consolidated-review.sh "$REVIEW_MAIN" "$REVIEW_EQUIPMENT" "$RUNNER_TEMP/gradeflow-combined" | tee "$RUNNER_TEMP/equipment-source-receipt.txt"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.9'
+          channel: stable
+          cache: true
+      - name: Analyze and test the reconciled application
+        working-directory: ${{ runner.temp }}/gradeflow-combined
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub --no-fatal-infos
+          flutter test --no-pub test/shared_equipment_booking_gateway_test.dart test/equipment_workflow_test.dart test/activity_session_test.dart test/activity_race_motion_test.dart test/activities_centre_test.dart test/os_presenter_mode_test.dart test/native_period_review_test.dart test/shared_control_legibility_test.dart
+          flutter test --no-pub test/os_shell_surfaces_test.dart --plain-name 'GradeFlowOSShell reserves dock space at compact Home sizes'
+      - name: Build synthetic app, Studio and Activities from the same source tree
+        working-directory: ${{ runner.temp }}/gradeflow-combined
+        run: |
+          flutter build web --no-wasm-dry-run --no-web-resources-cdn -t lib/main_equipment_pilot.dart --dart-define=EQUIPMENT_PILOT=true --dart-define=GRADEFLOW_EXISTING_PROJECT_PREVIEW=true --dart-define=GRADEFLOW_SYNTHETIC_REVIEW_ONLY=true --dart-define=GRADEFLOW_EXISTING_PROJECT_PREVIEW_CHANNEL=classroom-experience-review
+          npm ci --ignore-scripts
+          npm --prefix functions ci --ignore-scripts
+          npm --prefix functions run build
+          npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
+          npm --prefix teacher-tools-preview run build
+          cp -r teacher-tools-preview/dist build/web/teaching-studio
+          bash scripts/build-activities-review.sh build/activities-review /activities-preview/
+          mkdir -p build/web/activities-preview
+          cp -a build/activities-review/. build/web/activities-preview/
+          bash scripts/build-activities-review.sh build/activities-standalone /
+      - name: Rehearse shared transactions and browser journeys using local emulators
+        working-directory: ${{ runner.temp }}/gradeflow-combined
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-gradeflow-equipment --config firebase.equipment-pilot-test.json "node functions/test/equipment_pilot_emulator.mjs"
+          python3 -m http.server 7357 --bind 127.0.0.1 --directory build/web &
+          http_pid=$!
+          trap 'kill "$http_pid" 2>/dev/null || true' EXIT
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-gradeflow-equipment --config firebase.equipment-pilot-test.json "node functions/test/equipment_pilot_server.mjs & server=\$!; trap 'kill \$server' EXIT; for i in \$(seq 1 60); do curl -s http://127.0.0.1:7358/booking >/dev/null && break; sleep 1; done; node scripts/check-equipment-pilot.mjs"
+      - name: Check Activities at projector and phone sizes from the same reconciled tree
+        working-directory: ${{ runner.temp }}/gradeflow-combined
+        env:
+          PORT: '7359'
+          E2E_WEB_SERVER_COMMAND: 'npx serve build/activities-standalone -s -l 7359'
+          PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK: '1'
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test e2e/activities_native_preview.spec.ts --workers=1 --retries=0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: equipment-consolidated-synthetic-evidence
+          path: |
+            ${{ runner.temp }}/equipment-source-receipt.txt
+            ${{ runner.temp }}/gradeflow-combined/equipment-evidence/
+            ${{ runner.temp }}/gradeflow-combined/test-results/
+            ${{ runner.temp }}/gradeflow-combined/playwright-report/
+          retention-days: 7
