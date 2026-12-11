@@ -93,7 +93,7 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await tap('Name wheel');
   await page.getByRole('checkbox',{name:'Custom entries',exact:true}).click();
   await tap('Edit entries');
-  await page.getByRole('button',{name:'Speaking prompts',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Speaking prompts',exact:true}).click();
   await page.getByRole('button',{name:'Save entries',exact:true}).click();
   await tap('Spin');
   const custom = page.locator('flt-semantics span').filter({hasText: /^Selected: \S/});
