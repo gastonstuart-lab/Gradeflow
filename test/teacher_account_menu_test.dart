@@ -79,7 +79,10 @@ void main() {
 
     await _tapInStudio(tester, find.byKey(const ValueKey('appearance-tab-Customise')));
     await _tapInStudio(tester,
-        find.byKey(const ValueKey('surface-style-Home content cards-glass')));
+        find.byKey(const ValueKey('inspector-finish-cards-glass')));
+    await _tapInStudio(tester,
+        find.byKey(const ValueKey('inspector-colour-cards-#C5E1CC')));
+    expect(appearance.surfaceTint('cards'), isNull);
     expect(appearance.homeCardsStyle, 'original');
 
     // The Apply action uses the unmodified Material palette, not glow colours.
@@ -94,6 +97,8 @@ void main() {
     expect(appearance.background, 'boxes');
     expect(appearance.homeHeroStyle, 'warm');
     expect(appearance.homeCardsStyle, 'glass');
+    expect(appearance.surfaceTint('cards'), const Color(0xffc5e1cc));
+    expect(appearance.surfaceTint('toolbar'), isNull);
     expect(find.byKey(const Key('teacher-account-modal-panel')), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());

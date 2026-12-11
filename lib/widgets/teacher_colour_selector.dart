@@ -78,10 +78,12 @@ class TeacherColourSelector extends StatelessWidget {
 }
 
 /// Opaque RGB colour editor. Changes only on Apply, never on Cancel.
-Future<void> showTeacherCustomColourPicker(BuildContext context) async {
-  final appearance = context.read<TeacherAppearanceController>();
-  final initial = appearance.isCustomAccent
-      ? appearance.customAccent : appearance.accentColor;
+Future<void> showTeacherCustomColourPicker(BuildContext context, {
+  Color? initialColour, ValueChanged<Color>? onPicked,
+}) async {
+  final appearance = onPicked == null
+      ? context.read<TeacherAppearanceController>() : null;
+  final initial = initialColour ?? appearance?.accentColor ?? Colors.blueGrey;
   var hsv = HSVColor.fromColor(initial);
 
   final selected = await showDialog<Color>(
@@ -153,7 +155,9 @@ Future<void> showTeacherCustomColourPicker(BuildContext context) async {
                       setDialogState(() => hsv = hsv.withValue(v)),
                 ),
                 Text(
-                  'Preview a colour for the decorative background glow only. Buttons, text and gradebook controls keep their normal colours.',
+                  onPicked == null
+                    ? 'Preview a colour for the decorative background glow only. Buttons, text and gradebook controls keep their normal colours.'
+                    : 'Choose a colour for this component. Readability protection adjusts the displayed tint when necessary.',
                   style: Theme.of(dialogContext).textTheme.bodySmall,
                 ),
               ],
@@ -175,6 +179,10 @@ Future<void> showTeacherCustomColourPicker(BuildContext context) async {
     ),
   );
   if (selected != null && context.mounted) {
-    context.read<TeacherAppearanceController>().setCustomAccent(selected);
+    if (onPicked != null) {
+      onPicked(selected);
+    } else {
+      context.read<TeacherAppearanceController>().setCustomAccent(selected);
+    }
   }
 }

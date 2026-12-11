@@ -4,6 +4,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 void main() {
+  test('component colour, opacity and blur are independent and draft-scoped', () {
+    final live = TeacherAppearanceController()..setBackground('sky');
+    final baseline = live.toJson();
+    final draft = live.createDraft()
+      ..setSurfaceFinish('cards', 'glass')
+      ..setSurfaceTint('cards', const Color(0xff96b9ac))
+      ..setSurfaceOpacity('cards', .81)
+      ..setSurfaceBlur('cards', 18)
+      ..setSurfaceTint('toolbar', const Color(0xffc7d4eb));
+    expect(live.surfaceTint('cards'), isNull);
+    expect(draft.surfaceTint('hero'), isNull);
+    expect(draft.surfaceOpacity('cards', dark: false), .81);
+    expect(draft.surfaceBlur('cards'), 18);
+    final fill = TeacherAppearanceController.surfaceFill(draft, 'cards',
+        Colors.white, 'glass', dark: false);
+    expect(fill.a, closeTo(.81, .001));
+    expect(fill.computeLuminance(), greaterThanOrEqualTo(.73));
+    expect(live.applyDraft(draft, baseline, null), isTrue);
+    expect(live.surfaceTint('cards'), const Color(0xff96b9ac));
+    expect(live.surfaceTint('toolbar'), const Color(0xffc7d4eb));
+    live.resetSurface('cards');
+    expect(live.surfaceTint('cards'), isNull);
+    expect(live.surfaceTint('toolbar'), isNotNull);
+    expect(live.background, 'sky');
+    final restored = live.createDraft();
+    expect(restored.surfaceTint('toolbar'), live.surfaceTint('toolbar'));
+    restored.dispose();
+    draft.dispose();
+    live.dispose();
+  });
+
   test('presets and draft edits preserve two independent uploaded photos', () {
     final appearance = TeacherAppearanceController();
     final wallpaper = base64Decode(
