@@ -371,6 +371,34 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('Quiz Arena reveals an answer and awards shared team points only once', (tester) async {
+    tester.view.physicalSize=const Size(1440,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s=ActivitySession(List.generate(4,(i)=>Student(studentId:'quiz-$i',
+      chineseName:'測試$i',englishFirstName:'Demo$i',englishLastName:'',classId:'fictional',
+      createdAt:DateTime(2026),updatedAt:DateTime(2026))));
+    s.makeTeams(2);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:ActivitiesCentre(session:s))));
+    Future<void> tap(Finder f) async {await tester.ensureVisible(f.first);await tester.tap(f.first);await tester.pumpAndSettle();}
+    await tap(find.byKey(const ValueKey('activity-quiz')));
+    await tap(find.text('Try sample quiz'));
+    await tap(find.text('Start quiz'));
+    await tap(find.byKey(const ValueKey('quiz-answer-0')));
+    await tap(find.text('Reveal answer'));
+    expect(find.text('Correct answer: Solid'),findsOneWidget);
+    await tap(find.text('Team 1 +1'));
+    expect(s.scores.first,1);
+    expect(find.text('Team 1 · awarded'),findsOneWidget);
+    await tap(find.text('Activities'));
+    await tap(find.byKey(const ValueKey('activity-scores')));
+    expect(s.scores.first,1);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
   test('device activity library isolates fictional teacher accounts and reloads content', () async {
     SharedPreferences.setMockInitialValues({});
     ActivityLibrary forOwner(String owner) =>
@@ -401,6 +429,35 @@ void main() {
     await expectLater(library.load(),throwsFormatException);
     await expectLater(library.save(title:'New',source:'A\nB'),throwsFormatException);
     expect((await SharedPreferences.getInstance()).getString(key),'invalid JSON');
+  });
+
+  testWidgets('team rename and projector ranking preserve shared scores', (tester) async {
+    tester.view.physicalSize=const Size(1280,800);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s=ActivitySession(List.generate(6,(i)=>Student(
+      studentId:'rank-$i',chineseName:'測試$i',englishFirstName:'Demo$i',
+      englishLastName:'',classId:'fictional',createdAt:DateTime(2026),updatedAt:DateTime(2026))));
+    s.makeTeams(3,byCount:true);
+    s.score(0,2);s.score(1,5);s.score(2,5);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:ActivitiesCentre(session:s))));
+    Future<void> tap(Finder f) async {await tester.ensureVisible(f.first);await tester.tap(f.first);await tester.pumpAndSettle();}
+    await tap(find.byKey(const ValueKey('activity-scores')));
+    await tap(find.text('Edit team').at(1));
+    await tester.enterText(find.byType(TextFormField),'Rockets');
+    await tap(find.text('Save team'));
+    expect(s.teamName(1),'Rockets');
+    expect(s.scores,[2,5,5]);
+    await tap(find.text('Projector view'));
+    expect(find.text('#1 · Rockets'),findsOneWidget);
+    expect(find.text('#1 · Team 3'),findsOneWidget);
+    expect(find.text('#3 · Team 1'),findsOneWidget);
+    await tap(find.text('Exit stage'));
+    expect(s.scores,[2,5,5]);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
   });
 
 }

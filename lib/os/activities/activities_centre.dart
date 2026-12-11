@@ -10,6 +10,9 @@ import 'package:gradeflow/os/activities/activity_view_state.dart';
 import 'package:gradeflow/os/activities/presentation_audio.dart';
 import 'package:gradeflow/os/activities/presentation_result.dart';
 import 'package:gradeflow/os/activities/activity_library_dialog.dart';
+import 'package:gradeflow/os/activities/quiz_arena.dart';
+import 'package:gradeflow/os/activities/team_identity.dart';
+import 'package:gradeflow/os/activities/team_identity_dialog.dart';
 import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
@@ -213,7 +216,15 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   bool get _teamSelection => _activity == ActivityKind.race && _teamRace;
   List<String> get _selectionCandidates => _customWheel ? s.customCandidates :
     _teamSelection ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
-  String _entryLabel(String id) => _customWheel || _teamSelection ? id : s.label(id);
+  String _entryLabel(String id) {
+    if (_customWheel) return id;
+    if (_teamSelection) {
+      final index = int.tryParse(id.substring(5));
+      if(index!=null&&index>0&&index<=s.teams.length)return s.teamName(index-1);
+      return id;
+    }
+    return s.label(id);
+  }
   int get _selectionCount => _customWheel ? s.customPicked.length : s.picked.length;
   String get _selectionSummary =>
     '${_selectionCandidates.length} remaining · $_selectionCount selected${_customWheel ? '' : ' this lesson'}';
@@ -448,6 +459,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     ActivityKind.scores => _scores(narrow),
     ActivityKind.mystery => _mystery(narrow),
     ActivityKind.chance => _chance(),
+    ActivityKind.quiz => QuizArena(session:s,audio:_audio,stage:_project),
   };
 
   Widget _hub(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -522,6 +534,14 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     ],
   ]);
 
+  Future<void> _editTeam(int index) async {
+    final generation=s.teamGeneration;
+    final value=await showDialog<TeamIdentity>(context:context,builder:(_)=>Theme(data:_theme,
+      child:TeamIdentityDialog(identity:s.teamIdentity(index),
+        otherNames:[for(var i=0;i<s.teams.length;i++)if(i!=index)s.teamName(i)])));
+    if(mounted&&value!=null&&generation==s.teamGeneration)s.updateTeamIdentity(index,value);
+  }
+
   Widget _teams(bool narrow) {
     final pairs = _activity == ActivityKind.pairs;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -554,11 +574,12 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Container(width: 42, height: 42, decoration: BoxDecoration(
-                  color: activityPalette[i % activityPalette.length], borderRadius: BorderRadius.circular(13)),
-                  child: Icon(pairs ? Icons.handshake_outlined : Icons.groups_rounded, color: Colors.white)),
+                  color: s.teamIdentity(i).color, borderRadius: BorderRadius.circular(13)),
+                  child: Icon(pairs ? Icons.handshake_outlined : s.teamIdentity(i).icon, color: Colors.white)),
                 const SizedBox(width: 12),
-                Expanded(child: Text('${pairs ? 'Pair' : 'Team'} ${i + 1} · ${s.teams[i].length}',
+                Expanded(child: Text('${pairs ? 'Pair ${i+1}' : s.teamName(i)} · ${s.teams[i].length}',
                   style: TextStyle(color: _ink, fontSize: _project ? 28 : 22, fontWeight: FontWeight.bold))),
+                if (!_project && !pairs) IconButton(tooltip:'Edit team ${i+1}',onPressed:()=>_editTeam(i),icon:Icon(Icons.edit_outlined,color:_muted)),
               ]),
               const SizedBox(height: 10),
               for (final id in s.teams[i]) Padding(padding: const EdgeInsets.symmetric(vertical: 5),
@@ -873,25 +894,26 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     if (s.teams.isEmpty) _button('Create teams first', () => _open(ActivityKind.teams), primary: true),
     if (!_project && s.teams.isNotEmpty) _button('Reset scores', s.resetScores, icon: Icons.refresh),
     const SizedBox(height: 16),
-    for (var i = 0; i < s.teams.length; i++) Padding(padding: const EdgeInsets.only(bottom: 12),
+    for (final i in (_project ? s.rankedTeams : List.generate(s.teams.length,(i)=>i))) Padding(padding: const EdgeInsets.only(bottom: 12),
       child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
         SizedBox(width: narrow ? 125 : 240, child: Row(children: [
-          Icon(s.scores[i] > 0 && s.scores[i] == s.scores.reduce(math.max) ? Icons.emoji_events_rounded : Icons.shield_rounded,
-            color: activityPalette[i % activityPalette.length], size: 30),
-          const SizedBox(width: 9), Expanded(child: Text('Team ${i + 1}', style: TextStyle(color: _ink,
+          Icon(s.teamRank(i)==1 && s.scores[i]>0 ? Icons.emoji_events_rounded : s.teamIdentity(i).icon,
+            color: s.teamIdentity(i).color, size: 30),
+          const SizedBox(width: 9), Expanded(child: Text(_project ? '#${s.teamRank(i)} · ${s.teamName(i)}' : s.teamName(i), style: TextStyle(color: _ink,
             fontSize: narrow ? 19 : 28, fontWeight: FontWeight.bold))),
         ])),
-        Semantics(container: true, label: 'Team ${i + 1} score: ${s.scores[i]}', excludeSemantics: true,
+        Semantics(container: true, label: '${s.teamName(i)} score: ${s.scores[i]}', excludeSemantics: true,
           child: Container(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
-            decoration: BoxDecoration(color: activityPalette[i % activityPalette.length].withValues(alpha: .13),
+            decoration: BoxDecoration(color: s.teamIdentity(i).color.withValues(alpha: .13),
               borderRadius: BorderRadius.circular(13)),
             child: Text('${s.scores[i]}', style: TextStyle(color: _ink, fontSize: 46, fontWeight: FontWeight.w900)))),
         if (!_project) ...[
+          _button('Edit team', () => _editTeam(i), icon:Icons.edit_outlined),
           _button('−1', () => s.score(i, -1)),
           _button('+1', () => s.score(i, 1), primary: true, semanticLabel: 'Add one point to team ${i + 1}'),
           _button('+5', () => s.score(i, 5)),
         ],
-      ]), border: activityPalette[i % activityPalette.length])),
+      ]), border: s.teamIdentity(i).color)),
   ]);
 
   Widget _mystery(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

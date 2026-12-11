@@ -213,6 +213,7 @@ class ActivityArtwork extends CustomPainter {
       ActivityKind.order=>const [Color(0xff34477f),Color(0xff5c85bb)],
       ActivityKind.scores=>const [Color(0xff674522),Color(0xffa87837)],
       ActivityKind.mystery=>const [Color(0xff44337b),Color(0xff8a54af)],
+      ActivityKind.quiz=>const [Color(0xff233f80),Color(0xff307c9f)],
       _=>const [Color(0xff2e4c73),Color(0xff5089a6)],
     };
     final rect=Offset.zero&size;
@@ -312,6 +313,18 @@ class ActivityArtwork extends CustomPainter {
           p..color=const Color(0xffffdf84)..style=PaintingStyle.stroke..strokeWidth=2.8);
       }
       p.style=PaintingStyle.fill;
+    }else if(activity==ActivityKind.quiz){
+      for(var i=0;i<4;i++){
+        final x=c.dx+(i%2==0?-1:1)*r*.62;
+        final y=c.dy+(i<2?-1:1)*r*.47;
+        final card=Rect.fromCenter(center:Offset(x,y),width:r*1.12,height:r*.78);
+        canvas.drawRRect(RRect.fromRectAndRadius(card,const Radius.circular(4)),
+          p..color=activityPalette[i]);
+        final label=TextPainter(text:TextSpan(text:String.fromCharCode(65+i),
+          style:TextStyle(color:Colors.white,fontFamily:appFontFamily,fontSize:r*.48,fontWeight:FontWeight.w900)),
+          textDirection:TextDirection.ltr)..layout();
+        label.paint(canvas,card.center-Offset(label.width/2,label.height/2));
+      }
     }else if(activity==ActivityKind.draw){
       for(var i=0;i<3;i++){
         canvas.save();canvas.translate(c.dx+(i-1)*r*.53,c.dy);canvas.rotate((i-1)*.18);
