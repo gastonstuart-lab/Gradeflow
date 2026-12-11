@@ -22,6 +22,17 @@ void main() {
     expect(s.scores.first, 5);
     s.dispose();
   });
+  test('odd partner matching avoids singleton and cancelled animation does not consume a pick', () {
+    final s = ActivitySession(roster, random: Random(5));
+    s.makePairs();
+    expect(s.teams.map((t) => t.length).toList(), [3,2,2,2,2,2,2]);
+    final pending = s.chooseCandidate();
+    expect(pending, isNotNull);
+    expect(s.picked, isEmpty);
+    expect(s.recordPick(pending!), isTrue);
+    expect(s.recordPick(pending), isFalse);
+    s.dispose();
+  });
   test('selection without replacement, exclusions and speaking order', () {
     final s = ActivitySession(roster, random: Random(4));
     s.toggleIncluded('id0');

@@ -53,14 +53,20 @@ class ActivitySession extends ChangeNotifier {
     notifyListeners();
   }
   void resetPicks() { picked.clear(); lastPick = null; notifyListeners(); }
-  String? draw() {
+  String? chooseCandidate() {
     final pool = candidates;
-    if (pool.isEmpty) return null;
-    final id = pool[_random.nextInt(pool.length)];
+    return pool.isEmpty ? null : pool[_random.nextInt(pool.length)];
+  }
+  bool recordPick(String id) {
+    if (!candidates.contains(id)) return false;
     lastPick = id;
     picked.add(id);
     notifyListeners();
-    return id;
+    return true;
+  }
+  String? draw() {
+    final id = chooseCandidate();
+    return id != null && recordPick(id) ? id : null;
   }
   void makeTeams(int size, {bool byCount = false}) {
     final ids = eligible..shuffle(_random);
@@ -72,6 +78,8 @@ class ActivitySession extends ChangeNotifier {
     scores = List.filled(count, 0);
     notifyListeners();
   }
+  // An odd roster has one trio rather than an isolated student.
+  void makePairs() => makeTeams(max(1, eligible.length ~/ 2), byCount: true);
   void makeOrder() { order = eligible..shuffle(_random); notifyListeners(); }
   void nextSpeaker() {
     if (order.isNotEmpty) { order = [...order.skip(1), order.first]; notifyListeners(); }

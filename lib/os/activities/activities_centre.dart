@@ -77,6 +77,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     });
     _animation.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
+        if (_winner != null && !(_activity == _Activity.race && _teamRace)) {
+          s.recordPick(_winner!);
+        }
         setState(() => _busy = false);
       }
     });
@@ -100,7 +103,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         : s.candidates;
     if (pool.isEmpty) return;
     // Team races draw from the teams; student draws share the no-repeat pool.
-    final winner = teamMode ? pool[_random.nextInt(pool.length)] : s.draw();
+    final winner = teamMode ? pool[_random.nextInt(pool.length)] : s.chooseCandidate();
     if (winner == null) return;
     final index = pool.indexOf(winner);
     final slice = 2 * math.pi / pool.length;
@@ -118,6 +121,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     if (_busy) {
       _animation.duration = Duration(seconds: _activity == _Activity.race ? _seconds : 4);
       _animation.forward(from: 0);
+    } else if (!teamMode) {
+      s.recordPick(winner);
     }
   }
 
@@ -265,7 +270,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               onSelected: (_) => setState(() => _size = n)),
           ],
           _button(pairs ? 'Create pairs' : 'Randomise', s.eligible.isEmpty ? null :
-            () => s.makeTeams(pairs ? 2 : _size, byCount: !pairs && _byCount),
+            () => pairs ? s.makePairs() : s.makeTeams(_size, byCount: _byCount),
             key: const ValueKey('activity-generate-teams'), primary: true, icon: Icons.shuffle),
           if (s.teams.isNotEmpty)
             _button('Scoreboard', () => _open(_Activity.scores), icon: Icons.emoji_events_outlined),
@@ -298,6 +303,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
     String label(String id) => race && _teamRace ? id : s.label(id);
     final canStart = !_busy && (race && _teamRace ? s.teams.isNotEmpty : s.candidates.isNotEmpty);
+    final compactRace = pool.length > 10;
+    final laneHeight = compactRace ? 32.0 : 44.0;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _heading(title, race && _teamRace ? 'Race between your existing teams' :
         '${s.candidates.length} remaining · ${s.picked.length} selected this lesson'),
@@ -320,6 +327,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         ]),
       ],
       const SizedBox(height: 16),
+      Center(child: _button(_busy ? 'In progress…' : race ? 'Start race' : wheel ? 'Spin' : 'Draw a name',
+        canStart ? _start : null, primary: true, icon: Icons.play_arrow_rounded,
+        key: const ValueKey('activity-start-selection'))),
+      if (!canStart && !_busy) const Center(child: Text('No eligible entrants. Reset selections or change participants.')),
+      const SizedBox(height: 14),
       if (wheel && pool.isNotEmpty)
         Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: narrow ? 340 : 520),
           child: AspectRatio(aspectRatio: 1, child: CustomPaint(
@@ -336,17 +348,17 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                 final isWinner = pool[i] == _winner;
                 final variance = i < _raceOffsets.length ? _raceOffsets[i] : .5;
                 final position = isWinner ? progress : progress * (.66 + variance * .27);
-                return Container(height: 44, decoration: BoxDecoration(
+                return Container(height: laneHeight, decoration: BoxDecoration(
                   color: const Color(0xff145173), borderRadius: BorderRadius.circular(10)),
                   child: Stack(children: [
-                    const Positioned(right: 5, top: 9, child: Icon(Icons.flag, color: Colors.white)),
-                    Positioned(left: (box.maxWidth - 45).clamp(0.0, double.infinity) * position,
-                      top: 4, child: const Text('🦆', style: TextStyle(fontSize: 28))),
+                    Positioned(right: 5, top: compactRace ? 5 : 9, child: Icon(Icons.flag, color: Colors.white, size: compactRace ? 19 : 24)),
+                    Positioned(left: (box.maxWidth - 45).clamp(0.0, double.infinity).toDouble() * position,
+                      top: 2, child: Text('🦆', style: TextStyle(fontSize: compactRace ? 22 : 28))),
                   ]),
                 );
               })),
             ]),
-            const SizedBox(height: 7),
+            SizedBox(height: compactRace ? 3 : 7),
           ],
           if (pool.isEmpty) const Text('No eligible entrants. Reset picks or generate teams first.'),
         ])),
@@ -361,11 +373,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           Text(label(_winner!), textAlign: TextAlign.center,
             style: TextStyle(color: _ink, fontSize: narrow ? 36 : 58, fontWeight: FontWeight.w900)),
         ])), border: _accent),
-      const SizedBox(height: 18),
-      Center(child: _button(_busy ? 'In progress…' : race ? 'Start race' : wheel ? 'Spin' : 'Draw a name',
-        canStart ? _start : null, primary: true, icon: Icons.play_arrow_rounded,
-        key: const ValueKey('activity-start-selection'))),
-      if (!canStart && !_busy) const Center(child: Text('No eligible entrants. Reset selections or change participants.')),
+
     ]);
   }
 
