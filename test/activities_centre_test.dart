@@ -1,0 +1,193 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/models/student.dart';
+import 'package:gradeflow/os/activities/activity_session.dart';
+import 'package:gradeflow/os/activities/activities_centre.dart';
+
+void main() {
+  testWidgets('hub opens teams and wheel, preserves teams, shows English labels', (tester) async {
+    tester.view.physicalSize = const Size(1440,900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession(List.generate(8, (i) => Student(
+      studentId: 'fictional-$i', chineseName: '測試$i',
+      englishFirstName: 'Sample$i', englishLastName: '', classId: 'demo',
+      createdAt: DateTime(2026), updatedAt: DateTime(2026))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ActivitiesCentre(session: s))));
+    await tester.tap(find.byKey(const ValueKey('activity-teams')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-generate-teams')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample0'), findsOneWidget);
+    expect(s.teams.length, 2);
+    await tester.tap(find.text('Activities'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-wheel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
+    await tester.pumpAndSettle();
+    expect(s.picked.length, 1);
+    expect(s.teams.length, 2);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+  testWidgets('phone supports all tools and shared lesson state without overflow', (tester) async {
+    tester.view.physicalSize = const Size(390,844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession(List.generate(15, (i) => Student(
+      studentId: 'fictional-$i', chineseName: '測試$i',
+      englishFirstName: 'Sample$i', englishLastName: '', classId: 'demo',
+      seatNo: '${i+1}', createdAt: DateTime(2026), updatedAt: DateTime(2026))));
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target.first);
+      await tester.pumpAndSettle();
+      expect(target.hitTestable(), findsWidgets);
+      await tester.tap(target.hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    Future<void> open(String name) => tap(find.byKey(ValueKey('activity-$name')));
+    Future<void> hub() => tap(find.text('Activities'));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ActivitiesCentre(session: s))));
+    await open('pairs');
+    await tap(find.byKey(const ValueKey('activity-generate-teams')));
+    expect(s.teams.map((t) => t.length), [3,2,2,2,2,2,2]);
+    await hub();
+    await open('scores');
+    await tap(find.text('+1'));
+    expect(s.scores.first, 1);
+    await hub();
+    await open('order');
+    await tap(find.text('Generate order'));
+    expect(s.order.length, 15);
+    final first = s.order.first;
+    await tap(find.text('Next speaker'));
+    expect(s.order.last, first);
+    await hub();
+    await open('race');
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.picked.length, 1);
+    await hub();
+    await open('draw');
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.picked.length, 2);
+    await hub();
+    await open('mystery');
+    await tap(find.text('Box 1'));
+    expect(find.text('Describe something in three sentences.'), findsOneWidget);
+    await hub();
+    await open('chance');
+    await tap(find.text('Roll dice'));
+    await tap(find.text('Flip coin'));
+    expect(find.text('Heads').evaluate().isNotEmpty || find.text('Tails').evaluate().isNotEmpty, isTrue);
+    expect(s.scores.first, 1);
+    expect(s.teams.length, 7);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('appearance follows application, switches independently and preserves scores', (tester) async {
+    final s = ActivitySession([Student(studentId:'sample', chineseName:'測試',
+      englishFirstName:'Sample', englishLastName:'', classId:'fictional',
+      createdAt:DateTime(2026), updatedAt:DateTime(2026))]);
+    s.makeTeams(1);
+    s.score(0, 5);
+    final background = find.byKey(const ValueKey('activities-background'));
+    final toggle = find.byKey(const ValueKey('activity-appearance-toggle'));
+    Color colour() => tester.widget<ColoredBox>(background).color;
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(),
+      home: Scaffold(body: ActivitiesCentre(session:s))));
+    expect(colour(), const Color(0xff0a1422));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(s.appearance, ActivityAppearance.light);
+    expect(colour(), const Color(0xffedf3f8));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(s.appearance, ActivityAppearance.dark);
+    expect(colour(), const Color(0xff0a1422));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(s.appearance, ActivityAppearance.followApp);
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.light(),
+      home: Scaffold(body: ActivitiesCentre(session:s))));
+    await tester.pumpAndSettle();
+    expect(colour(), const Color(0xffedf3f8));
+    expect(s.scores.single, 5);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('root immersive stage hides app chrome and preserves session on exit', (tester) async {
+    tester.view.physicalSize = const Size(1440,900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession([Student(studentId:'demo', chineseName:'測試',
+      englishFirstName:'Demo', englishLastName:'', classId:'fictional',
+      createdAt:DateTime(2026), updatedAt:DateTime(2026))]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(appBar: AppBar(title: const Text('App toolbar')),
+      body: ActivitiesCentre(session:s))));
+    await tester.tap(find.byKey(const ValueKey('activity-race')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Projector view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Exit stage').hitTestable(), findsOneWidget);
+    expect(find.text('App toolbar').hitTestable(), findsNothing);
+    expect(find.byKey(const ValueKey('race-track')).hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Lane view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Arena view'), findsOneWidget);
+    await tester.tap(find.text('Arena view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lane view'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
+    await tester.pumpAndSettle();
+    expect(s.picked.length, 1);
+    await tester.tap(find.text('Exit stage'));
+    await tester.pumpAndSettle();
+    expect(find.text('App toolbar').hitTestable(), findsOneWidget);
+    expect(s.picked.length, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('custom wheel preset draws without using student turns', (tester) async {
+    tester.view.physicalSize = const Size(1440,900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession([Student(studentId:'demo', chineseName:'測試',
+      englishFirstName:'Demo', englishLastName:'', classId:'fictional',
+      createdAt:DateTime(2026), updatedAt:DateTime(2026))]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ActivitiesCentre(session:s))));
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target.first);
+      await tester.tap(target.first);
+      await tester.pumpAndSettle();
+    }
+    await tap(find.byKey(const ValueKey('activity-wheel')));
+    await tap(find.text('Custom entries'));
+    await tap(find.text('Edit entries'));
+    await tap(find.text('Speaking prompts'));
+    await tap(find.text('Save entries'));
+    expect(s.customEntries.length,6);
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.customPicked.length,1);
+    expect(s.picked,isEmpty);
+    await tap(find.text('Student names'));
+    await tap(find.byKey(const ValueKey('activity-start-selection')));
+    expect(s.picked.length,1);
+    expect(s.customPicked.length,1);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+}
