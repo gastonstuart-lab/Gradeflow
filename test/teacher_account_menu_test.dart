@@ -81,6 +81,19 @@ void main() {
     expect(find.textContaining('Background intensity:'), findsOneWidget);
     expect(find.text('Sign out'), findsNothing);
 
+    final surfaces = find.byKey(const ValueKey('workspace-surface-styles'));
+    await tester.ensureVisible(surfaces);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home and workspace surfaces'));
+    await tester.pumpAndSettle();
+    final glass = find.byKey(const ValueKey('surface-style-Home content cards-glass'));
+    await tester.ensureVisible(glass);
+    await tester.pumpAndSettle();
+    await tester.tap(glass);
+    await tester.pumpAndSettle();
+    expect(appearance.homeCardsStyle, 'glass');
+    expect(appearance.background, 'boxes');
+
     // The Done label must stay readable and use the ORIGINAL Material UI
     // palette, regardless of the teacher's background glow colour.
     final doneFinder = find.byKey(const Key('teacher-appearance-done'));
