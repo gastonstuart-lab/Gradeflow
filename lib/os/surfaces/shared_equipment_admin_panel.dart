@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'shared_equipment_admin_overview.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:printing/printing.dart';
@@ -9,8 +10,9 @@ import 'package:uuid/uuid.dart';
 
 /// Only mounted by the dedicated, authenticated loopback pilot.
 class SharedEquipmentAdminPanel extends StatefulWidget {
-  const SharedEquipmentAdminPanel({super.key, required this.gateway});
+  const SharedEquipmentAdminPanel({super.key, required this.gateway, required this.initialDate});
   final IsolatedEquipmentBookingAdapter gateway;
+  final String initialDate;
 
   @override
   State<SharedEquipmentAdminPanel> createState() => _SharedEquipmentAdminPanelState();
@@ -112,6 +114,15 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       operationId = const Uuid().v4();
     });
     await submit();
+  }
+
+  Future<void> openOverview() async {
+    if (busy || pending != null) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => SharedEquipmentAdminOverview(gateway: widget.gateway,
+        initialDate: widget.initialDate),
+    ));
+    if (mounted) await refresh();
   }
 
   Future<void> viewHistory(SharedEquipmentInventoryItem item) async {
@@ -258,6 +269,8 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       Text('Inventory & repairs', style: Theme.of(context).textTheme.headlineSmall),
       const Text('Shared administrator pilot · verified school inventory'),
       const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: editable ? openOverview : null,
+          icon: const Icon(Icons.calendar_view_day), label: const Text('Booking calendar & exceptions')),
       Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton.icon(onPressed: editable ? () => edit('adminAddItem') : null,
             icon: const Icon(Icons.add), label: const Text('Add equipment')),

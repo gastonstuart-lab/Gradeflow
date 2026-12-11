@@ -83,19 +83,15 @@ try {
     await field.pressSequentially(value);
     await expect(field).toHaveValue(value);
   };
-  const searchInventory = async (page, value) => {
+  // Use the visible category control for the full phone browser journey.
+  // Text search remains separately exercised by the Flutter widget test.
+  const filterInventory = async (page, current, choice, count) => {
     await page.bringToFront();
-    const field = page.getByRole('textbox', {name: /Search inventory/});
-    await field.click();
-    await expect(field).toBeFocused();
-    await field.evaluate(() => new Promise(resolve => {
-      requestAnimationFrame(() => requestAnimationFrame(resolve));
-    }));
-    // Search results rebuild the surrounding semantics after the debounce.
-    // Enter the complete query in one input operation rather than a key burst.
-    await field.fill(value);
-    await expect(field).toHaveValue(value);
-    await expect.poll(() => page.locator('body').ariaSnapshot()).toContain('1 matching items');
+    await page.getByRole('button', {name: current, exact:true}).click();
+    await page.getByText(choice, {exact:true}).click();
+    if(count != null) {
+      await expect.poll(() => page.locator('body').ariaSnapshot()).toContain(count+' matching items');
+    }
   };
   const custody = async (action, expected, slot) => {
     await b.getByRole('button',{name:'Manage devices'}).click();
@@ -137,14 +133,14 @@ try {
   await inventoryDialog.getByRole('button',{name:'Confirm inventory change'}).click();
   await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('Inventory update confirmed.');
   await expect(b.getByRole('checkbox',{name:'P2 · 2 iPad · 1 laptop',exact:true})).toBeVisible({timeout:20000});
-  await searchInventory(admin,'IPAD-02');
+  await filterInventory(admin,'Filter by category','Show iPad',3);
   await admin.getByRole('button',{name:'Mark repaired · IPAD-02',exact:true}).click();
   await enterCustodyText(inventoryDialog,'Storage slot','A02');
   await enterCustodyText(inventoryDialog,'Reason','Verified repair');
   await inventoryDialog.getByRole('checkbox',{name:'I checked the condition and placed the item in this slot'}).click();
   await inventoryDialog.getByRole('button',{name:'Confirm inventory change'}).click();
   await expect(b.getByRole('checkbox',{name:'P2 · 3 iPad · 1 laptop',exact:true})).toBeVisible({timeout:20000});
-  await admin.getByRole('button',{name:/Clear inventory search/}).click();
+  await filterInventory(admin,'Filter: iPad','Show all categories',null);
   await admin.getByRole('button',{name:'Add category',exact:true}).click();
   await enterCustodyText(inventoryDialog,'Category ID','pencil_set');
   await enterCustodyText(inventoryDialog,'Category name','Colouring pencils');
@@ -172,15 +168,21 @@ try {
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · collected');
   await admin.bringToFront();
+  await admin.getByRole('button',{name:/Booking calendar & exceptions/}).click();
+  await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('PENCIL-01 · In custody');
+  await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('Teacher: teacher-b');
+  await admin.getByRole('button',{name:'Back',exact:true}).click();
+  // Returning from the overview refreshes inventory; explicitly refresh again
+  // only after the first refresh has settled.
+  await expect(admin.getByRole('button',{name:'Refresh inventory',exact:true})).toBeEnabled();
   await admin.getByRole('button',{name:'Refresh inventory',exact:true}).click();
   await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('1 in custody');
-  await admin.getByRole('button',{name:'Filter by category',exact:true}).click();
-  await admin.getByText('Show Colouring pencils',{exact:true}).click();
-  await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('1 matching items');
+  await filterInventory(admin,'Filter by category','Show Colouring pencils',1);
   await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Teacher: teacher-b');
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Class: class-teacher-b');
   await admin.getByRole('alertdialog').getByRole('button',{name:'Close',exact:true}).click();
+  await b.bringToFront();
   await b.getByRole('button',{name:'Manage devices',exact:true}).click();
   await suppliesDialog.getByRole('radio',{name:'Return',exact:true})
     .or(suppliesDialog.getByRole('checkbox',{name:'Return',exact:true}))
@@ -201,6 +203,7 @@ try {
   await admin.getByText('Cancel',{exact:true}).click();
   await admin.screenshot({path:evidence+'/phone-admin-inventory.png'});
   // A different class in P2 must not inherit the P1 class or allow mixed-class booking.
+  await b.bringToFront();
   await b.getByRole('checkbox',{name:/^P2 ·/}).click();
   await expect(reserve(b)).toBeDisabled();
   await b.getByRole('checkbox',{name:/^P1 ·/}).click();
@@ -209,6 +212,7 @@ try {
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('class-teacher-b-second · P2 · reserved');
   await b.getByRole('button',{name:'Cancel booking',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('class-teacher-b-second · P2 · cancelled');
+  await a.bringToFront();
   await a.getByRole('button',{name:'2026-12-10'}).click();
   await a.getByRole('button',{name:/December 17, 2026/}).click();
   await a.getByRole('button',{name:'OK',exact:true}).click();

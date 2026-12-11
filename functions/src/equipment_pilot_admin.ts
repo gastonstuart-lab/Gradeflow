@@ -5,6 +5,7 @@ import {EquipmentQuantities, EquipmentReservationError, EquipmentSlotState, equi
 import {categoriesFor, ResourceCategory, validCategoryLabel} from "./equipment_pilot_catalog";
 import {schoolClock, withPhysicalHolds} from "./equipment_pilot_custody";
 import {AdminItemHistory, readAdminItemHistory} from "./equipment_pilot_admin_history";
+import {AdminDayOverview, readAdminDayOverview} from "./equipment_pilot_admin_overview";
 
 type AssetType = string;
 type AssetStatus = "ready" | "maintenance" | "quarantined";
@@ -12,12 +13,13 @@ type Asset = {id:string; type:AssetType; status:AssetStatus; slot?:string};
 type Change = {schoolKey:string; operationId:string; deviceId:string; reason:string};
 export type AdminCommand = {action:"adminInventory";schoolKey:string}
   | {action:"adminItemHistory";schoolKey:string;deviceId:string}
+  | {action:"adminDay";schoolKey:string;date:string}
   | {action:"adminSaveCategory";schoolKey:string;operationId:string;categoryId:string;label:string;reason:string}
   | (Change & {action:"adminAddItem";type:AssetType;slot:string;condition:"good"})
   | (Change & {action:"adminSetUnavailable";status:"maintenance"|"quarantined"})
   | (Change & {action:"adminRepair";slot:string;condition:"good"});
 type AdminInventoryResponse = {inventory:Asset[];heldDeviceIds:string[];replayed:boolean;categories:ResourceCategory[]};
-export type AdminResponse = AdminInventoryResponse | AdminItemHistory;
+export type AdminResponse = AdminInventoryResponse | AdminItemHistory | AdminDayOverview;
 
 function fail(code:"invalid"|"denied"|"conflict"|"capacity", message:string):never {
   throw new EquipmentReservationError(code,message);
@@ -37,11 +39,17 @@ function keys(x:Record<string,unknown>, allowed:string[]) {
 export function parseAdminCommand(raw:unknown):AdminCommand|undefined {
   if(!raw||typeof raw!=="object"||Array.isArray(raw)) return undefined;
   const x=raw as Record<string,unknown>;
-  if(typeof x.action!=="string"||!["adminInventory","adminItemHistory","adminSaveCategory","adminAddItem","adminSetUnavailable","adminRepair"].includes(x.action)) return undefined;
+  if(typeof x.action!=="string"||!["adminInventory","adminItemHistory","adminDay","adminSaveCategory","adminAddItem","adminSetUnavailable","adminRepair"].includes(x.action)) return undefined;
   const schoolKey=ident(x.schoolKey);
   if(x.action==="adminInventory") {
     keys(x,["action","schoolKey"]);
     return {action:x.action,schoolKey};
+  }
+  if(x.action==="adminDay") {
+    keys(x,["action","schoolKey","date"]);
+    if(typeof x.date!=="string") fail("invalid","Invalid date.");
+    equipmentSlotKey({schoolId:schoolKey,date:x.date,period:1});
+    return {action:x.action,schoolKey,date:x.date};
   }
   if(x.action==="adminItemHistory") {
     keys(x,["action","schoolKey","deviceId"]);
@@ -113,6 +121,8 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
     const heldDeviceIds=held.docs.map(d=>d.id).sort();
     const response=(next:Asset[],replayed:boolean,types=categories):AdminInventoryResponse=>({inventory:next,heldDeviceIds,replayed,categories:types});
     if(c.action==="adminInventory") return response(inventory,false);
+    if(c.action==="adminDay") return readAdminDayOverview(tx,root,config!,beforeCapacity,
+      held.docs.map(d=>({id:d.id,data:d.data()})),c.date,now);
     if(c.action==="adminItemHistory") {
       if(!inventory.some(i=>i.id===c.deviceId)) fail("conflict","Unknown equipment.");
       return readAdminItemHistory(tx,root,c.deviceId,held.docs.find(d=>d.id===c.deviceId)?.data(),now);

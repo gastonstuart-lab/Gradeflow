@@ -242,7 +242,7 @@ void main() {
       'heldDeviceIds':[], 'replayed':false,
     });
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
-      child:SharedEquipmentAdminPanel(gateway:gateway),
+      child:SharedEquipmentAdminPanel(gateway:gateway,initialDate:'2026-12-10'),
     ))));
     await tester.pumpAndSettle();
     final search=find.byKey(const ValueKey('shared-inventory-search'));
@@ -272,6 +272,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('History · IPAD-01'),findsOneWidget);
     expect(find.text('History · PENCIL-01'),findsOneWidget);
+  });
+
+  test('administrator day projects bookings and outstanding custody without rosters', () async {
+    final sent=<Map<String,dynamic>>[];
+    final response=<String,dynamic>{
+      'date':'2026-12-10','schoolToday':'2026-12-10','timeZone':'Asia/Taipei',
+      'bookingOpen':true,
+      'slots':[for(var p=1;p<=8;p++) {'period':p,'remaining':{'ipad':1,'laptop':0}}],
+      'bookings':[{'id':'booking-a','teacherId':'teacher-a','classId':'class-a',
+        'status':'collected','periods':[1],'quantities':{'ipad':1,'laptop':0}}],
+      'outstanding':[{'deviceId':'IPAD-01','teacherId':'teacher-b','classId':'class-b',
+        'date':'2026-12-09','dueAt':'2026-12-09T08:50:00.000Z','overdue':true}],
+    };
+    final gateway=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(command)async{
+      sent.add(command);return response;
+    });
+    final view=await gateway.loadAdminDay('2026-12-10');
+    expect(sent.single,{'schoolKey':'pilot-school','action':'adminDay','date':'2026-12-10'});
+    expect(view.slots.length,8);
+    expect(view.bookings.single.teacherId,'teacher-a');
+    expect(view.bookings.single.booking.roster,isEmpty);
+    expect(view.bookings.single.booking.custody,isEmpty);
+    expect(view.outstanding.single.overdue,isTrue);
+    expect(view.outstanding.single.date,'2026-12-09');
+    final wrong=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_)async=>{...response,'slots':[slot]});
+    await expectLater(wrong.loadAdminDay('2026-12-10'),throwsA(isA<SharedEquipmentFailure>()));
   });
 
   test('malformed admin inventory fails closed', () async {

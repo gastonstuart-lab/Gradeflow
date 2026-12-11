@@ -158,7 +158,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
           for (final name in ['teacher-a', 'teacher-b', 'equipment-admin'])
             OutlinedButton(onPressed: busy ? null : () => signIn(name), child: Text('Sign in as $name')),
         if (teacher == 'equipment-admin' && gateway != null)
-          SharedEquipmentAdminPanel(gateway: gateway!),
+          SharedEquipmentAdminPanel(gateway: gateway!,initialDate:date),
         if (teacher != null && teacher != 'equipment-admin') ...[
           Text('Lesson booking · $teacher'),
           OutlinedButton(onPressed: editable ? () async {

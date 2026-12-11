@@ -179,6 +179,32 @@ class SharedEquipmentItemHistory {
   final bool truncated;
 }
 
+class SharedAdminBookingSummary {
+  const SharedAdminBookingSummary({required this.teacherId,required this.booking});
+  final String teacherId;
+  final SharedEquipmentBooking booking;
+}
+
+class SharedAdminOutstanding {
+  const SharedAdminOutstanding({required this.deviceId,required this.teacherId,
+    required this.classId,required this.date,required this.dueAt,required this.overdue});
+  final String deviceId,teacherId,classId,date;
+  final DateTime dueAt;
+  final bool overdue;
+}
+
+class SharedAdminDay {
+  const SharedAdminDay({required this.date,required this.schoolToday,required this.timeZone,
+    required this.categories,required this.slots,required this.bookings,
+    required this.outstanding,required this.bookingOpen});
+  final String date,schoolToday,timeZone;
+  final List<SharedEquipmentCategory> categories;
+  final List<SharedEquipmentSlot> slots;
+  final List<SharedAdminBookingSummary> bookings;
+  final List<SharedAdminOutstanding> outstanding;
+  final bool bookingOpen;
+}
+
 typedef EquipmentPilotRequest = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> command,
 );
@@ -461,6 +487,37 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     }).toList(growable:false);
     return SharedEquipmentItemHistory(deviceId:deviceId,currentCustody:current,
       events:events,truncated:_boolean(result['truncated']));
+  }
+
+  Future<SharedAdminDay> loadAdminDay(String date) async {
+    final data=await _send({'action':'adminDay','date':date});
+    if(data['date']!=date) throw const SharedEquipmentFailure('invalid','Overview date mismatch.');
+    final open=_boolean(data['bookingOpen']);
+    final slots=_array(data['slots']).map((s)=>_slot(s,open)).toList(growable:false);
+    final records=_array(data['bookings']);
+    final holds=_array(data['outstanding']);
+    if(slots.length!=8 || slots.map((s)=>s.period).toSet().length!=8 ||
+        slots.any((s)=>s.period<1||s.period>8)||records.length>200||holds.length>200) {
+      throw const SharedEquipmentFailure('invalid','Invalid equipment overview.');
+    }
+    final bookings=records.map((raw){
+      final b=_object(raw);
+      if(!['reserved','collected','completed','cancelled'].contains(b['status'])) {
+        throw const SharedEquipmentFailure('invalid','Invalid booking status.');
+      }
+      return SharedAdminBookingSummary(teacherId:_string(b['teacherId']),
+        booking:SharedEquipmentBooking(id:_string(b['id']),date:date,
+          periods:_historyPeriods(b['periods']),classId:_string(b['classId']),
+          quantities:_counts(b['quantities']),status:_string(b['status'])));
+    }).toList(growable:false);
+    return SharedAdminDay(date:date,schoolToday:_string(data['schoolToday']),
+      timeZone:_string(data['timeZone']),categories:_categories(data['categories']),slots:slots,
+      bookings:bookings,bookingOpen:open,outstanding:holds.map((raw){
+        final h=_object(raw);
+        return SharedAdminOutstanding(deviceId:_string(h['deviceId']),teacherId:_string(h['teacherId']),
+          classId:_string(h['classId']),date:_string(h['date']),dueAt:_timestamp(h['dueAt']),
+          overdue:_boolean(h['overdue']));
+      }).toList(growable:false));
   }
 
   Future<SharedEquipmentInventory> loadInventory() async =>

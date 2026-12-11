@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Local/CI-only synthetic source reconciliation. Never merge, push, or deploy.
+set -euo pipefail
+if [[ $# != 3 ]]; then
+  echo "Usage: bash $0 <exact-main-sha> <exact-equipment-sha> <new-worktree-path>" >&2
+  exit 2
+fi
+main="$1"
+equipment="$2"
+target="$3"
+for sha in "$main" "$equipment"; do
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$sha^{commit}" || {
+    echo "Expected an available full commit SHA: $sha" >&2; exit 2;
+  }
+done
+[[ ! -e "$target" && ! -L "$target" ]] || { echo "Target must not exist" >&2; exit 2; }
+ancestor="$(git merge-base "$main" "$equipment")"
+overlap="scripts/build-classroom-static-review.sh"
+# Stop on any new overlapping path. No guessing about conflicts.
+python3 - "$ancestor" "$main" "$equipment" "$overlap" <<'PY'
+import subprocess, sys
+ancestor, main, equipment, allowed = sys.argv[1:]
+def changed(head):
+    raw = subprocess.check_output(["git","diff","--name-only","--no-renames","-z",ancestor,head])
+    return {p.decode("utf-8") for p in raw.split(b"\0") if p}
+overlap = changed(main) & changed(equipment)
+if overlap != {allowed}:
+    raise SystemExit("Review changed overlap before continuing: " + repr(sorted(overlap)))
+print("Reviewed overlap:", allowed)
+PY
+# The Equipment edit must be precisely the extra test invocation.
+# Preserve the entire latest main script, including the Activities bundle.
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+git show "$ancestor:$overlap" > "$scratch/base"
+git show "$equipment:$overlap" > "$scratch/equipment"
+git show "$main:$overlap" > "$scratch/main"
+python3 - "$scratch" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+anchor=b"flutter test test/native_period_review_test.dart\n"
+addition=b"flutter test test/equipment_workflow_test.dart\n"
+base=(p/"base").read_bytes()
+main=(p/"main").read_bytes()
+equipment=(p/"equipment").read_bytes()
+if base.count(anchor)!=1 or main.count(anchor)!=1 or addition in main:
+    raise SystemExit("Review preview build anchor before continuing")
+if equipment!=base.replace(anchor,anchor+addition,1):
+    raise SystemExit("Equipment preview build script has additional changes")
+for line in (b"bash scripts/build-activities-review.sh ",b"cp -a build/activities-review/"):
+    if line not in main:
+        raise SystemExit("Missing Activities packaging in main")
+(p/"combined").write_bytes(main.replace(anchor,anchor+addition,1))
+PY
+git diff --binary --full-index --no-renames "$ancestor" "$main" -- . ":(exclude)$overlap" > "$scratch/main.patch"
+git worktree add --detach "$target" "$equipment"
+if ! git -C "$target" apply --check "$scratch/main.patch"; then
+  echo "Main patch does not apply cleanly; detached worktree retained for review" >&2
+  exit 1
+fi
+git -C "$target" apply "$scratch/main.patch"
+cat "$scratch/combined" > "$target/$overlap"
+git -C "$target" add -A
+git -C "$target" diff --cached --check
+# Prove that all independently changed main paths match main byte-for-byte,
+# and Equipment-only paths remain exactly the Equipment checkpoint.
+python3 - "$ancestor" "$main" "$equipment" "$overlap" "$target" <<'PY'
+import subprocess,sys
+ancestor, main, equipment, overlap, target=sys.argv[1:]
+def git(*args):
+    return subprocess.check_output(["git","-C",target,*args])
+def paths(head):
+    return {p for p in git("diff","--name-only","--no-renames","-z",ancestor,head).split(b"\0") if p}
+def index_tree(path):
+    return git("ls-files","--stage","-z","--",path).split(b"\t",1)[0].rsplit(b" ",1)[0]
+def commit_tree(head,path):
+    entry=git("ls-tree","-z",head,"--",path)
+    if not entry:return b""
+    mode,_,sha=entry.split(b"\t",1)[0].split()
+    return mode+b" "+sha
+def verify(head,selected):
+    for path in selected:
+        name=path.decode("utf-8")
+        if index_tree(name)!=commit_tree(head,name):
+            raise SystemExit("Unexpected source difference: "+name)
+main_paths,equipment_paths=paths(main),paths(equipment)
+verify(main,main_paths-{overlap.encode()})
+verify(equipment,equipment_paths-main_paths)
+print("Preserved main and Equipment paths:",len(main_paths),len(equipment_paths))
+PY
+echo "CONSOLIDATED_MAIN=$main"
+echo "CONSOLIDATED_EQUIPMENT=$equipment"
+echo "CONSOLIDATED_ANCESTOR=$ancestor"
+echo "CONSOLIDATED_TREE=$(git -C "$target" write-tree)"
+echo "Detached synthetic source prepared at $target; no merge, ref update, or deployment."

@@ -60,6 +60,29 @@ and exercise the same history assertions through that control. Keep the complete
 inventory and batch-print scopes independent of the search. Include the prepared
 lesson and calendar increment in this correction cycle to avoid duplicate builds.
 
+The next browser run reached the search field but observed a partial value `L-01`
+when entering `PENCIL-01`. The correction adds a 250 ms search debounce, disables
+suggestions/autocorrect, and uses atomic browser input. A widget test verifies
+full query and clearing results. Retain the complete history assertions.
+
+The subsequent pinned-SDK checkpoint passed adapter/widget tests, full application
+appearance checks, and backend emulator tests (including the Taiwan calendar).
+Its second browser search failed on focus after switching teacher/admin sessions.
+Add an explicit category filter, use search for the earlier repair action, and
+filter the pencil category after returning to the administrator session. Refresh
+inventory and assert actual custody counts before/after return, as well as both
+history dialogs. Preserve text search and category filter widget coverage.
+
+The category-filter checkpoint `39d7a885` passed adapter/widget and appearance
+checks, 21 Flutter tests and all backend emulators; the phone browser hit a
+Flutter accessibility overlay intercepting clicks on the search field. Use the
+visible category filter for both repair and pencil history in the end-to-end
+journey, retaining text-search matching/clearing tests in the Flutter widget suite.
+Browser text-entry accessibility and physical-device acceptance remain open;
+this change does not claim they passed. Include the prepared administrator day
+overview in this correction cycle, with its existing emulator, adapter and browser
+assertions, rather than spend another separate build cycle.
+
 ## Verified lesson context (candidate)
 
 The shared day response now projects only the authenticated teacher's active,
@@ -73,6 +96,16 @@ A separate fictional Asia/Taipei school fixture rehearses date rollover, exact l
 start and due time, holiday/horizon denial, two-teacher contention and overdue return.
 A DST clock mapping is tested using a separate timezone; neither fixture establishes
 the school's actual lesson schedule or readiness of a hosted staging project.
+
+## Read-only administrator overview (candidate)
+
+The school-scoped admin day command reads the eight ledgers and explicitly projects
+booking teacher/class IDs, quantities and statuses. Outstanding custody spans all
+dates, with deadlines and overdue state. No student roster or assignment is included.
+The admin calendar/exception screen uses the same separate administrator grant, and
+never overrides bookings or marks equipment returned. Fixed pilot bounds remain;
+long-range usage reporting, school-local deadline rendering and display names remain
+follow-up. Verify exact-head CI before treating this as accepted.
 
 ## Consolidation before staging
 
@@ -89,6 +122,30 @@ against the lesson-context candidate found one overlapping file,
 Activities review build/copy and the Equipment widget test invocation. Retain both
 when rehearsing the consolidated candidate, and recheck any newer main changes.
 No actual merge, ref move to main or preview publication without explicit owner approval.
+
+## Reproducible consolidated source rehearsal
+
+Latest read-only comparison: main `c65091fd0a915eb66d890668f8b8b8fc39d00073`
+has 37 main-only commits beyond `4815be8a`. The only overlapping changed path
+with the selector-corrected Equipment branch remains the preview build script.
+Use `scripts/prepare-equipment-consolidated-review.sh` with exact verified main
+and Equipment SHAs in a disposable checkout with both histories available.
+It creates a detached worktree, stops on any new overlapping path, applies only
+main-side changes, retains both the Activities bundle packaging and Equipment
+test invocation, verifies changed-file identities, and records the staged tree
+hash. No merge, push, deployment, or production data is involved. A successful
+source rehearsal is not a successful integrated application build.
+
+For the resulting tree, run Flutter analysis and focused Equipment, Activities,
+Home/dock and academic regression tests. Run the existing full synthetic Equipment
+browser/emulator workflow and Activities projector/phone acceptance against that
+same tree, recording the tree hash and results before owner visual review.
+The exact helper blob `b348767f0cd862c1e4bc1dd5c07b996bbed65808` passed a
+local fictional Git repository test (expected overlap, binary/add/change/delete
+preservation, unchanged branch refs, existing-target and unexpected-overlap denial).
+It has not yet run against the private repository; exact
+current candidate checks must finish before consolidation. No new hosted
+environment is provisioned here.
 
 ## Next bounded implementation
 
