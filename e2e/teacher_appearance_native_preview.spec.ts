@@ -53,11 +53,17 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
 
   await page.getByRole('button', { name: /Appearance & colours/i }).click();
   await expect(page.getByText('Choose your look')).toBeVisible();
-  await page.getByText('Warm Frost', { exact: true }).click();
+  await page.getByRole('button', { name: 'Warm Frost', exact: true }).click();
   await page.getByText('Wallpaper', { exact: true }).click();
   const neonBoxes = page.getByRole('button', { name: /Neon boxes/i });
   await expect(neonBoxes).toBeVisible();
   await neonBoxes.click();
+  await page.getByText('Customise', { exact: true }).click();
+  await expect(page.getByText('Choose a component')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Top toolbar', exact: true }).click();
+  await expect(page.getByText('Top toolbar', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Component colour #C5E1CC', exact: true }).click();
+  await page.screenshot({ path: testInfo.outputPath('03a-native-component-inspector.png') });
   await page.getByText('Display', { exact: true }).click();
   await page.getByText('Light', { exact: true }).click();
   await page.mouse.move(790, 665);

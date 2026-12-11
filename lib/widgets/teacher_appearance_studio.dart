@@ -853,6 +853,7 @@ class _SurfaceInspector extends StatelessWidget {
         for (final color in palette)
           Semantics(button: true, selected: tint == color,
             label: 'Component colour ${TeacherAppearanceController.toHex(color)}',
+            excludeSemantics: true, onTap: () => choices.setSurfaceTint(part, color),
             child: Material(
               color: color,
               shape: CircleBorder(side: BorderSide(
@@ -916,6 +917,7 @@ class _PresetTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme;
     return Semantics(button: true, selected: selected, label: label,
+      excludeSemantics: true, onTap: onTap,
       child: Material(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: selected ? color.primary : color.outlineVariant,
@@ -965,7 +967,13 @@ class _HomeWorkspacePreview extends StatelessWidget {
         selected == null ? choices : null, part, base, style, dark: dark);
     Widget hit(String part, Widget child, {double radius = 10}) {
       if (onSelectPart == null) return child;
-      return GestureDetector(
+      return Semantics(
+        button: true,
+        label: 'Edit ${TeacherAppearanceController.surfaceParts[part]}',
+        selected: selectedPart == part,
+        excludeSemantics: true,
+        onTap: () => onSelectPart!(part),
+        child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onSelectPart!(part),
         child: Stack(fit: StackFit.expand, children: [
@@ -975,7 +983,7 @@ class _HomeWorkspacePreview extends StatelessWidget {
               borderRadius: BorderRadius.circular(radius),
               border: Border.all(color: const Color(0xff20b9af), width: 3)))),
         ]),
-      );
+      ));
     }
     Widget panel(String style, String label, String details, {double radius = 14}) {
       final child = Container(
