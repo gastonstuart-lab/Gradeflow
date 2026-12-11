@@ -9,13 +9,15 @@ test('native Activities projector and mobile flow with fictional roster', async 
   });
   const button = (name: string | RegExp) => page.getByRole('button', {name, exact: typeof name === 'string'});
   await page.setViewportSize({width:1440,height:900});
+  await page.emulateMedia({colorScheme:'dark'});
   await page.goto('/');
   await page.waitForSelector('flt-semantics-host', {state:'attached', timeout:25000});
   await expect(button('Team builder')).toBeVisible();
   // Semantics can exist while CanvasKit fails to draw every text glyph.
   // Check actual rendered pixels inside the tile, not just accessible labels.
-  const tile = await button('Team builder').screenshot();
-  const inkPixels = await page.evaluate(async (data) => {
+  async function countInk(light: boolean) {
+    const tile = await button('Team builder').screenshot();
+    return page.evaluate(async ({data, light}) => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + data;
     await image.decode();
@@ -27,12 +29,21 @@ test('native Activities projector and mobile flow with fictional roster', async 
     const pixels = ctx.getImageData(0, y, image.width, image.height-y).data;
     let count = 0;
     for (let i=0; i<pixels.length; i+=4) {
-      if (pixels[i]>200 && pixels[i+1]>200 && pixels[i+2]>200 && pixels[i+3]>240) count++;
+      if (pixels[i+3]>240 && (light
+        ? pixels[i]<100 && pixels[i+1]<125 && pixels[i+2]<150
+        : pixels[i]>200 && pixels[i+1]>200 && pixels[i+2]>200)) count++;
     }
     return count;
-  }, tile.toString('base64'));
-  expect(inkPixels, 'Activity title must visibly render in the canvas').toBeGreaterThan(35);
-  await page.screenshot({path:info.outputPath('01-hub.png')});
+    }, {data:tile.toString('base64'),light});
+  }
+  expect(await countInk(false), 'Dark activity title must visibly render').toBeGreaterThan(35);
+  await page.screenshot({path:info.outputPath('01-hub-dark.png')});
+  await button('Appearance: Follow app').click();
+  await expect(button('Appearance: Light')).toBeVisible();
+  expect(await countInk(true), 'Light activity title must visibly render').toBeGreaterThan(35);
+  await page.screenshot({path:info.outputPath('01-hub-light.png')});
+  await button('Appearance: Light').click();
+  await expect(button('Appearance: Dark')).toBeVisible();
   await button('Team builder').click();
   await button('Randomise').click();
   await expect(button('Scoreboard')).toBeVisible();

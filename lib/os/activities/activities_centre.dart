@@ -3,11 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_session.dart';
 
-const _ink = Color(0xffeef6ff);
-const _muted = Color(0xffa9bed1);
-const _accent = Color(0xff56d9e9);
-const _panel = Color(0xff152638);
-const _bg = Color(0xff0a1422);
+const _darkAccent = Color(0xff56d9e9);
+const _darkBg = Color(0xff0a1422);
 const _palette = [
   Color(0xff147ca0), Color(0xff7655bd), Color(0xff188267),
   Color(0xffb47721), Color(0xffb04d79), Color(0xff3e66bc),
@@ -64,6 +61,31 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     'Make a sentence using a new word.',
   ];
   ActivitySession get s => widget.session;
+  bool get _dark => switch (s.appearance) {
+    ActivityAppearance.followApp => Theme.of(context).brightness == Brightness.dark,
+    ActivityAppearance.light => false,
+    ActivityAppearance.dark => true,
+  };
+  Color get _ink => _dark ? const Color(0xffeef6ff) : const Color(0xff19334d);
+  Color get _muted => _dark ? const Color(0xffa9bed1) : const Color(0xff4c637a);
+  Color get _accent => _dark ? _darkAccent : const Color(0xff086e85);
+  Color get _panel => _dark ? const Color(0xff152638) : Colors.white;
+  Color get _bg => _dark ? _darkBg : const Color(0xffedf3f8);
+  Color get _outline => _dark ? const Color(0xff476279) : const Color(0xff8ea5b8);
+  Color get _border => _dark ? const Color(0xff294156) : const Color(0xffcbd9e5);
+  ThemeData get _theme => ThemeData(
+    brightness: _dark ? Brightness.dark : Brightness.light,
+    useMaterial3: true, fontFamily: appFontFamily,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: _accent, brightness: _dark ? Brightness.dark : Brightness.light,
+    ).copyWith(primary: _accent, onPrimary: _dark ? _darkBg : Colors.white,
+      surface: _panel, onSurface: _ink, outline: _outline),
+  );
+  String get _appearanceLabel => switch (s.appearance) {
+    ActivityAppearance.followApp => 'Follow app',
+    ActivityAppearance.light => 'Light',
+    ActivityAppearance.dark => 'Dark',
+  };
 
   @override
   void initState() {
@@ -141,15 +163,15 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   Widget _card(Widget child, {Color? border, Color? color}) => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(color: color ?? _panel, borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: border ?? const Color(0xff294156))),
+      border: Border.all(color: border ?? _border)),
     child: child,
   );
   Widget _heading(String title, String subtitle) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(title, style: const TextStyle(color: _ink, fontSize: 27, fontWeight: FontWeight.w800)),
+      Text(title, style: TextStyle(color: _ink, fontSize: 27, fontWeight: FontWeight.w800)),
       const SizedBox(height: 5),
-      Text(subtitle, style: const TextStyle(color: _muted, fontSize: 14)),
+      Text(subtitle, style: TextStyle(color: _muted, fontSize: 14)),
     ],
   );
 
@@ -157,11 +179,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: s,
     builder: (context, _) => Theme(
-      data: ThemeData(brightness: Brightness.dark, useMaterial3: true,
-        fontFamily: appFontFamily).copyWith(
-        colorScheme: const ColorScheme.dark(primary: _accent, onPrimary: _bg, surface: _panel,
-          onSurface: _ink, outline: Color(0xff476279))),
-      child: ColoredBox(color: _bg, child: LayoutBuilder(builder: (context, constraints) {
+      data: _theme,
+      child: ColoredBox(key: const ValueKey('activities-background'), color: _bg, child: LayoutBuilder(builder: (context, constraints) {
         final narrow = constraints.maxWidth < 700;
         return Column(children: [
           Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), child: Wrap(
@@ -173,6 +192,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                 _button(_project ? 'Teacher controls' : 'Projector view',
                   () => setState(() => _project = !_project),
                   icon: _project ? Icons.tune : Icons.fullscreen),
+              _button('Appearance: $_appearanceLabel',
+                () => s.setAppearance(ActivityAppearance.values[
+                  (s.appearance.index + 1) % ActivityAppearance.values.length]),
+                icon: _dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                key: const ValueKey('activity-appearance-toggle')),
               if (!_project) ...[
                 DropdownButton<ActivityNames>(
                   key: const ValueKey('activity-name-format'),
@@ -202,7 +226,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   );
 
   Future<void> _participants() async {
-    await showDialog<void>(context: context, builder: (context) => AlertDialog(
+    await showDialog<void>(context: context, builder: (context) => Theme(data: _theme, child: AlertDialog(
       title: const Text('Participants for this lesson'),
       content: SizedBox(width: 440, child: ListenableBuilder(listenable: s,
         builder: (context, _) => ListView(shrinkWrap: true, children: [
@@ -216,7 +240,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               }),
         ]))),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
-    ));
+    )));
   }
 
   Widget _body(bool narrow) => switch (_activity) {
@@ -233,7 +257,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _heading('Activities Centre', 'Choose a classroom activity · shared roster, teams and selection history'),
     const SizedBox(height: 22),
     for (final category in const ['SELECT', 'ORGANISE', 'PLAY']) ...[
-      Text(category, style: const TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
+      Text(category, style: TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
       const SizedBox(height: 10),
       LayoutBuilder(builder: (context, box) {
         final columns = narrow ? (box.maxWidth < 380 ? 1 : 2) : 3;
@@ -249,8 +273,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Icon(tool.$2, color: _palette[_tools.indexOf(tool) % _palette.length].withValues(alpha: 1), size: 33),
                       const SizedBox(height: 10),
-                      Text(tool.$3, style: const TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 19)),
-                      const SizedBox(height: 5), Text(tool.$4, style: const TextStyle(color: _muted)),
+                      Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 19)),
+                      const SizedBox(height: 5), Text(tool.$4, style: TextStyle(color: _muted)),
                     ],
                   )),
                 ),
@@ -285,7 +309,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         ]),
       ],
       const SizedBox(height: 20),
-      if (s.teams.isEmpty) _card(const Text('Generate teams to begin.', style: TextStyle(color: _muted, fontSize: 22))),
+      if (s.teams.isEmpty) _card(Text('Generate teams to begin.', style: TextStyle(color: _muted, fontSize: 22))),
       LayoutBuilder(builder: (context, box) {
         final cols = narrow ? 1 : s.teams.length <= 2 ? 2 : s.teams.length <= 4 ? 2 : 3;
         final width = (box.maxWidth - (cols - 1) * 14) / cols;
@@ -345,7 +369,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           container: true, label: 'Selected: ${label(_winner!)}', liveRegion: true,
           excludeSemantics: true,
           child: Column(children: [
-            const Text('SELECTED', style: TextStyle(color: _accent, fontWeight: FontWeight.bold, letterSpacing: 2)),
+            Text('SELECTED', style: TextStyle(color: _accent, fontWeight: FontWeight.bold, letterSpacing: 2)),
             const SizedBox(height: 6),
             Text(label(_winner!), textAlign: TextAlign.center,
               style: TextStyle(color: _ink, fontSize: narrow ? 30 : 46, fontWeight: FontWeight.w900)),
@@ -356,14 +380,14 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       if (wheel && pool.isNotEmpty)
         Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: narrow ? 340 : 520),
           child: AspectRatio(aspectRatio: 1, child: CustomPaint(
-            painter: _WheelPainter(pool.map(label).toList(), _rotation),
+            painter: _WheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink),
           )))),
       if (race)
         _card(Column(children: [
           for (var i = 0; i < pool.length; i++) ...[
             Row(children: [
               SizedBox(width: narrow ? 85 : 190, child: Text(label(pool[i]), maxLines: 1,
-                overflow: TextOverflow.ellipsis, style: const TextStyle(color: _ink, fontSize: 17))),
+                overflow: TextOverflow.ellipsis, style: TextStyle(color: _ink, fontSize: 17))),
               Expanded(child: LayoutBuilder(builder: (context, box) {
                 final progress = _winner == null ? 0.0 : _animation.value;
                 final isWinner = pool[i] == _winner;
@@ -388,7 +412,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           if (pool.isEmpty) const Text('No eligible entrants. Reset picks or generate teams first.'),
         ])),
       if (_activity == _Activity.draw && (_winner == null || _busy))
-        _card(const Center(child: Padding(padding: EdgeInsets.all(40),
+        _card(Center(child: Padding(padding: const EdgeInsets.all(40),
           child: Icon(Icons.casino_rounded, size: 100, color: _accent)))),
 
     ]);
@@ -404,9 +428,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     const SizedBox(height: 16),
     for (var i = 0; i < s.order.length; i++) Padding(padding: const EdgeInsets.only(bottom: 8),
       child: _card(Row(children: [
-        Text('${i + 1}'.padLeft(2, '0'), style: const TextStyle(color: _accent, fontSize: 27, fontWeight: FontWeight.bold)),
-        const SizedBox(width: 20), Expanded(child: Text(s.label(s.order[i]), style: const TextStyle(color: _ink, fontSize: 26))),
-        if (i == 0) const Text('NOW', style: TextStyle(color: _accent, fontWeight: FontWeight.bold)),
+        Text('${i + 1}'.padLeft(2, '0'), style: TextStyle(color: _accent, fontSize: 27, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 20), Expanded(child: Text(s.label(s.order[i]), style: TextStyle(color: _ink, fontSize: 26))),
+        if (i == 0) Text('NOW', style: TextStyle(color: _accent, fontWeight: FontWeight.bold)),
       ]))),
   ]);
 
@@ -418,9 +442,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     const SizedBox(height: 16),
     for (var i = 0; i < s.teams.length; i++) Padding(padding: const EdgeInsets.only(bottom: 12),
       child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        SizedBox(width: narrow ? 125 : 240, child: Text('Team ${i + 1}', style: const TextStyle(color: _ink, fontSize: 28, fontWeight: FontWeight.bold))),
+        SizedBox(width: narrow ? 125 : 240, child: Text('Team ${i + 1}', style: TextStyle(color: _ink, fontSize: 28, fontWeight: FontWeight.bold))),
         Semantics(container: true, label: 'Team ${i + 1} score: ${s.scores[i]}', excludeSemantics: true,
-          child: Text('${s.scores[i]}', style: const TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900))),
+          child: Text('${s.scores[i]}', style: TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900))),
         if (!_project) ...[
           _button('−1', () => s.score(i, -1)),
           _button('+1', () => s.score(i, 1), primary: true, semanticLabel: 'Add one point to team ${i + 1}'),
@@ -453,19 +477,20 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _heading('Chance tools', 'Roll a die or flip a coin to make a quick decision.'),
     const SizedBox(height: 24),
     _card(Center(child: Column(children: [
-      Text(_die == null ? '🎲' : '$_die', style: const TextStyle(color: _ink, fontSize: 90, fontWeight: FontWeight.bold)),
+      Text(_die == null ? '🎲' : '$_die', style: TextStyle(color: _ink, fontSize: 90, fontWeight: FontWeight.bold)),
       _button('Roll dice', () => setState(() => _die = _random.nextInt(6) + 1), primary: true),
       const SizedBox(height: 28),
-      Text(_coin ?? '🪙', style: const TextStyle(color: _accent, fontSize: 48, fontWeight: FontWeight.bold)),
+      Text(_coin ?? '🪙', style: TextStyle(color: _accent, fontSize: 48, fontWeight: FontWeight.bold)),
       _button('Flip coin', () => setState(() => _coin = _random.nextBool() ? 'Heads' : 'Tails'), primary: true),
     ]))),
   ]);
 }
 
 class _WheelPainter extends CustomPainter {
-  const _WheelPainter(this.labels, this.angle);
+  const _WheelPainter(this.labels, this.angle, this.rim, this.hub, this.pointerColor);
   final List<String> labels;
   final double angle;
+  final Color rim, hub, pointerColor;
   @override
   void paint(Canvas canvas, Size size) {
     if (labels.isEmpty) return;
@@ -486,11 +511,11 @@ class _WheelPainter extends CustomPainter {
       text.paint(canvas, Offset(r * .24, -text.height / 2));
       canvas.restore();
     }
-    canvas.drawCircle(c, r, Paint()..color = _accent..style = PaintingStyle.stroke..strokeWidth = 3);
-    canvas.drawCircle(c, r * .18, Paint()..color = _bg);
+    canvas.drawCircle(c, r, Paint()..color = rim..style = PaintingStyle.stroke..strokeWidth = 3);
+    canvas.drawCircle(c, r * .18, Paint()..color = hub);
     final pointer = Path()..moveTo(c.dx - 15, c.dy - r - 8)..lineTo(c.dx + 15, c.dy - r - 8)
       ..lineTo(c.dx, c.dy - r + 19)..close();
-    canvas.drawPath(pointer, Paint()..color = Colors.white);
+    canvas.drawPath(pointer, Paint()..color = pointerColor);
   }
   @override
   bool shouldRepaint(covariant _WheelPainter oldDelegate) => true;

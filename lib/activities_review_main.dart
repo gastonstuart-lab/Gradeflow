@@ -29,9 +29,10 @@ class _ActivitiesReviewState extends State<_ActivitiesReview> {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'InstructOS Activities · fictional preview',
-    theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: appFontFamily),
+    theme: ThemeData(brightness: Brightness.light, useMaterial3: true, fontFamily: appFontFamily),
+    darkTheme: ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: appFontFamily),
+    themeMode: ThemeMode.system,
     home: Scaffold(
-      backgroundColor: const Color(0xff0a1422),
       appBar: AppBar(title: const Text('Presenter · Activities preview'),
         bottom: const PreferredSize(preferredSize: Size.fromHeight(24),
           child: Text('15 fictional students · local-only demonstration'))),

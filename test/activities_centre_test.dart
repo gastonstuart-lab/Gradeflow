@@ -90,4 +90,37 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('appearance follows application, switches independently and preserves scores', (tester) async {
+    final s = ActivitySession([Student(studentId:'sample', chineseName:'測試',
+      englishFirstName:'Sample', englishLastName:'', classId:'fictional',
+      createdAt:DateTime(2026), updatedAt:DateTime(2026))]);
+    s.makeTeams(1);
+    s.score(0, 5);
+    final background = find.byKey(const ValueKey('activities-background'));
+    final toggle = find.byKey(const ValueKey('activity-appearance-toggle'));
+    Color colour() => tester.widget<ColoredBox>(background).color;
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(),
+      home: Scaffold(body: ActivitiesCentre(session:s))));
+    expect(colour(), const Color(0xff0a1422));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(s.appearance, ActivityAppearance.light);
+    expect(colour(), const Color(0xffedf3f8));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(s.appearance, ActivityAppearance.dark);
+    expect(colour(), const Color(0xff0a1422));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(s.appearance, ActivityAppearance.followApp);
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.light(),
+      home: Scaffold(body: ActivitiesCentre(session:s))));
+    await tester.pumpAndSettle();
+    expect(colour(), const Color(0xffedf3f8));
+    expect(s.scores.single, 5);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }

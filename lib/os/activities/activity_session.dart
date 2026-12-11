@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:gradeflow/models/student.dart';
 
 enum ActivityNames { english, chinese, both, numbers }
+enum ActivityAppearance { followApp, light, dark }
 
 /// Lesson-local state. IDs are never presented as student labels.
 class ActivitySession extends ChangeNotifier {
@@ -11,6 +12,7 @@ class ActivitySession extends ChangeNotifier {
   final Random _random;
   final List<Student> students;
   ActivityNames names = ActivityNames.english;
+  ActivityAppearance appearance = ActivityAppearance.followApp;
   final Set<String> excluded = {};
   final Set<String> picked = {};
   bool avoidRepeats = true;
@@ -43,6 +45,11 @@ class ActivitySession extends ChangeNotifier {
   }
 
   void setNames(ActivityNames value) { names = value; notifyListeners(); }
+  void setAppearance(ActivityAppearance value) {
+    if (appearance == value) return;
+    appearance = value;
+    notifyListeners();
+  }
   void setAvoidRepeats(bool value) { avoidRepeats = value; notifyListeners(); }
   void toggleIncluded(String id) {
     if (!students.any((s) => s.studentId == id)) return;
