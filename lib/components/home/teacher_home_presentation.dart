@@ -661,12 +661,13 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
 
 /// Approved desktop card material and spacing, without domain behavior.
 /// Optional frosted rendering for decorative Home surfaces only.
-Widget homeGlassSurface(String style, BorderRadius radius, Widget child) {
-  if (!TeacherAppearanceController.isGlassStyle(style)) return child;
+Widget homeGlassSurface(String style, BorderRadius radius, Widget child,
+    {double blur = 12}) {
+  if (!TeacherAppearanceController.isGlassStyle(style) || blur <= 0) return child;
   return ClipRRect(
     borderRadius: radius,
     child: BackdropFilter(
-      filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
       child: child,
     ),
   );
@@ -688,13 +689,13 @@ class TeacherHomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final style = context.watch<TeacherAppearanceController?>()?.homeCardsStyle ??
-        'original';
+    final appearance = context.watch<TeacherAppearanceController?>();
+    final style = appearance?.homeCardsStyle ?? 'original';
     final card = Container(
       width: double.infinity,
       padding: EdgeInsets.all(compact ? 12 : 22),
       decoration: BoxDecoration(
-        color: TeacherAppearanceController.styledSurface(
+        color: TeacherAppearanceController.surfaceFill(appearance, 'cards',
             dark ? const Color(0xff0d1d2c) : Colors.white.withValues(alpha: .9),
             style, dark: dark),
         borderRadius: BorderRadius.circular(24),
@@ -720,7 +721,8 @@ class TeacherHomeCard extends StatelessWidget {
         if (fill) Expanded(child: child) else child,
       ]),
     );
-    return homeGlassSurface(style, BorderRadius.circular(24), card);
+    return homeGlassSurface(style, BorderRadius.circular(24), card,
+        blur: appearance?.surfaceBlur('cards') ?? 12);
   }
 }
 

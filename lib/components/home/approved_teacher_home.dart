@@ -119,13 +119,13 @@ class ApprovedTeacherHome extends StatelessWidget {
     final isCompact = compact ??
         TeacherHomePresentation.compactDesktop(MediaQuery.sizeOf(context));
     final isTight = tight || (compact == null && isCompact);
-    final style = context.watch<TeacherAppearanceController?>()?.homeToolbarStyle ??
-        'original';
+    final appearance = context.watch<TeacherAppearanceController?>();
+    final style = appearance?.homeToolbarStyle ?? 'original';
     final header = Container(
         padding: EdgeInsets.symmetric(
             horizontal: 26,
             vertical: isTight ? 6 : (isCompact ? 10 : 12)),
-        color: TeacherAppearanceController.styledSurface(
+        color: TeacherAppearanceController.surfaceFill(appearance, 'toolbar',
             _dark(context) ? const Color(0xff0d1d2c) : Colors.white.withValues(alpha: .9),
             style, dark: _dark(context)),
         child: Row(children: [
@@ -179,7 +179,8 @@ class ApprovedTeacherHome extends StatelessWidget {
           ],
         ]),
       );
-    return homeGlassSurface(style, BorderRadius.zero, header);
+    return homeGlassSurface(style, BorderRadius.zero, header,
+        blur: appearance?.surfaceBlur('toolbar') ?? 12);
   }
 
   void _moveClass(int direction) {
@@ -437,8 +438,10 @@ class ApprovedTeacherHome extends StatelessWidget {
         ]),
       ),
     );
-    final style = context.watch<TeacherAppearanceController?>()?.homeHeroStyle ?? 'original';
-    return homeGlassSurface(style, BorderRadius.circular(28), hero);
+    final appearance = context.watch<TeacherAppearanceController?>();
+    final style = appearance?.homeHeroStyle ?? 'original';
+    return homeGlassSurface(style, BorderRadius.circular(28), hero,
+        blur: appearance?.surfaceBlur('hero') ?? 12);
   }
 
   Widget _classTitleRow(

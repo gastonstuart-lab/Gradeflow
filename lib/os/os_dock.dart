@@ -30,9 +30,13 @@ class OSDock extends StatelessWidget {
     final mq = MediaQuery.of(context);
     final isPhone = mq.size.shortestSide < 600;
     final isTeach = controller.isInTeachMode;
-    final style = isTeach || teachMode
-        ? 'original'
-        : context.watch<TeacherAppearanceController?>()?.dockStyle ?? 'original';
+    final appearance = isTeach || teachMode
+        ? null : context.watch<TeacherAppearanceController?>();
+    final style = appearance?.dockStyle ?? 'original';
+    final blur = style == 'original' ? WorkspaceChrome.shellBlur :
+        TeacherAppearanceController.isGlassStyle(style)
+            ? appearance?.surfaceBlur('dock', fallback: WorkspaceChrome.shellBlur) ?? WorkspaceChrome.shellBlur
+            : 0.0;
 
     final items = _buildDockItems(
       context,
@@ -53,8 +57,8 @@ class OSDock extends StatelessWidget {
         borderRadius: OSRadius.pillBr,
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(
-            sigmaX: WorkspaceChrome.shellBlur,
-            sigmaY: WorkspaceChrome.shellBlur,
+            sigmaX: blur,
+            sigmaY: blur,
           ),
           child: Container(
             height: isPhone ? OSSpacing.phoneDockHeight : OSSpacing.dockHeight,
@@ -78,7 +82,7 @@ class OSDock extends StatelessWidget {
                     : [
                         Colors.white.withValues(alpha: 0.92),
                         const Color(0xDDEFF4FB),
-                      ]).map((color) => TeacherAppearanceController.styledSurface(
+                      ]).map((color) => TeacherAppearanceController.surfaceFill(appearance, 'dock',
                           color, style, dark: dark)).toList(),
               ),
             ),

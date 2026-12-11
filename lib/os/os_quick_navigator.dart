@@ -297,9 +297,13 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
         ? visible
         : visible.where((d) => !cleanPrefs.favourites.contains(d.id)).toList();
     final path = _currentPath(context);
-    final style = presenterMode || widget.teachMode
-        ? 'original'
-        : context.watch<TeacherAppearanceController?>()?.navigatorStyle ?? 'original';
+    final appearance = presenterMode || widget.teachMode
+        ? null : context.watch<TeacherAppearanceController?>();
+    final style = appearance?.navigatorStyle ?? 'original';
+    final blur = style == 'original' ? WorkspaceChrome.shellBlur :
+        TeacherAppearanceController.isGlassStyle(style)
+            ? appearance?.surfaceBlur('navigator', fallback: WorkspaceChrome.shellBlur) ?? WorkspaceChrome.shellBlur
+            : 0.0;
 
     final panel = Material(
       key: const ValueKey('quick-nav-rail'),
@@ -310,13 +314,13 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
             : const BorderRadius.horizontal(right: Radius.circular(20)),
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(
-            sigmaX: WorkspaceChrome.shellBlur,
-            sigmaY: WorkspaceChrome.shellBlur,
+            sigmaX: blur,
+            sigmaY: blur,
           ),
           child: Container(
             width: kQuickNavigatorWidth,
             decoration: BoxDecoration(
-              color: TeacherAppearanceController.styledSurface(
+              color: TeacherAppearanceController.surfaceFill(appearance, 'navigator',
                 presenterMode
                     ? OSColors.teachSurface.withValues(alpha: 0.98)
                     : dark

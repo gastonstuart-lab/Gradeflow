@@ -472,7 +472,8 @@ class _HomeSurfaceState extends State<HomeSurface> {
 
   List<Color> _approvedHomeHeroColors(String style) {
     if (style != 'original') {
-      return TeacherAppearanceController.heroGradient(style);
+      return context.read<TeacherAppearanceController?>()?.renderedHeroGradient(style)
+          ?? TeacherAppearanceController.heroGradient(style);
     }
     switch (_wallpaperStyle) {
       case _HomeWallpaperStyle.sky:

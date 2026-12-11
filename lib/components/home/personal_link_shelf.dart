@@ -263,12 +263,13 @@ class _ShelfState extends State<_Shelf> {
     final colors = Theme.of(context).colorScheme, c = widget.controller;
     final selectedLink =
         book.links.where((x) => x.id == selected && x.pinned).firstOrNull;
-    final style = context.watch<TeacherAppearanceController?>()?.homeCardsStyle ?? 'original';
+    final appearance = context.watch<TeacherAppearanceController?>();
+    final style = appearance?.homeCardsStyle ?? 'original';
     final shelf = Container(
         padding: EdgeInsets.fromLTRB(
             16, widget.compact ? 8 : 10, 16, widget.compact ? 8 : 12),
         decoration: BoxDecoration(
-            color: TeacherAppearanceController.styledSurface(colors.surface, style,
+            color: TeacherAppearanceController.surfaceFill(appearance, 'cards', colors.surface, style,
                 dark: Theme.of(context).brightness == Brightness.dark),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: colors.outlineVariant)),
@@ -508,7 +509,8 @@ class _ShelfState extends State<_Shelf> {
           ],
         ])),
       );
-    return homeGlassSurface(style, BorderRadius.circular(22), shelf);
+    return homeGlassSurface(style, BorderRadius.circular(22), shelf,
+        blur: appearance?.surfaceBlur('cards') ?? 12);
   }
 
   Future<void> library() async {
