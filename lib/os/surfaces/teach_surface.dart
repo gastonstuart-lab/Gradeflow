@@ -19,6 +19,8 @@
 
 import 'dart:async';
 import 'package:gradeflow/os/activities/activity_session.dart';
+import 'package:gradeflow/os/activities/activity_library.dart';
+import 'package:gradeflow/services/local_activity_library_store.dart';
 import 'package:gradeflow/os/activities/activities_centre.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -213,7 +215,8 @@ class _TeachSurfaceState extends State<TeachSurface> {
         _activeClass = classItem;
         _roster = studentService.students.where((student) => student.classId == classId).toList();
         _activities?.dispose();
-        _activities = ActivitySession(_roster);
+        _activities = ActivitySession(_roster, library: ActivityLibrary(
+          store: owner == null ? null : LocalActivityLibraryStore(owner)));
         _contextError = classItem == null
             ? 'We could not restore the selected class for Teach Mode.'
             : null;
