@@ -1,5 +1,13 @@
 # GradeFlow / InstructOS handover
 
+## Equipment GitHub-only configurable categories — 11 December 2026 (Taiwan)
+
+**Current draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** head `c17dc39752595557067f30f624242c45502bd9a5`, existing `equipment/teacher-booking-integration`. All three exact-head workflows passed for preceding admin UI commit `45d640576f9aa8e994adf92a1fd314aea0f34933`: 48737454716, 48737454745, 48737454827. Category increment fast-forwarded with expected SHA; new workflows 48738273374 (adapter), 48738273389 (synthetic screen/emulator), 48738273320 (appearance) in progress at inspection. No Codex/Work sessions or local build. Local Windows checkout needs reconciliation before reuse.
+
+- Category IDs remain stable, admin can add/rename categories, add labelled resources, and teachers see generic quantities and reserve/collect/return them via the same isolated service. Existing iPad/laptop defaults preserved. Isolated bounded limits 24 categories and 200 labelled items are not approved production limits. Added unit, emulator and browser coverage for a colouring-pencil resource including manual generic hardware ID and QR payload, independent capacity and custody; new tests not yet verified.
+- Fourteen scoped files in equipment backend, adapter, pilot UI, custody dialog, tests and readiness doc. [PR report](https://github.com/gastonstuart-lab/Gradeflow/pull/243#issuecomment-7613636493). No production rules, grants, callable registration, data, merge, deployment or unrelated app source changes.
+- Next verify exact-head CI; fix any bounded failures, then authoritative label printing, consolidated visual/design review and staged two-teacher/admin flow with real calendar and approved synthetic grants, owner physical phone/camera acceptance, separately approved production backend/permissions/merge/publication. Category deletion/retyping, storage-slot reassignment and consumable stock tracking remain unsupported. Do not claim live readiness. Revert category commit to return to verified admin UI checkpoint.
+
 ## Equipment GitHub-only administrator UI — 11 December 2026 (Taiwan)
 
 **Current draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** head `45d640576f9aa8e994adf92a1fd314aea0f34933`, existing `equipment/teacher-booking-integration`. All exact-head workflows for previous backend commit `f65cccd8e9950fcefcdeb0238d8a53a4577b150b` succeeded: adapter 48736417368, synthetic browser/emulator 48736417324, appearance 48736417303. New UI commit fast-forwarded with expected head; all three new workflows initially queued (48737454716 / 48737454745 / 48737454827). No fresh local execution; use exact CI results before further branch writes. No Codex/Work sessions started.
