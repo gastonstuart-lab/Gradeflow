@@ -1,6 +1,8 @@
 // Local Flutter web review transport. Never imported by a Functions entry point.
 import { createServer } from 'node:http';
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { isolatedEquipmentPilot, PILOT_PROJECT } from '../lib/equipment_pilot_transactions.js';
 import { seedTeachers } from './equipment_pilot_fixtures.mjs';
 
@@ -10,6 +12,15 @@ const app = initializeApp({projectId: PILOT_PROJECT});
 // Audit/collection/return timestamps remain Firestore server commit timestamps.
 const transact = isolatedEquipmentPilot(app,()=>new Date('2026-12-10T08:15:00Z'));
 await seedTeachers(app);
+// Separate, server-owned synthetic administrator grant; no teacher booking grant.
+await getAuth(app).createUser({uid:'equipment-admin',email:'equipment-admin@example.invalid',password:'SyntheticOnly123!'});
+const db=getFirestore(app);
+await db.doc('communicationAccess/equipment-admin').set({active:true,schoolKey:'demo-school',role:'admin'});
+await db.doc('schools/demo-school/equipmentPilotAdminGrants/equipment-admin').set({active:true,adminId:'equipment-admin'});
+// This isolated browser fixture has a physically confirmed label for its quarantined item.
+const cfg=db.doc('schools/demo-school/equipmentPilot/config');
+const inventory=(await cfg.get()).data().inventory;
+await cfg.update({inventory:inventory.map(i=>i.id==='IPAD-02'?{...i,slot:'A02'}:i)});
 
 createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

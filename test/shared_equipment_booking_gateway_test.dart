@@ -108,6 +108,40 @@ void main() {
     );
   });
 
+  test('administrator inventory uses server snapshots and stable operation IDs', () async {
+    final sent = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        sent.add(command);
+        return {
+          'inventory': [{'id':'IPAD-01','type':'ipad','status':'ready','slot':'A01'}],
+          'heldDeviceIds':['IPAD-01'], 'replayed': false,
+        };
+      },
+    );
+    final initial = await gateway.loadInventory();
+    expect(initial.items.single.qrPayload, 'GF-EQ:IPAD-01');
+    expect(initial.heldDeviceIds, {'IPAD-01'});
+    final command = {'action':'adminRepair','deviceId':'IPAD-01','slot':'A01',
+      'condition':'good','reason':'Synthetic verification'};
+    await gateway.changeInventory(command,operationId:'same-retry-id');
+    await gateway.changeInventory(command,operationId:'same-retry-id');
+    expect(sent[0], {'schoolKey':'pilot-school','action':'adminInventory'});
+    expect(sent[1], sent[2]);
+    expect(sent[1]['operationId'], 'same-retry-id');
+  });
+
+  test('malformed admin inventory fails closed', () async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey:'pilot-school', request: (_) async => {
+        'inventory':[{'id':'IPAD-01','type':'ipad','status':'ready'}],
+        'heldDeviceIds':[], 'replayed':false,
+      },
+    );
+    await expectLater(gateway.loadInventory(), throwsA(isA<SharedEquipmentFailure>()));
+  });
+
   test('malformed server response fails closed', () async {
     final gateway = IsolatedEquipmentBookingAdapter(
       schoolKey: 'pilot-school',

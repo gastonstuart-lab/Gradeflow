@@ -31,7 +31,11 @@ async function openTeacher(name, viewport) {
   await navigate(page,'Planner','Timetable');
   await page.getByRole('button',{name:'Equipment',exact:true}).click();
   await page.getByRole('button',{name:'Sign in as '+name}).click();
-  await expect(page.getByRole('checkbox',{name:'P1 · 1 iPad · 1 laptop',exact:true})).toBeVisible();
+  if (name === 'equipment-admin') {
+    await expect(page.getByRole('button',{name:'Add equipment',exact:true})).toBeEnabled();
+  } else {
+    await expect(page.getByRole('checkbox',{name:'P1 · 1 iPad · 1 laptop',exact:true})).toBeVisible();
+  }
   return page;
 }
 
@@ -109,6 +113,23 @@ try {
   await custody('Return','Charging slot does not match this device.','L01');
   await custody('Return','IPAD-01 · returned','A01');
   await b.screenshot({path:evidence+'/phone-returned.png'});
+  const admin = await openTeacher('equipment-admin',{width:390,height:844});
+  await admin.getByRole('button',{name:'Add equipment',exact:true}).click();
+  const inventoryDialog=admin.getByRole('alertdialog');
+  await enterCustodyText(inventoryDialog,'Hardware ID','IPAD-03');
+  await enterCustodyText(inventoryDialog,'Storage slot','A03');
+  await enterCustodyText(inventoryDialog,'Reason','Synthetic addition');
+  await inventoryDialog.getByRole('checkbox',{name:'I checked the condition and placed the item in this slot'}).click();
+  await inventoryDialog.getByRole('button',{name:'Confirm inventory change'}).click();
+  await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('Inventory update confirmed.');
+  await expect(b.getByRole('checkbox',{name:'P2 · 2 iPad · 1 laptop',exact:true})).toBeVisible({timeout:20000});
+  await admin.getByRole('button',{name:'Mark repaired · IPAD-02',exact:true}).click();
+  await enterCustodyText(inventoryDialog,'Storage slot','A02');
+  await enterCustodyText(inventoryDialog,'Reason','Verified repair');
+  await inventoryDialog.getByRole('checkbox',{name:'I checked the condition and placed the item in this slot'}).click();
+  await inventoryDialog.getByRole('button',{name:'Confirm inventory change'}).click();
+  await expect(b.getByRole('checkbox',{name:'P2 · 3 iPad · 1 laptop',exact:true})).toBeVisible({timeout:20000});
+  await admin.screenshot({path:evidence+'/phone-admin-inventory.png'});
   await a.getByRole('button',{name:'2026-12-10'}).click();
   await a.getByRole('button',{name:/December 17, 2026/}).click();
   await a.getByRole('button',{name:'OK',exact:true}).click();

@@ -1,0 +1,229 @@
+import 'package:flutter/material.dart';
+import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+/// Only mounted by the dedicated, authenticated loopback pilot.
+class SharedEquipmentAdminPanel extends StatefulWidget {
+  const SharedEquipmentAdminPanel({super.key, required this.gateway});
+  final IsolatedEquipmentBookingAdapter gateway;
+
+  @override
+  State<SharedEquipmentAdminPanel> createState() => _SharedEquipmentAdminPanelState();
+}
+
+class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
+  SharedEquipmentInventory? inventory;
+  bool busy = false;
+  String? feedback;
+  Map<String, dynamic>? pending;
+  String? operationId;
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    if (busy) return;
+    setState(() { busy = true; feedback = null; });
+    try {
+      final result = await widget.gateway.loadInventory();
+      if (mounted) setState(() => inventory = result);
+    } on SharedEquipmentFailure catch (e) {
+      if (mounted) setState(() { inventory = null; feedback = e.message; });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> submit() async {
+    if (busy || pending == null || operationId == null) return;
+    setState(() { busy = true; feedback = null; });
+    try {
+      final result = await widget.gateway.changeInventory(pending!, operationId: operationId!);
+      if (!mounted) return;
+      setState(() {
+        inventory = result;
+        feedback = result.replayed
+            ? 'Request already recorded. Current inventory refreshed.'
+            : 'Inventory update confirmed.';
+        pending = null;
+        operationId = null;
+      });
+    } on SharedEquipmentFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        feedback = e.message;
+        if (['capacity', 'conflict', 'denied'].contains(e.code)) {
+          pending = null;
+          operationId = null;
+        }
+        if (e.code == 'denied') inventory = null;
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> edit(String action, [SharedEquipmentInventoryItem? item]) async {
+    final command = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _InventoryChangeDialog(action: action, item: item),
+    );
+    if (!mounted || command == null) return;
+    setState(() {
+      pending = command;
+      operationId = const Uuid().v4();
+    });
+    await submit();
+  }
+
+  void label(SharedEquipmentInventoryItem item) {
+    showDialog<void>(context: context, builder: (context) => AlertDialog(
+      title: Text(item.id),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(color: Colors.white, padding: const EdgeInsets.all(12),
+            child: QrImageView(data: item.qrPayload, size: 160)),
+        const SizedBox(height: 12),
+        Text(item.slot ?? 'Storage slot not configured'),
+        SelectableText(item.qrPayload),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = inventory;
+    final editable = !busy && pending == null && current != null;
+    final items = current?.items ?? const <SharedEquipmentInventoryItem>[];
+    final held = current?.heldDeviceIds ?? const <String>{};
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Inventory & repairs', style: Theme.of(context).textTheme.headlineSmall),
+      const Text('Shared administrator pilot · verified school inventory'),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        FilledButton.icon(onPressed: editable ? () => edit('adminAddItem') : null,
+            icon: const Icon(Icons.add), label: const Text('Add equipment')),
+        OutlinedButton.icon(onPressed: busy || pending != null ? null : refresh,
+            icon: const Icon(Icons.refresh), label: const Text('Refresh inventory')),
+        if (pending != null)
+          OutlinedButton(onPressed: busy ? null : submit, child: const Text('Retry inventory request')),
+      ]),
+      if (busy) const LinearProgressIndicator(),
+      if (feedback != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(feedback!)),
+      if (current != null) ...[
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          Chip(label: Text('${items.length} items')),
+          Chip(label: Text('${items.where((i) => i.status == 'ready' && !held.contains(i.id)).length} ready (not held)')),
+          Chip(label: Text('${held.length} in custody')),
+          Chip(label: Text('${items.where((i) => i.status != 'ready').length} unavailable')),
+        ]),
+        const SizedBox(height: 8),
+        for (final item in items)
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(item.id, style: Theme.of(context).textTheme.titleMedium),
+              Text('${item.type == 'ipad' ? 'iPad' : 'Laptop'} · ${item.slot ?? 'No slot'} · '
+                  '${held.contains(item.id) ? 'In custody' : item.status}'),
+              Wrap(spacing: 8, children: [
+                TextButton.icon(onPressed: busy ? null : () => label(item),
+                    icon: const Icon(Icons.qr_code), label: const Text('QR label')),
+                if (item.status == 'ready' && !held.contains(item.id))
+                  OutlinedButton(onPressed: editable ? () => edit('adminSetUnavailable', item) : null,
+                      child: Text('Maintenance · ${item.id}')),
+                if (item.status != 'ready' && !held.contains(item.id) && item.slot != null)
+                  FilledButton.tonal(onPressed: editable ? () => edit('adminRepair', item) : null,
+                      child: Text('Mark repaired · ${item.id}')),
+                if (item.status != 'ready' && item.slot == null)
+                  const Text('Verified storage slot required before release.'),
+              ]),
+            ],
+          ))),
+      ],
+    ]);
+  }
+}
+
+class _InventoryChangeDialog extends StatefulWidget {
+  const _InventoryChangeDialog({required this.action, this.item});
+  final String action;
+  final SharedEquipmentInventoryItem? item;
+
+  @override
+  State<_InventoryChangeDialog> createState() => _InventoryChangeDialogState();
+}
+
+class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
+  final device = TextEditingController();
+  final slot = TextEditingController();
+  final reason = TextEditingController();
+  String type = 'ipad', status = 'maintenance';
+  bool verified = false;
+  String? error;
+  bool get adding => widget.action == 'adminAddItem';
+  bool get repairing => widget.action == 'adminRepair';
+
+  @override
+  void dispose() {
+    device.dispose();
+    slot.dispose();
+    reason.dispose();
+    super.dispose();
+  }
+
+  void confirm() {
+    final id = adding ? device.text.trim().toUpperCase() : widget.item!.id;
+    final storage = slot.text.trim().toUpperCase();
+    final valid = RegExp(r'^[A-Za-z0-9_-]{1,100}$');
+    if (!valid.hasMatch(id) || ((adding || repairing) && (!valid.hasMatch(storage) || !verified)) ||
+        reason.text.trim().isEmpty || reason.text.trim().length > 300) {
+      setState(() => error = 'Enter valid codes, a reason, and verify condition/placement where required.');
+      return;
+    }
+    Navigator.pop(context, <String, dynamic>{
+      'action': widget.action, 'deviceId': id, 'reason': reason.text.trim(),
+      if (adding) 'type': type,
+      if (adding || repairing) 'slot': storage,
+      if (adding || repairing) 'condition': 'good',
+      if (!adding && !repairing) 'status': status,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(adding ? 'Add equipment' : repairing ? 'Verify repair · ${widget.item!.id}' : 'Set unavailable · ${widget.item!.id}'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if (adding) ...[
+        TextField(controller: device, decoration: const InputDecoration(labelText: 'Hardware ID')),
+        DropdownButtonFormField<String>(
+          initialValue: type, decoration: const InputDecoration(labelText: 'Resource type'),
+          items: const [DropdownMenuItem(value: 'ipad', child: Text('iPad')),
+            DropdownMenuItem(value: 'laptop', child: Text('Laptop'))],
+          onChanged: (value) => setState(() => type = value!)),
+      ],
+      if (repairing) Text('Expected storage slot: ${widget.item!.slot}'),
+      if (adding || repairing) ...[
+        TextField(controller: slot, decoration: const InputDecoration(labelText: 'Storage slot')),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, value: verified,
+          title: const Text('I checked the condition and placed the item in this slot'),
+          onChanged: (value) => setState(() => verified = value ?? false)),
+      ] else
+        DropdownButtonFormField<String>(
+          initialValue: status, decoration: const InputDecoration(labelText: 'Status'),
+          items: const [DropdownMenuItem(value: 'maintenance', child: Text('Maintenance')),
+            DropdownMenuItem(value: 'quarantined', child: Text('Quarantine'))],
+          onChanged: (value) => setState(() => status = value!)),
+      TextField(controller: reason, maxLength: 300, decoration: const InputDecoration(labelText: 'Reason')),
+      if (error != null) Text(error!),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+      FilledButton(onPressed: confirm, child: const Text('Confirm inventory change')),
+    ],
+  );
+}

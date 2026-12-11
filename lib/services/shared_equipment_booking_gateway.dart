@@ -101,6 +101,24 @@ abstract interface class SharedEquipmentBookingGateway {
   });
 }
 
+class SharedEquipmentInventoryItem {
+  const SharedEquipmentInventoryItem({
+    required this.id, required this.type, required this.status, this.slot,
+  });
+  final String id, type, status;
+  final String? slot;
+  String get qrPayload => 'GF-EQ:$id';
+}
+
+class SharedEquipmentInventory {
+  const SharedEquipmentInventory({
+    required this.items, required this.heldDeviceIds, required this.replayed,
+  });
+  final List<SharedEquipmentInventoryItem> items;
+  final Set<String> heldDeviceIds;
+  final bool replayed;
+}
+
 typedef EquipmentPilotRequest = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> command,
 );
@@ -246,6 +264,40 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     final result = await _send({...command, 'operationId': operationId});
     return _booking(result['booking']);
   }
+
+  static SharedEquipmentInventory _inventory(Map<String, dynamic> result) {
+    final items = _array(result['inventory']).map((raw) {
+      final data = _object(raw);
+      final type = _string(data['type']);
+      final status = _string(data['status']);
+      if (!['ipad', 'laptop'].contains(type) ||
+          !['ready', 'maintenance', 'quarantined'].contains(status)) {
+        throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
+      }
+      final slot = data['slot'] == null ? null : _string(data['slot']);
+      if (status == 'ready' && slot == null) {
+        throw const SharedEquipmentFailure('invalid', 'Inventory slot missing.');
+      }
+      return SharedEquipmentInventoryItem(
+        id: _string(data['id']), type: type, status: status, slot: slot,
+      );
+    }).toList(growable: false);
+    final held = _array(result['heldDeviceIds']).map(_string).toSet();
+    final ids = items.map((item) => item.id).toSet();
+    if (ids.length != items.length || !ids.containsAll(held) ||
+        result['replayed'] is! bool) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
+    }
+    return SharedEquipmentInventory(items: items, heldDeviceIds: held,
+        replayed: result['replayed'] as bool);
+  }
+
+  Future<SharedEquipmentInventory> loadInventory() async =>
+      _inventory(await _send({'action': 'adminInventory'}));
+
+  Future<SharedEquipmentInventory> changeInventory(
+      Map<String, dynamic> command, {required String operationId}) async =>
+      _inventory(await _send({...command, 'operationId': operationId}));
 
   @override
   Future<void> cancel({

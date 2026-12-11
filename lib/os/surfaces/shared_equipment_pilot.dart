@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'equipment_custody_dialog.dart';
+import 'shared_equipment_admin_panel.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -58,13 +59,15 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
       teacher = name;
       gateway = IsolatedEquipmentBookingAdapter(schoolKey: 'demo-school',
           request: (command) => post(Uri.parse('http://127.0.0.1:7358/booking'), command, token));
-      timer = Timer.periodic(const Duration(seconds: 5), (_) => refresh());
+      if (name != 'equipment-admin') {
+        timer = Timer.periodic(const Duration(seconds: 5), (_) => refresh());
+      }
     } catch (_) {
-      message = 'Could not sign in to the teacher emulator.';
+      message = 'Could not sign in to the equipment emulator.';
     } finally {
       if (mounted) setState(() => busy = false);
     }
-    await refresh();
+    if (name != 'equipment-admin') await refresh();
   }
 
   Future<void> refresh() async {
@@ -136,9 +139,11 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
           onPressed: () => context.go(AppRoutes.osPlanner))), body: ListView(
       padding: const EdgeInsets.all(16), children: [
         if (teacher == null)
-          for (final name in ['teacher-a', 'teacher-b'])
+          for (final name in ['teacher-a', 'teacher-b', 'equipment-admin'])
             OutlinedButton(onPressed: busy ? null : () => signIn(name), child: Text('Sign in as $name')),
-        if (teacher != null) ...[
+        if (teacher == 'equipment-admin' && gateway != null)
+          SharedEquipmentAdminPanel(gateway: gateway!),
+        if (teacher != null && teacher != 'equipment-admin') ...[
           Text('Lesson booking · $teacher'),
           OutlinedButton(onPressed: editable ? () async {
             final chosen = await showDatePicker(context: context, initialDate: DateTime.parse(date),

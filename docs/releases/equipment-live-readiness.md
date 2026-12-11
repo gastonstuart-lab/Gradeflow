@@ -19,10 +19,17 @@ checks future ledgers before reducing capacity, and appends server-side operatio
 receipts and audit events. The new emulator checks are not evidence of a pass until
 CI completes. No production callable, rules or grants were changed.
 
-Remaining in this slice: integrate the admin UI/gateway and generalize the inventory,
-reservation quantities and custody contract together for configurable resource types.
+The subsequent isolated administrator panel connects the existing authenticated pilot
+entry and adapter to inventory read/add, maintenance/quarantine and repair release,
+with hardware-only QR preview and explicit manual condition/slot confirmation.
+The browser fixture exercises adding inventory and releasing a repaired item from a
+phone-sized administrator context, observing updated counts from a separate teacher.
+These new UI checks remain pending CI. Existing production/demo QR printing is unchanged.
+
+Remaining: generalize the inventory, reservation quantities and custody contract
+together for configurable resource types; integrate authoritative label printing.
 Removal, retyping and slot reassignment remain unsupported rather than unsafe. The
-current teacher booking UI and local repair/label UI are unchanged by this increment.
+existing teacher booking and local demo repair/label paths are preserved.
 
 ## Next bounded implementation
 
