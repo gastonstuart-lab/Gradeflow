@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:gradeflow/os/activities/presentation_stage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/os/activities/activity_session.dart';
@@ -227,6 +229,36 @@ void main() {
     expect(tester.takeException(),isNull);
     await leave();
     s.dispose();
+  });
+
+  test('shared stage releases late fullscreen success after closing', () async {
+    final pending = Completer<bool>();
+    final calls = <bool>[];
+    final stage = PresentationStageController(
+      fullscreenAvailable:()=>true, fullscreenActive:()=>false,
+      setFullscreen:(enable) {calls.add(enable); return enable ? pending.future : Future.value(true);},
+    );
+    stage.enter();
+    expect(stage.visible,isTrue);
+    stage.leave();
+    expect(stage.visible,isFalse);
+    expect(calls,[true]);
+    pending.complete(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls,[true,false]);
+    stage.dispose();
+  });
+
+  test('shared stage preserves fullscreen that existed before entry', () async {
+    final calls = <bool>[];
+    final stage = PresentationStageController(
+      fullscreenAvailable:()=>true, fullscreenActive:()=>true,
+      setFullscreen:(enable) async {calls.add(enable);return true;},
+    );
+    stage.enter();
+    stage.leave();
+    stage.dispose();
+    expect(calls,isEmpty);
   });
 
 }

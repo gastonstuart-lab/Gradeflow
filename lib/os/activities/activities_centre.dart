@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_session.dart';
@@ -10,8 +9,7 @@ import 'package:gradeflow/os/activities/activity_artwork.dart';
 import 'package:gradeflow/os/activities/activity_view_state.dart';
 import 'package:gradeflow/os/activities/activity_audio_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/os/activities/activity_audio_web.dart';
-import 'package:gradeflow/services/browser_fullscreen_stub.dart'
-    if (dart.library.js_interop) 'package:gradeflow/services/browser_fullscreen_web.dart' as browser;
+import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
 const _darkBg = Color(0xff0a1422);
@@ -27,13 +25,12 @@ class ActivitiesCentre extends StatefulWidget {
 class _ActivitiesCentreState extends State<ActivitiesCentre>
     with SingleTickerProviderStateMixin {
   ActivityKind _activity = ActivityKind.hub;
-  bool _project = false;
-  final _stage = OverlayPortalController();
+  final _stage = PresentationStageController();
+  bool get _project => _stage.visible;
   final _audio = ActivityAudio();
   int _lastCountdown = -1;
   int _lastWheelTick = -1;
   double _lastTickTime = -1;
-  bool _ownsFullscreen = false;
   ActivityRaceTheme _raceTheme = ActivityRaceTheme.ducks;
   bool _arenaView = true;
   bool _busy = false;
@@ -143,7 +140,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       raceOffsets: _busy ? const [] : List.unmodifiable(_raceOffsets),
       rotation: _busy ? 0 : _rotation,
     );
-    if (_ownsFullscreen) unawaited(browser.setBrowserFullscreen(false));
+    _stage.dispose();
     _animation.dispose();
     _audio.dispose();
     super.dispose();
@@ -190,33 +187,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     }
   }
 
-  void _enterStage() {
-    if (_project) return;
-    setState(() => _project = true);
-    _stage.show();
-    // Must start in the user gesture; app-wide stage works even if the browser
-    // refuses fullscreen (e.g. an embedded window or native app).
-    if (browser.browserFullscreenAvailable && !browser.browserFullscreenActive) {
-      _ownsFullscreen = true;
-      unawaited(browser.setBrowserFullscreen(true).then((ok) {
-        if (mounted && _project) {
-          setState(() => _ownsFullscreen = ok);
-        } else if (ok) {
-          unawaited(browser.setBrowserFullscreen(false));
-        }
-      }));
-    }
-  }
+  void _enterStage() => setState(_stage.enter);
 
-  void _leaveStage() {
-    if (!_project) return;
-    _stage.hide();
-    setState(() => _project = false);
-    if (_ownsFullscreen) {
-      _ownsFullscreen = false;
-      unawaited(browser.setBrowserFullscreen(false));
-    }
-  }
+  void _leaveStage() => setState(_stage.leave);
 
   void _cancelSelection() {
     if (!_busy) return;
@@ -372,17 +345,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: s,
-    builder: (context, _) => OverlayPortal(
-      overlayLocation: OverlayChildLocation.rootOverlay,
+    builder: (context, _) => PresentationStage(
       controller: _stage,
-      overlayChildBuilder: (context) => BlockSemantics(
-        child: Material(color: _bg, child: SafeArea(
-          child: CallbackShortcuts(
-            bindings: {const SingleActivator(LogicalKeyboardKey.escape): _leaveStage},
-            child: Focus(autofocus: true, child: _workspace(stage: true)),
-          ),
-        )),
-      ),
+      background: _bg,
+      onExit: _leaveStage,
+      stageBuilder: (_) => _workspace(stage: true),
       child: _project ? ColoredBox(color: _bg, child: Center(
         child: _button('Return to teacher controls', _leaveStage, icon: Icons.fullscreen_exit),
       )) : _workspace(stage: false),
@@ -409,8 +376,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                 _button(_arenaView ? 'Lane view' : 'Arena view',
                   () => setState(() => _arenaView = !_arenaView),
                   icon: _arenaView ? Icons.view_list_rounded : Icons.landscape_outlined),
-              if (stage && browser.browserFullscreenAvailable)
-                _button('Browser fullscreen', () => unawaited(browser.toggleBrowserFullscreen()),
+              if (stage && _stage.fullscreenAvailable)
+                _button('Browser fullscreen', _stage.toggleFullscreen,
                   icon: Icons.open_in_full),
               _button('Appearance: $_appearanceLabel',
                 () => s.setAppearance(ActivityAppearance.values[
