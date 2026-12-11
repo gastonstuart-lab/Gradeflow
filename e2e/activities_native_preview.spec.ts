@@ -59,12 +59,16 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await page.screenshot({path:info.outputPath('03-wheel.png')});
   await button('Activities').click();
   await button('Race arena').click();
+  await button('Projector view').click();
+  await expect(button('Exit stage')).toBeVisible();
+  await page.screenshot({path:info.outputPath('04a-stage.png')});
   await button('Start race').click();
   await expect(page.locator('flt-semantics span').filter({hasText: /^Selected: \S/})).toBeVisible({timeout:20000});
   expect(first).toMatch(/^Selected: \S/);
   expect(await page.locator('flt-semantics span').filter({hasText: /^Selected: \S/}).textContent()).toMatch(/^Selected: \S/);
   expect(await page.locator('flt-semantics span').filter({hasText: /^Selected: \S/}).textContent()).not.toBe(first);
   await page.screenshot({path:info.outputPath('04-race.png')});
+  await button('Exit stage').click();
   await button('Activities').click();
   await button('Scoreboard').click();
   await expect(page.getByText('Team 1 score: 1', {exact:true})).toBeVisible();

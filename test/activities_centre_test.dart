@@ -123,4 +123,32 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('root immersive stage hides app chrome and preserves session on exit', (tester) async {
+    tester.view.physicalSize = const Size(1440,900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession([Student(studentId:'demo', chineseName:'測試',
+      englishFirstName:'Demo', englishLastName:'', classId:'fictional',
+      createdAt:DateTime(2026), updatedAt:DateTime(2026))]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(appBar: AppBar(title: const Text('App toolbar')),
+      body: ActivitiesCentre(session:s))));
+    await tester.tap(find.byKey(const ValueKey('activity-race')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Projector view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Exit stage').hitTestable(), findsOneWidget);
+    expect(find.text('App toolbar').hitTestable(), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('activity-start-selection')));
+    await tester.pumpAndSettle();
+    expect(s.picked.length, 1);
+    await tester.tap(find.text('Exit stage'));
+    await tester.pumpAndSettle();
+    expect(find.text('App toolbar').hitTestable(), findsOneWidget);
+    expect(s.picked.length, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }

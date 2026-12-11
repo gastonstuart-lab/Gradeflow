@@ -1,7 +1,12 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_session.dart';
+import 'package:gradeflow/os/activities/race_motion.dart';
+import 'package:gradeflow/services/browser_fullscreen_stub.dart'
+    if (dart.library.js_interop) 'package:gradeflow/services/browser_fullscreen_web.dart' as browser;
 
 const _darkAccent = Color(0xff56d9e9);
 const _darkBg = Color(0xff0a1422);
@@ -11,6 +16,7 @@ const _palette = [
 ];
 
 enum _Activity { hub, teams, pairs, wheel, race, draw, order, scores, mystery, chance }
+enum _RaceTheme { ducks, cars, space }
 
 const _tools = <(_Activity, IconData, String, String, String)>[
   (_Activity.wheel, Icons.donut_large_rounded, 'Name wheel', 'Spin to select a student', 'SELECT'),
@@ -36,10 +42,14 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     with SingleTickerProviderStateMixin {
   _Activity _activity = _Activity.hub;
   bool _project = false;
+  final _stage = OverlayPortalController();
+  bool _ownsFullscreen = false;
+  _RaceTheme _raceTheme = _RaceTheme.ducks;
   bool _busy = false;
   bool _byCount = false;
   int _size = 4;
-  int _seconds = 5;
+  int _seconds = 10;
+  static const _countdownSeconds = 3;
   String? _winner;
   List<String> _entrants = [];
   double _rotation = 0;
@@ -108,12 +118,64 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     });
   }
   @override
-  void dispose() { _animation.dispose(); super.dispose(); }
+  void dispose() {
+    if (_ownsFullscreen) unawaited(browser.setBrowserFullscreen(false));
+    _animation.dispose();
+    super.dispose();
+  }
+
+  void _enterStage() {
+    if (_project) return;
+    setState(() => _project = true);
+    _stage.show();
+    // Must start in the user gesture; app-wide stage works even if the browser
+    // refuses fullscreen (e.g. an embedded window or native app).
+    if (browser.browserFullscreenAvailable && !browser.browserFullscreenActive) {
+      _ownsFullscreen = true;
+      unawaited(browser.setBrowserFullscreen(true).then((ok) {
+        if (mounted && _project) {
+          setState(() => _ownsFullscreen = ok);
+        } else if (ok) {
+          unawaited(browser.setBrowserFullscreen(false));
+        }
+      }));
+    }
+  }
+
+  void _leaveStage() {
+    if (!_project) return;
+    _stage.hide();
+    setState(() => _project = false);
+    if (_ownsFullscreen) {
+      _ownsFullscreen = false;
+      unawaited(browser.setBrowserFullscreen(false));
+    }
+  }
+
+  void _cancelSelection() {
+    if (!_busy) return;
+    _animation.stop();
+    setState(() {
+      _busy = false; _winner = null; _entrants = []; _rotation = 0;
+    });
+  }
+
+  double get _raceProgress => _winner == null ? 0 :
+    ((_animation.value * (_seconds + _countdownSeconds) - _countdownSeconds) / _seconds)
+      .clamp(0.0, 1.0).toDouble();
+  int get _raceCountdown => math.max(0,
+    (_countdownSeconds - _animation.value * (_seconds + _countdownSeconds)).ceil());
+  String get _raceTitle => switch (_raceTheme) {
+    _RaceTheme.ducks => 'Duck derby',
+    _RaceTheme.cars => 'Grand prix',
+    _RaceTheme.space => 'Space sprint',
+  };
 
   void _open(_Activity activity) {
     if (_busy) return;
+    if (_project) _leaveStage();
     setState(() {
-      _activity = activity; _project = false; _winner = null;
+      _activity = activity; _winner = null;
       _entrants = []; _rotation = 0; _fromAngle = 0; _toAngle = 0;
     });
   }
@@ -142,7 +204,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       _busy = _activity != _Activity.draw;
     });
     if (_busy) {
-      _animation.duration = Duration(seconds: _activity == _Activity.race ? _seconds : 4);
+      _animation.duration = Duration(seconds: _activity == _Activity.race ? _seconds + _countdownSeconds : 4);
       _animation.forward(from: 0);
     } else if (!teamMode) {
       s.recordPick(winner);
@@ -178,26 +240,46 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: s,
-    builder: (context, _) => Theme(
-      data: _theme,
-      child: ColoredBox(key: const ValueKey('activities-background'), color: _bg, child: LayoutBuilder(builder: (context, constraints) {
+    builder: (context, _) => OverlayPortal.targetsRootOverlay(
+      controller: _stage,
+      overlayChildBuilder: (context) => BlockSemantics(
+        child: Material(color: _bg, child: SafeArea(
+          child: CallbackShortcuts(
+            bindings: {const SingleActivator(LogicalKeyboardKey.escape): _leaveStage},
+            child: Focus(autofocus: true, child: _workspace(stage: true)),
+          ),
+        )),
+      ),
+      child: _project ? ColoredBox(color: _bg, child: Center(
+        child: _button('Return to teacher controls', _leaveStage, icon: Icons.fullscreen_exit),
+      )) : _workspace(stage: false),
+    ),
+  );
+
+  Widget _workspace({required bool stage}) => Theme(
+    data: _theme,
+    child: ColoredBox(key: const ValueKey('activities-background'), color: _bg,
+      child: LayoutBuilder(builder: (context, constraints) {
         final narrow = constraints.maxWidth < 700;
         return Column(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), child: Wrap(
-            spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
+          Padding(padding: EdgeInsets.fromLTRB(stage ? 20 : 14, 8, stage ? 20 : 14, 8),
+            child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (_activity != _Activity.hub)
+              if (stage)
+                _button('Exit stage', _leaveStage, icon: Icons.fullscreen_exit)
+              else if (_activity != _Activity.hub) ...[
                 _button('Activities', _busy ? null : () => _open(_Activity.hub), icon: Icons.arrow_back),
-              if (_activity != _Activity.hub)
-                _button(_project ? 'Teacher controls' : 'Projector view',
-                  () => setState(() => _project = !_project),
-                  icon: _project ? Icons.tune : Icons.fullscreen),
+                _button('Projector view', _enterStage, icon: Icons.fullscreen),
+              ],
+              if (stage && browser.browserFullscreenAvailable)
+                _button('Browser fullscreen', () => unawaited(browser.toggleBrowserFullscreen()),
+                  icon: Icons.open_in_full),
               _button('Appearance: $_appearanceLabel',
                 () => s.setAppearance(ActivityAppearance.values[
                   (s.appearance.index + 1) % ActivityAppearance.values.length]),
                 icon: _dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
                 key: const ValueKey('activity-appearance-toggle')),
-              if (!_project) ...[
+              if (!stage) ...[
                 DropdownButton<ActivityNames>(
                   key: const ValueKey('activity-name-format'),
                   value: s.names, onChanged: _busy ? null : (v) { if (v != null) s.setNames(v); },
@@ -214,14 +296,15 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           )),
           Expanded(child: SingleChildScrollView(
             key: ValueKey('activity-scroll-${_activity.name}'),
-            padding: EdgeInsets.fromLTRB(narrow ? 14 : 28, 8, narrow ? 14 : 28, 30),
+            padding: EdgeInsets.fromLTRB(narrow ? 14 : stage ? 16 : 28, 8,
+              narrow ? 14 : stage ? 16 : 28, 24),
             child: Center(child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1320),
+              constraints: BoxConstraints(maxWidth: stage ? double.infinity : 1320),
               child: _body(narrow),
             )),
           )),
         ]);
-      })),
+      }),
     ),
   );
 
@@ -330,13 +413,13 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   Widget _selection(bool narrow) {
     final race = _activity == _Activity.race;
     final wheel = _activity == _Activity.wheel;
-    final title = race ? 'Race arena' : wheel ? 'Name wheel' : 'Lucky draw';
+    final title = race ? _raceTitle : wheel ? 'Name wheel' : 'Lucky draw';
     final pool = _entrants.isNotEmpty ? _entrants : race && _teamRace
       ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
     String label(String id) => race && _teamRace ? id : s.label(id);
     final canStart = !_busy && (race && _teamRace ? s.teams.isNotEmpty : s.candidates.isNotEmpty);
     final compactRace = pool.length > 10;
-    final laneHeight = compactRace ? 32.0 : 44.0;
+    final laneHeight = compactRace ? (_project ? 34.0 : 32.0) : (_project ? 62.0 : 48.0);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _heading(title, race && _teamRace ? 'Race between your existing teams' :
         '${s.candidates.length} remaining · ${s.picked.length} selected this lesson'),
@@ -344,12 +427,17 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         const SizedBox(height: 12),
         Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (race) ...[
+            DropdownButton<_RaceTheme>(value: _raceTheme,
+              onChanged: _busy ? null : (v) { if (v != null) setState(() => _raceTheme = v); },
+              items: const [DropdownMenuItem(value: _RaceTheme.ducks, child: Text('Duck derby')),
+                DropdownMenuItem(value: _RaceTheme.cars, child: Text('Grand prix')),
+                DropdownMenuItem(value: _RaceTheme.space, child: Text('Space sprint'))]),
             ChoiceChip(label: const Text('Students'), selected: !_teamRace,
               onSelected: _busy ? null : (_) => setState(() { _teamRace = false; _entrants = []; _winner = null; })),
             ChoiceChip(label: const Text('Teams'), selected: _teamRace,
               onSelected: _busy ? null : (_) => setState(() { _teamRace = true; _entrants = []; _winner = null; })),
             DropdownButton<int>(value: _seconds, onChanged: _busy ? null : (v) => setState(() => _seconds = v ?? 5),
-              items: [5,10,15].map((n) => DropdownMenuItem(value: n, child: Text('${n}s'))).toList()),
+              items: [5,10,15,20,30].map((n) => DropdownMenuItem(value: n, child: Text('${n}s'))).toList()),
           ],
           FilterChip(label: const Text('No repeats'), selected: s.avoidRepeats,
             onSelected: _busy ? null : s.setAvoidRepeats),
@@ -362,6 +450,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       Center(child: _button(_busy ? 'In progress…' : race ? 'Start race' : wheel ? 'Spin' : 'Draw a name',
         canStart ? _start : null, primary: true, icon: Icons.play_arrow_rounded,
         key: const ValueKey('activity-start-selection'))),
+      if (_busy) Center(child: _button('Cancel', _cancelSelection, icon: Icons.stop_circle_outlined)),
       if (!canStart && !_busy) const Center(child: Text('No eligible entrants. Reset selections or change participants.')),
       const SizedBox(height: 14),
       if (_winner != null && !_busy) ...[
@@ -378,44 +467,89 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         const SizedBox(height: 12),
       ],
       if (wheel && pool.isNotEmpty)
-        Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: narrow ? 340 : 520),
+        Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: narrow ? 340 : _project ? 680 : 520),
           child: AspectRatio(aspectRatio: 1, child: CustomPaint(
             painter: _WheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink),
           )))),
-      if (race)
-        _card(Column(children: [
-          for (var i = 0; i < pool.length; i++) ...[
-            Row(children: [
-              SizedBox(width: narrow ? 85 : 190, child: Text(label(pool[i]), maxLines: 1,
-                overflow: TextOverflow.ellipsis, style: TextStyle(color: _ink, fontSize: 17))),
-              Expanded(child: LayoutBuilder(builder: (context, box) {
-                final progress = _winner == null ? 0.0 : _animation.value;
-                final isWinner = pool[i] == _winner;
-                final variance = i < _raceOffsets.length ? _raceOffsets[i] : .5;
-                final position = isWinner ? progress : progress * (.66 + variance * .27);
-                return Container(height: laneHeight, decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xff17486a), Color(0xff126985), Color(0xff154e74)]),
-                  borderRadius: BorderRadius.circular(10)),
-                  child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Stack(children: [
-                    Positioned.fill(child: CustomPaint(painter: _WaterLanePainter())),
-                    Positioned(right: 0, top: 0, bottom: 0, width: 20,
-                      child: CustomPaint(painter: _FinishPainter())),
-                    Positioned(left: (box.maxWidth - 45).clamp(0.0, double.infinity).toDouble() * position,
-                      top: 1, bottom: 1, width: compactRace ? 40 : 44,
-                      child: CustomPaint(painter: _DuckPainter(_palette[i % _palette.length]))),
-                  ])),
-                );
-              })),
-            ]),
-            SizedBox(height: compactRace ? 3 : 7),
-          ],
-          if (pool.isEmpty) const Text('No eligible entrants. Reset picks or generate teams first.'),
-        ])),
+      if (race) _raceTrack(pool, label, narrow, laneHeight),
       if (_activity == _Activity.draw && (_winner == null || _busy))
         _card(Center(child: Padding(padding: const EdgeInsets.all(40),
           child: Icon(Icons.casino_rounded, size: 100, color: _accent)))),
 
     ]);
+  }
+
+  Widget _raceTrack(List<String> pool, String Function(String) label, bool narrow, double laneHeight) {
+    final progress = _raceProgress;
+    final positions = List.generate(pool.length, (i) => racePosition(progress,
+      i < _raceOffsets.length ? _raceOffsets[i] : .5, pool[i] == _winner));
+    int leader = 0;
+    for (var i = 1; i < positions.length; i++) {
+      if (positions[i] > positions[leader]) leader = i;
+    }
+    final colors = switch (_raceTheme) {
+      _RaceTheme.ducks => const [Color(0xff17486a), Color(0xff126985), Color(0xff154e74)],
+      _RaceTheme.cars => const [Color(0xff28323e), Color(0xff455260), Color(0xff28323e)],
+      _RaceTheme.space => const [Color(0xff181b40), Color(0xff343366), Color(0xff171b3b)],
+    };
+    final status = !_busy ? (_winner == null ? 'READY TO RACE' : 'RACE COMPLETE')
+      : _raceCountdown > 0 ? 'STARTING IN $_raceCountdown'
+      : progress < .08 ? 'GO!' : 'LEADER · ${label(pool[leader])}';
+    final compact = pool.length > 10;
+    return Container(
+      key: const ValueKey('race-track'),
+      padding: EdgeInsets.all(narrow ? 10 : 18),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [colors.first, const Color(0xff101e32)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xff6b9aba).withValues(alpha: .65)),
+      ),
+      child: Column(children: [
+        Row(children: [
+          Icon(_raceTheme == _RaceTheme.space ? Icons.rocket_launch : _raceTheme == _RaceTheme.cars ?
+            Icons.sports_motorsports : Icons.water_rounded, color: const Color(0xffffd86b), size: 28),
+          const SizedBox(width: 10),
+          Expanded(child: Text(status, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.white, fontSize: narrow ? 17 : 24, fontWeight: FontWeight.w900,
+              letterSpacing: .8))),
+          Text('${(progress * 100).round()}%', style: const TextStyle(color: Color(0xffb6e9f9), fontSize: 20, fontWeight: FontWeight.bold)),
+        ]),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(value: progress, color: const Color(0xffffd86b), backgroundColor: const Color(0xff324760), minHeight: 5),
+        const SizedBox(height: 12),
+        if (pool.isEmpty) const Text('No eligible entrants. Reset picks or generate teams first.',
+          style: TextStyle(color: Colors.white)),
+        for (var i = 0; i < pool.length; i++) ...[
+          Row(children: [
+            SizedBox(width: narrow ? 94 : 180, child: Row(children: [
+              Container(width: narrow ? 16 : 24, alignment: Alignment.center,
+                child: Text('${i + 1}', style: const TextStyle(color: Color(0xffb6e9f9), fontWeight: FontWeight.bold))),
+              const SizedBox(width: 5),
+              Expanded(child: Text(label(pool[i]), maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700,
+                  fontSize: narrow ? 13 : _project ? 18 : 16))),
+            ])),
+            Expanded(child: LayoutBuilder(builder: (context, box) {
+              final racerWidth = math.min(box.maxWidth * .24, compact ? 42.0 : 68.0);
+              final travel = math.max(0.0, box.maxWidth - racerWidth - 16);
+              final bob = _busy && progress > 0 ? math.sin(progress * 70 + i * .8) * 1.4 : 0.0;
+              return Container(height: laneHeight, decoration: BoxDecoration(
+                gradient: LinearGradient(colors: colors), borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: progress > 0 && i == leader ?
+                  const Color(0xffffd86b) : Colors.white.withValues(alpha: .12))),
+                child: ClipRRect(borderRadius: BorderRadius.circular(7), child: Stack(children: [
+                  Positioned.fill(child: CustomPaint(painter: _TrackPainter(_raceTheme, progress, i))),
+                  Positioned(right: 0, top: 0, bottom: 0, width: 16, child: CustomPaint(painter: _FinishPainter())),
+                  Positioned(left: travel * positions[i], top: 1 + bob, bottom: 1 - bob, width: racerWidth,
+                    child: CustomPaint(painter: _RacerPainter(_raceTheme, _palette[i % _palette.length]))),
+                ])),
+              );
+            })),
+          ]),
+          SizedBox(height: compact ? 3 : 6),
+        ],
+      ]),
+    );
   }
 
   Widget _order() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -521,41 +655,83 @@ class _WheelPainter extends CustomPainter {
   bool shouldRepaint(covariant _WheelPainter oldDelegate) => true;
 }
 
-/// Vector art avoids missing emoji glyphs on projectors and browsers.
-class _DuckPainter extends CustomPainter {
-  const _DuckPainter(this.team);
+/// Local vector racers: consistent graphics without network assets.
+class _RacerPainter extends CustomPainter {
+  const _RacerPainter(this.theme, this.team);
+  final _RaceTheme theme;
   final Color team;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 48, size.height / 40);
+    canvas.scale(size.width / 64, size.height / 44);
     final p = Paint()..isAntiAlias = true;
-    canvas.drawOval(const Rect.fromLTWH(2,32,43,5), p..color = const Color(0x6607192c));
-    canvas.drawOval(const Rect.fromLTWH(2,16,36,19), p..color = const Color(0xffffcc32));
-    canvas.drawCircle(const Offset(32,13), 10, p..color = const Color(0xffffdf59));
-    canvas.drawOval(const Rect.fromLTWH(37,12,11,6), p..color = const Color(0xfff48b26));
-    canvas.drawCircle(const Offset(35,10), 2, p..color = const Color(0xff172335));
-    canvas.drawOval(const Rect.fromLTWH(9,21,18,10), p..color = const Color(0xffedaa15));
-    canvas.drawOval(const Rect.fromLTWH(24,4,15,6), p..color = team);
+    canvas.drawOval(const Rect.fromLTWH(6,36,53,6), p..color = const Color(0x6607192c));
+    switch (theme) {
+      case _RaceTheme.ducks:
+        canvas.drawOval(const Rect.fromLTWH(4,18,42,20), p..shader =
+          const LinearGradient(colors: [Color(0xffffef80), Color(0xffffae16)],
+            begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(const Rect.fromLTWH(4,18,42,20)));
+        p.shader = null;
+        canvas.drawCircle(const Offset(40,14), 12, p..color = const Color(0xffffdf59));
+        canvas.drawOval(const Rect.fromLTWH(46,13,15,7), p..color = const Color(0xfff48b26));
+        canvas.drawCircle(const Offset(44,11), 2.6, p..color = const Color(0xff172335));
+        canvas.drawCircle(const Offset(45,10), .9, p..color = Colors.white);
+        canvas.drawOval(const Rect.fromLTWH(14,23,21,11), p..color = const Color(0xffeda415));
+        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(29,3,22,7), const Radius.circular(4)), p..color = team);
+        canvas.drawOval(const Rect.fromLTWH(25,8,30,3), p..color = team);
+        break;
+      case _RaceTheme.cars:
+        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(4,18,55,16), const Radius.circular(6)), p..color = team);
+        final roof = Path()..moveTo(17,18)..lineTo(25,8)..lineTo(42,8)..lineTo(51,18)..close();
+        canvas.drawPath(roof,p..color=const Color(0xffb9eaff));
+        canvas.drawRect(const Rect.fromLTWH(6,24,49,3),p..color=Colors.white.withValues(alpha:.65));
+        for (final x in [17.0,47.0]) {
+          canvas.drawCircle(Offset(x,34),7,p..color=const Color(0xff111827));
+          canvas.drawCircle(Offset(x,34),3,p..color=const Color(0xff9aafc1));
+        }
+        canvas.drawOval(const Rect.fromLTWH(53,19,7,5),p..color=const Color(0xffffee8a));
+        break;
+      case _RaceTheme.space:
+        final rocket = Path()..moveTo(12,12)..quadraticBezierTo(39,4,61,22)
+          ..quadraticBezierTo(39,40,12,32)..close();
+        canvas.drawPath(rocket,p..color=const Color(0xffdceeff));
+        canvas.drawPath(Path()..moveTo(12,12)..lineTo(5,3)..lineTo(28,9)..close(),p..color=team);
+        canvas.drawPath(Path()..moveTo(12,32)..lineTo(5,41)..lineTo(28,35)..close(),p..color=team);
+        canvas.drawCircle(const Offset(38,22),7,p..color=team);
+        canvas.drawCircle(const Offset(38,22),4,p..color=const Color(0xff92e9ff));
+        canvas.drawPath(Path()..moveTo(12,17)..lineTo(0,22)..lineTo(12,27)..close(),p..color=const Color(0xffffb23d));
+        break;
+    }
     canvas.restore();
   }
   @override
-  bool shouldRepaint(covariant _DuckPainter oldDelegate) => oldDelegate.team != team;
+  bool shouldRepaint(covariant _RacerPainter oldDelegate) => oldDelegate.theme != theme || oldDelegate.team != team;
 }
-class _WaterLanePainter extends CustomPainter {
+class _TrackPainter extends CustomPainter {
+  const _TrackPainter(this.theme,this.progress,this.lane);
+  final _RaceTheme theme;
+  final double progress;
+  final int lane;
   @override
   void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = const Color(0x339eeaff)..strokeWidth = 1.3
+    final p = Paint()..color = const Color(0x55c2ecff)..strokeWidth = 1.3
       ..style = PaintingStyle.stroke;
-    for (double x = -14; x < size.width; x += 45) {
-      final y = size.height * .68;
-      final wave = Path()..moveTo(x,y)..quadraticBezierTo(x+10,y-5,x+20,y)
-        ..quadraticBezierTo(x+30,y+5,x+40,y);
-      canvas.drawPath(wave,p);
+    final shift = (progress * 180 + lane * 13) % 45;
+    for (double x = -45 - shift; x < size.width; x += 45) {
+      if (theme == _RaceTheme.ducks) {
+        final y = size.height * .68;
+        canvas.drawPath(Path()..moveTo(x,y)..quadraticBezierTo(x+10,y-5,x+20,y)
+          ..quadraticBezierTo(x+30,y+5,x+40,y),p);
+      } else if (theme == _RaceTheme.cars) {
+        canvas.drawLine(Offset(x,size.height*.5),Offset(x+18,size.height*.5),p);
+      } else {
+        canvas.drawCircle(Offset(x+12,size.height*(.2+(lane%3)*.24)),1.5,p);
+      }
     }
   }
   @override
-  bool shouldRepaint(covariant _WaterLanePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _TrackPainter oldDelegate) =>
+    oldDelegate.theme != theme || oldDelegate.progress != progress || oldDelegate.lane != lane;
 }
 class _FinishPainter extends CustomPainter {
   @override
