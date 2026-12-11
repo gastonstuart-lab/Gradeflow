@@ -84,6 +84,7 @@ try {
     await expect(field).toHaveValue(value);
   };
   const searchInventory = async (page, value) => {
+    await page.bringToFront();
     const field = page.getByRole('textbox', {name: /Search inventory/});
     await field.click();
     await expect(field).toBeFocused();
@@ -170,7 +171,11 @@ try {
   await enterCustodyText(suppliesDialog,'Device code','PENCIL-01');
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · collected');
-  await searchInventory(admin,'PENCIL-01');
+  await admin.bringToFront();
+  await admin.getByRole('button',{name:'Refresh inventory',exact:true}).click();
+  await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('1 in custody');
+  await admin.getByRole('button',{name:'Filter by category',exact:true}).click();
+  await admin.getByText('Show Colouring pencils',{exact:true}).click();
   await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('1 matching items');
   await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Teacher: teacher-b');
@@ -184,6 +189,9 @@ try {
   await enterCustodyText(suppliesDialog,'Charging slot','P01');
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · returned');
+  await admin.bringToFront();
+  await admin.getByRole('button',{name:'Refresh inventory',exact:true}).click();
+  await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('0 in custody');
   await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('No outstanding custody');
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Returned');

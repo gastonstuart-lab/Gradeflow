@@ -24,6 +24,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   String? operationId;
   final inventorySearchController = TextEditingController();
   String inventorySearch = '';
+  String? categoryFilter;
   Timer? inventorySearchDebounce;
 
   void scheduleInventorySearch(String value) {
@@ -220,6 +221,26 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
     }
   }
 
+  Future<void> chooseCategoryFilter(SharedEquipmentInventory snapshot) async {
+    final result = await showDialog<String>(context: context,
+      builder: (context) => SimpleDialog(title: const Text('Filter inventory by category'),
+        children: [
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, '*'),
+            child: const Text('Show all categories')),
+          for (final category in snapshot.categories)
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, category.id),
+              child: Text('Show ${category.label}')),
+        ],
+      ));
+    if (!mounted || result == null) return;
+    inventorySearchDebounce?.cancel();
+    inventorySearchController.clear();
+    setState(() {
+      categoryFilter = result == '*' ? null : result;
+      inventorySearch = '';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final current = inventory;
@@ -229,6 +250,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
     final query = inventorySearch.trim().toLowerCase();
     final visibleItems = items.where((item) {
       final category = current?.categories.firstWhere((c) => c.id == item.type).label ?? '';
+      if (categoryFilter != null && item.type != categoryFilter) return false;
       return query.isEmpty || [item.id, item.slot ?? '', item.type, category]
           .any((value) => value.toLowerCase().contains(query));
     }).toList();
@@ -267,6 +289,11 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
               onPressed: editable ? () => editCategory(category) : null),
         ]),
         const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: editable ? () => chooseCategoryFilter(current) : null,
+          icon: const Icon(Icons.filter_list),
+          label: Text(categoryFilter == null ? 'Filter by category' :
+            'Filter: ${current.categories.firstWhere((c) => c.id == categoryFilter).label}')),
+        const SizedBox(height: 8),
         TextField(
           key: const ValueKey('shared-inventory-search'),
           controller: inventorySearchController,
@@ -288,7 +315,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
           },
         ),
         const SizedBox(height: 8),
-        if (query.isNotEmpty) Text('${visibleItems.length} matching items'),
+        if (query.isNotEmpty || categoryFilter != null) Text('${visibleItems.length} matching items'),
         if (visibleItems.isEmpty) const Text('No matching equipment'),
         for (final item in visibleItems)
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(

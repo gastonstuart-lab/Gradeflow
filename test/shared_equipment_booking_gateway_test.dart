@@ -258,6 +258,20 @@ void main() {
     expect(tester.widget<TextField>(search).controller!.text,isEmpty);
     expect(find.text('History · IPAD-01'),findsOneWidget);
     expect(find.text('History · PENCIL-01'),findsOneWidget);
+    await tester.ensureVisible(find.text('Filter by category'));
+    await tester.tap(find.text('Filter by category'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show Colouring pencils'));
+    await tester.pumpAndSettle();
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
+    expect(find.text('History · IPAD-01'),findsNothing);
+    await tester.ensureVisible(find.text('Filter: Colouring pencils'));
+    await tester.tap(find.text('Filter: Colouring pencils'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show all categories'));
+    await tester.pumpAndSettle();
+    expect(find.text('History · IPAD-01'),findsOneWidget);
+    expect(find.text('History · PENCIL-01'),findsOneWidget);
   });
 
   test('malformed admin inventory fails closed', () async {
