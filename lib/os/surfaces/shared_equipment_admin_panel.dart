@@ -196,7 +196,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
             icon: const Icon(Icons.add), label: const Text('Add equipment')),
         OutlinedButton.icon(onPressed: editable ? () => editCategory() : null,
             icon: const Icon(Icons.category_outlined), label: const Text('Add category')),
-        OutlinedButton.icon(onPressed: editable && current != null && items.isNotEmpty ? () => chooseLabelBatch(current) : null,
+        OutlinedButton.icon(onPressed: editable && items.isNotEmpty ? () => chooseLabelBatch(current) : null,
             icon: const Icon(Icons.print_outlined), label: const Text('Print labels')),
         OutlinedButton.icon(onPressed: busy || pending != null ? null : refresh,
             icon: const Icon(Icons.refresh), label: const Text('Refresh inventory')),
