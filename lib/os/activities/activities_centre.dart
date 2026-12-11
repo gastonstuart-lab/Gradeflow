@@ -529,7 +529,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               key: ValueKey('celebrate-$name'),
               tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 850),
               builder: (_, value, __) => CustomPaint(painter: _CelebrationPainter(value)),
-            )))),
+            ))),
             Padding(padding: EdgeInsets.all(compact ? 10 : 22), child: Center(child:
               Column(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.emoji_events_rounded, color: Color(0xffffd86b), size: 30),
