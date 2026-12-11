@@ -540,4 +540,25 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('900px desktop catalogue fits without scrolling after Presenter chrome', (tester) async {
+    tester.view.physicalSize=const Size(1440,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s=ActivitySession([]);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Column(children:[
+      const SizedBox(height:80),
+      Expanded(child:ActivitiesCentre(session:s)),
+    ]))));
+    await tester.pumpAndSettle();
+    for(final kind in ['wheel','race','draw','teams','pairs','order','scores','mystery','chance','quiz']){
+      final tile=find.byKey(ValueKey('activity-$kind'));
+      expect(tile.hitTestable(),findsOneWidget);
+      expect(tester.getBottomRight(tile).dy,lessThanOrEqualTo(900));
+    }
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }

@@ -98,6 +98,7 @@ class _QuizArenaState extends State<QuizArena> {
     final question=q.current!;
     final revealed=q.phase==QuizPhase.revealed;
     final scheme=Theme.of(context).colorScheme;
+    final motion=MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds:180);
     final colors=[const Color(0xff2755aa),const Color(0xff16776c),const Color(0xff975326),const Color(0xff7344a1)];
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[
@@ -107,22 +108,45 @@ class _QuizArenaState extends State<QuizArena> {
       ]),
       LinearProgressIndicator(value:revealed?1:q.remaining/q.seconds),
       const SizedBox(height:14),
-      Card(child:Padding(padding:const EdgeInsets.all(24),child:Text(question.prompt,textAlign:TextAlign.center,
-        style:TextStyle(fontSize:widget.stage?36:28,fontWeight:FontWeight.w800)))),
+      Container(
+        padding:EdgeInsets.all(widget.stage?22:18),
+        decoration:BoxDecoration(
+          color:scheme.surface,
+          border:Border.all(color:scheme.primary.withValues(alpha:.42)),
+          borderRadius:BorderRadius.circular(22),
+        ),
+        child:Column(children:[
+          Text('QUESTION ${q.index+1}',style:TextStyle(color:scheme.primary,fontSize:12,
+            fontWeight:FontWeight.w800,letterSpacing:1.4)),
+          const SizedBox(height:8),
+          Text(question.prompt,textAlign:TextAlign.center,
+            style:TextStyle(color:scheme.onSurface,fontSize:widget.stage?36:28,fontWeight:FontWeight.w800)),
+        ]),
+      ),
       const SizedBox(height:12),
       LayoutBuilder(builder:(context,box){
         final cols=box.maxWidth<520?1:2;
         final width=(box.maxWidth-(cols-1)*12)/cols;
         return Wrap(spacing:12,runSpacing:12,children:[
           for(var i=0;i<question.answers.length;i++)SizedBox(width:width,
-            child:Semantics(button:true,selected:q.selected==i,label:'Answer ${String.fromCharCode(65+i)}: ${question.answers[i]}',
-              child:Material(color:revealed?(i==question.correct?const Color(0xff176b45):colors[i].withValues(alpha:.65)):colors[i],
+            child:Semantics(button:true,enabled:q.canAnswer,selected:q.selected==i,
+              label:'Answer ${String.fromCharCode(65+i)}: ${question.answers[i]}',
+              excludeSemantics:true,onTap:q.canAnswer?()=>q.choose(i):null,
+              child:Material(color:Colors.transparent,
                 borderRadius:BorderRadius.circular(18),child:InkWell(
                   key:ValueKey('quiz-answer-$i'),borderRadius:BorderRadius.circular(18),
                   onTap:q.canAnswer?()=>q.choose(i):null,
-                  child:Container(constraints:const BoxConstraints(minHeight:92),padding:const EdgeInsets.all(16),
-                    decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
-                      border:Border.all(color:q.selected==i?const Color(0xffffdf84):Colors.transparent,width:3)),
+                  child:AnimatedContainer(duration:motion,
+                    constraints:const BoxConstraints(minHeight:86),padding:const EdgeInsets.all(16),
+                    decoration:BoxDecoration(
+                      gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[
+                        revealed&&i==question.correct?const Color(0xff20825a):colors[i],
+                        revealed&&i==question.correct?const Color(0xff13533a):
+                          Color.lerp(colors[i],const Color(0xff101d32),revealed?.55:.24)!,
+                      ]),
+                      borderRadius:BorderRadius.circular(18),
+                      border:Border.all(color:revealed&&i==question.correct?const Color(0xff8de7af):
+                        q.selected==i?const Color(0xffffdf84):const Color(0x45ffffff),width:3)),
                     child:Row(children:[
                       Text(String.fromCharCode(65+i),style:const TextStyle(color:Colors.white70,fontSize:24,fontWeight:FontWeight.bold)),
                       const SizedBox(width:12),
@@ -133,8 +157,16 @@ class _QuizArenaState extends State<QuizArena> {
       }),
       const SizedBox(height:16),
       if(revealed) ...[
-        Text('Correct answer: ${question.answers[question.correct]}',key:const ValueKey('quiz-correct-answer'),
-          style:TextStyle(color:scheme.primary,fontSize:24,fontWeight:FontWeight.bold)),
+        AnimatedContainer(duration:motion,padding:const EdgeInsets.all(14),
+          decoration:BoxDecoration(color:const Color(0xff176b45),borderRadius:BorderRadius.circular(16),
+            border:Border.all(color:const Color(0xff8de7af))),
+          child:Row(children:[
+            const Icon(Icons.check_circle_rounded,color:Colors.white,size:28),
+            const SizedBox(width:12),
+            Expanded(child:Text('Correct answer: ${question.answers[question.correct]}',
+              key:const ValueKey('quiz-correct-answer'),
+              style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.bold))),
+          ])),
         if(s.teams.isNotEmpty)...[
           const SizedBox(height:12),
           const Text('Teacher controls · award a point to each team that answered correctly.'),

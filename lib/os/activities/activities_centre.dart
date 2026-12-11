@@ -478,7 +478,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   };
 
   Widget _hub(bool narrow, double viewportHeight) {
-    final compact = !narrow && viewportHeight < 720;
+    // Fit the three catalogue rows after both Presenter and activity toolbars.
+    // 900px browser windows have substantially less usable workspace height.
+    final compact = !narrow && viewportHeight < 860;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Container(
       padding: EdgeInsets.all(compact ? 12 : 16),
@@ -535,7 +537,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                     padding: EdgeInsets.all(compact ? 8 : 10),
                     child: compact ? Row(children: [
                       ClipRRect(borderRadius: BorderRadius.circular(10),
-                        child: SizedBox(width: math.min(94.0, width*.34), height: 60,
+                        child: SizedBox(width: math.min(112.0, width*.40), height: 64,
                           child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
                       const SizedBox(width: 10),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

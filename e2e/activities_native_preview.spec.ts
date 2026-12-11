@@ -130,3 +130,60 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await page.screenshot({path:info.outputPath('06-phone.png')});
   expect(external).toEqual([]);
 });
+
+
+// Final release gate: prove the entire catalogue is inside the desktop viewport,
+// and exercise the actual rendered quiz and leaderboard, not only Dart state.
+test('complete catalogue and quiz championship flow', async ({page}, info) => {
+  test.setTimeout(90000);
+  const button = (name: string) => page.getByRole('button', {name, exact:true});
+  const catalogue = ['Name wheel','Race arena','Lucky draw','Team builder','Partner match',
+    'Speaking order','Scoreboard','Mystery challenge','Chance tools','Quiz Arena'];
+  async function tap(name: string) {
+    const target=button(name);
+    await expect(target).toBeVisible();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await target.click({trial:true});
+    await target.click();
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.goto('/');
+  await page.waitForSelector('flt-semantics-host',{state:'attached',timeout:25000});
+  for(const name of catalogue) await expect(button(name)).toBeInViewport({ratio:.99});
+  await page.screenshot({path:info.outputPath('07-complete-desktop-catalogue.png')});
+  await page.setViewportSize({width:1280,height:720});
+  for(const name of catalogue) await expect(button(name)).toBeInViewport({ratio:.99});
+  await page.screenshot({path:info.outputPath('08-complete-short-catalogue.png')});
+  await tap('Team builder');
+  await tap('Randomise');
+  await tap('Activities');
+  await tap('Quiz Arena');
+  await tap('Try sample quiz');
+  await tap('Start quiz');
+  await tap('Projector view');
+  await expect(button('Exit stage')).toBeVisible();
+  await tap('Answer A: Solid');
+  await tap('Reveal answer');
+  await expect(page.getByText('Correct answer: Solid',{exact:true})).toBeVisible();
+  await tap('Team 1 +1');
+  await expect(button('Team 1 · awarded')).toBeDisabled();
+  await page.screenshot({path:info.outputPath('09-quiz-revealed.png')});
+  await tap('Next question');
+  await expect(page.getByText('Plants need light for photosynthesis.',{exact:true})).toBeVisible();
+  await tap('Exit stage');
+  await tap('Activities');
+  await tap('Scoreboard');
+  await expect(page.getByText('Team 1 score: 1',{exact:true})).toBeVisible();
+  await tap('Projector view');
+  await expect(page.getByText('Classroom Championship',{exact:true})).toBeVisible();
+  await expect(page.getByText('Team 1 score: 1',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('10-championship.png')});
+  await tap('Exit stage');
+  await tap('Activities');
+  await page.setViewportSize({width:390,height:844});
+  await button('Quiz Arena').scrollIntoViewIfNeeded();
+  await tap('Quiz Arena');
+  await expect(page.getByText('Plants need light for photosynthesis.',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('11-quiz-phone.png')});
+});
