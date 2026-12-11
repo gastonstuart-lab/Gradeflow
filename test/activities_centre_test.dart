@@ -77,7 +77,7 @@ void main() {
     expect(s.picked.length, 2);
     await hub();
     await open('mystery');
-    await tap(find.text('🎁  1'));
+    await tap(find.text('Box 1'));
     expect(find.text('Describe something in three sentences.'), findsOneWidget);
     await hub();
     await open('chance');

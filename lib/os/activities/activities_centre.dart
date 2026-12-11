@@ -21,8 +21,8 @@ enum _Activity { hub, teams, pairs, wheel, race, draw, order, scores, mystery, c
 enum _RaceTheme { ducks, cars, space }
 
 const _tools = <(_Activity, IconData, String, String, String)>[
-  (_Activity.wheel, Icons.donut_large_rounded, 'Name wheel', 'Spin to select a student', 'SELECT'),
-  (_Activity.race, Icons.water_rounded, 'Race arena', 'Animated duck race', 'SELECT'),
+  (_Activity.wheel, Icons.donut_large_rounded, 'Name wheel', 'Students or your own entries', 'SELECT'),
+  (_Activity.race, Icons.water_rounded, 'Race arena', 'Ducks, cars and space racers', 'SELECT'),
   (_Activity.draw, Icons.casino_outlined, 'Lucky draw', 'Instant, fair selection', 'SELECT'),
   (_Activity.teams, Icons.groups_rounded, 'Team builder', 'Balanced random teams', 'ORGANISE'),
   (_Activity.pairs, Icons.handshake_outlined, 'Partner match', 'Create pairs for discussion', 'ORGANISE'),
@@ -472,7 +472,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
 
   Widget _hub(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Container(
-      padding: EdgeInsets.all(narrow ? 16 : 24),
+      padding: EdgeInsets.all(narrow ? 16 : 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [Color(0xff163654), Color(0xff195866), Color(0xff173b63)],
           begin: Alignment.topLeft, end: Alignment.bottomRight),
@@ -484,25 +484,26 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             color: Color(0xff9bdfe9), fontWeight: FontWeight.w800, letterSpacing: 1.4, fontSize: 11)),
           const SizedBox(height: 8),
           Text('Activities Centre', style: TextStyle(color: Colors.white,
-            fontSize: narrow ? 25 : 34, fontWeight: FontWeight.w900)),
+            fontSize: narrow ? 25 : 29, fontWeight: FontWeight.w900)),
           const SizedBox(height: 5),
           const Text('Choose a game, organise your class or start a friendly competition.',
             style: TextStyle(color: Color(0xffd8edf7), fontSize: 14)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Wrap(spacing: 12, runSpacing: 6, children: [
             Text('${s.eligible.length} ready to play', style: const TextStyle(
               color: Color(0xffffe291), fontWeight: FontWeight.bold)),
             Text('${s.teams.length} teams · ${s.picked.length} selected', style: const TextStyle(color: Colors.white)),
           ]),
         ])),
-        if (!narrow) const SizedBox(width: 150, height: 100,
-          child: CustomPaint(painter: _ActivityArtwork(_Activity.race))),
+        if (!narrow) const SizedBox(width: 180, height: 86,
+          child: ClipRRect(borderRadius: BorderRadius.all(Radius.circular(14)),
+            child: CustomPaint(painter: _ActivityArtwork(_Activity.race)))),
       ]),
     ),
-    const SizedBox(height: 18),
+    const SizedBox(height: 12),
     for (final category in const ['SELECT', 'ORGANISE', 'PLAY']) ...[
       Text(category, style: TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
-      const SizedBox(height: 10),
+      const SizedBox(height: 7),
       LayoutBuilder(builder: (context, box) {
         final columns = narrow ? (box.maxWidth < 380 ? 1 : 2) : 3;
         final width = (box.maxWidth - (columns - 1) * 12) / columns;
@@ -516,14 +517,14 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                   child: Container(
                     decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: _border)),
-                    padding: const EdgeInsets.all(13),
+                    padding: const EdgeInsets.all(10),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       ClipRRect(borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(height: narrow ? 64 : 80, width: double.infinity,
+                        child: SizedBox(height: narrow ? 70 : 62, width: double.infinity,
                           child: CustomPaint(painter: _ActivityArtwork(tool.$1)))),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 7),
                       Row(children: [
-                        Expanded(child: Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 19))),
+                        Expanded(child: Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 18))),
                         Icon(Icons.arrow_forward_rounded, size: 18, color: _accent),
                       ]),
                       const SizedBox(height: 4),
@@ -535,7 +536,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             )),
         ]);
       }),
-      const SizedBox(height: 22),
+      const SizedBox(height: 12),
     ],
   ]);
 
@@ -569,8 +570,14 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         return Wrap(spacing: 14, runSpacing: 14, children: [
           for (var i = 0; i < s.teams.length; i++) SizedBox(width: width,
             child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${pairs ? 'Pair' : 'Team'} ${i + 1} · ${s.teams[i].length}',
-                style: TextStyle(color: _ink, fontSize: _project ? 28 : 22, fontWeight: FontWeight.bold)),
+              Row(children: [
+                Container(width: 42, height: 42, decoration: BoxDecoration(
+                  color: _palette[i % _palette.length], borderRadius: BorderRadius.circular(13)),
+                  child: Icon(pairs ? Icons.handshake_outlined : Icons.groups_rounded, color: Colors.white)),
+                const SizedBox(width: 12),
+                Expanded(child: Text('${pairs ? 'Pair' : 'Team'} ${i + 1} · ${s.teams[i].length}',
+                  style: TextStyle(color: _ink, fontSize: _project ? 28 : 22, fontWeight: FontWeight.bold))),
+              ]),
               const SizedBox(height: 10),
               for (final id in s.teams[i]) Padding(padding: const EdgeInsets.symmetric(vertical: 5),
                 child: Text(s.label(id), style: TextStyle(color: _ink, fontSize: _project ? 27 : 22))),
@@ -641,8 +648,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           )))),
       if (race) _raceTrack(pool, label, narrow, laneHeight),
       if (_activity == _Activity.draw && (_winner == null || _busy))
-        _card(Center(child: Padding(padding: const EdgeInsets.all(40),
-          child: Icon(Icons.casino_rounded, size: 100, color: _accent)))),
+        _card(Center(child: ClipRRect(borderRadius: BorderRadius.circular(20),
+          child: const SizedBox(width: 380, height: 180,
+            child: CustomPaint(painter: _ActivityArtwork(_Activity.draw)))))),
 
     ]);
   }
@@ -897,7 +905,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     for (var i = 0; i < s.order.length; i++) Padding(padding: const EdgeInsets.only(bottom: 8),
       child: _card(Row(children: [
         Text('${i + 1}'.padLeft(2, '0'), style: TextStyle(color: _accent, fontSize: 27, fontWeight: FontWeight.bold)),
-        const SizedBox(width: 20), Expanded(child: Text(s.label(s.order[i]), style: TextStyle(color: _ink, fontSize: 26))),
+        const SizedBox(width: 12), Icon(Icons.record_voice_over_rounded, color: _palette[i % _palette.length], size: 24),
+        const SizedBox(width: 12), Expanded(child: Text(s.label(s.order[i]), style: TextStyle(color: _ink, fontSize: 26))),
         if (i == 0) Text('NOW', style: TextStyle(color: _accent, fontWeight: FontWeight.bold)),
       ]))),
   ]);
@@ -910,9 +919,17 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     const SizedBox(height: 16),
     for (var i = 0; i < s.teams.length; i++) Padding(padding: const EdgeInsets.only(bottom: 12),
       child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        SizedBox(width: narrow ? 125 : 240, child: Text('Team ${i + 1}', style: TextStyle(color: _ink, fontSize: 28, fontWeight: FontWeight.bold))),
+        SizedBox(width: narrow ? 125 : 240, child: Row(children: [
+          Icon(s.scores[i] > 0 && s.scores[i] == s.scores.reduce(math.max) ? Icons.emoji_events_rounded : Icons.shield_rounded,
+            color: _palette[i % _palette.length], size: 30),
+          const SizedBox(width: 9), Expanded(child: Text('Team ${i + 1}', style: TextStyle(color: _ink,
+            fontSize: narrow ? 19 : 28, fontWeight: FontWeight.bold))),
+        ])),
         Semantics(container: true, label: 'Team ${i + 1} score: ${s.scores[i]}', excludeSemantics: true,
-          child: Text('${s.scores[i]}', style: TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900))),
+          child: Container(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
+            decoration: BoxDecoration(color: _palette[i % _palette.length].withValues(alpha: .13),
+              borderRadius: BorderRadius.circular(13)),
+            child: Text('${s.scores[i]}', style: TextStyle(color: _ink, fontSize: 46, fontWeight: FontWeight.w900)))),
         if (!_project) ...[
           _button('−1', () => s.score(i, -1)),
           _button('+1', () => s.score(i, 1), primary: true, semanticLabel: 'Add one point to team ${i + 1}'),
@@ -933,9 +950,14 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         for (var i = 0; i < _challenges.length; i++) SizedBox(width: width, child: InkWell(
           onTap: () => setState(() => _revealed.add(i)),
           child: _card(SizedBox(height: narrow ? 150 : 180, child: Center(child:
-            Text(_revealed.contains(i) ? _challenges[i] : '🎁  ${i + 1}',
-              textAlign: TextAlign.center, style: TextStyle(color: _ink, fontSize: _revealed.contains(i) ? 22 : 40,
-                fontWeight: FontWeight.bold)))), border: _palette[i]),
+            _revealed.contains(i) ? Text(_challenges[i], textAlign: TextAlign.center,
+              style: TextStyle(color: _ink, fontSize: narrow ? 18 : 24, fontWeight: FontWeight.bold))
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 110, height: 72, child: ClipRRect(borderRadius: BorderRadius.circular(14),
+                  child: CustomPaint(painter: _ActivityArtwork(_Activity.mystery)))),
+                const SizedBox(height: 8),
+                Text('Box ${i + 1}', style: TextStyle(color: _ink, fontSize: 24, fontWeight: FontWeight.w800)),
+              ]))), border: _palette[i]),
         )),
       ]);
     }),
@@ -945,10 +967,18 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _heading('Chance tools', 'Roll a die or flip a coin to make a quick decision.'),
     const SizedBox(height: 24),
     _card(Center(child: Column(children: [
-      Text(_die == null ? '🎲' : '$_die', style: TextStyle(color: _ink, fontSize: 90, fontWeight: FontWeight.bold)),
+      SizedBox(width: 124, height: 124, child: CustomPaint(painter: _DiceFacePainter(_die ?? 6))),
+      const SizedBox(height: 8),
+      Text(_die == null ? 'Ready to roll' : '$_die', style: TextStyle(color: _ink, fontSize: 28, fontWeight: FontWeight.bold)),
       _button('Roll dice', () => setState(() => _die = _random.nextInt(6) + 1), primary: true),
       const SizedBox(height: 28),
-      Text(_coin ?? '🪙', style: TextStyle(color: _accent, fontSize: 48, fontWeight: FontWeight.bold)),
+      Container(width: 100, height: 100, decoration: BoxDecoration(shape: BoxShape.circle,
+        gradient: const RadialGradient(colors: [Color(0xffffefab), Color(0xffd7a238)]),
+        border: Border.all(color: const Color(0xffa97022), width: 4)),
+        child: Icon(_coin == 'Tails' ? Icons.star_rounded : Icons.account_balance_rounded,
+          size: 48, color: const Color(0xff845c23))),
+      const SizedBox(height: 8),
+      Text(_coin ?? 'Ready to flip', style: TextStyle(color: _accent, fontSize: 30, fontWeight: FontWeight.bold)),
       _button('Flip coin', () => setState(() => _coin = _random.nextBool() ? 'Heads' : 'Tails'), primary: true),
     ]))),
   ]);
@@ -1120,86 +1150,172 @@ class _CelebrationPainter extends CustomPainter {
 }
 
 /// Compact illustrated game covers, drawn locally to preserve offline previews.
+class _DiceFacePainter extends CustomPainter {
+  const _DiceFacePainter(this.value);
+  final int value;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint();
+    final face = Rect.fromLTWH(size.width*.12,size.height*.08,size.width*.76,size.height*.76);
+    final shadow = RRect.fromRectAndRadius(face.shift(Offset(0,size.height*.08)),const Radius.circular(18));
+    canvas.drawRRect(shadow,p..color=const Color(0xffa6b9c8));
+    canvas.drawRRect(RRect.fromRectAndRadius(face,const Radius.circular(18)),
+      p..shader=const LinearGradient(colors:[Colors.white,Color(0xffd9e8f4)],
+        begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(face));
+    p.shader=null;
+    final c=face.center; final dx=face.width*.26; final dy=face.height*.26;
+    final points=<Offset>[
+      if(value.isOdd)c,
+      if(value>=2)...[c+Offset(-dx,-dy),c+Offset(dx,dy)],
+      if(value>=4)...[c+Offset(dx,-dy),c+Offset(-dx,dy)],
+      if(value==6)...[c+Offset(-dx,0),c+Offset(dx,0)],
+    ];
+    for(final dot in points) {
+      canvas.drawCircle(dot,face.width*.075,p..color=const Color(0xff23446b));
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _DiceFacePainter oldDelegate)=>oldDelegate.value!=value;
+}
+
 class _ActivityArtwork extends CustomPainter {
   const _ActivityArtwork(this.activity);
   final _Activity activity;
   @override
   void paint(Canvas canvas, Size size) {
-    final p = Paint();
-    final colors = switch (activity) {
-      _Activity.wheel => const [Color(0xff2d376a), Color(0xff654ca5)],
-      _Activity.race => const [Color(0xff12466d), Color(0xff168d9d)],
-      _Activity.draw => const [Color(0xff59386e), Color(0xffa65388)],
-      _Activity.teams || _Activity.pairs => const [Color(0xff155b59), Color(0xff278c72)],
-      _Activity.order => const [Color(0xff3c4f86), Color(0xff567cb5)],
-      _Activity.scores => const [Color(0xff725028), Color(0xff9b7438)],
-      _Activity.mystery => const [Color(0xff483c84), Color(0xff8c5aa8)],
-      _ => const [Color(0xff34466c), Color(0xff517aa7)],
+    final p=Paint();
+    final colors=switch(activity){
+      _Activity.wheel=>const [Color(0xff28365f),Color(0xff704ab1)],
+      _Activity.race=>const [Color(0xff16466b),Color(0xff1496ac)],
+      _Activity.draw=>const [Color(0xff59336f),Color(0xffae5288)],
+      _Activity.teams=>const [Color(0xff125c62),Color(0xff249b80)],
+      _Activity.pairs=>const [Color(0xff205b67),Color(0xff2c8d9a)],
+      _Activity.order=>const [Color(0xff34477f),Color(0xff5c85bb)],
+      _Activity.scores=>const [Color(0xff674522),Color(0xffa87837)],
+      _Activity.mystery=>const [Color(0xff44337b),Color(0xff8a54af)],
+      _=>const [Color(0xff2e4c73),Color(0xff5089a6)],
     };
-    final rect = Offset.zero & size;
-    canvas.drawRect(rect, p..shader = LinearGradient(colors: colors).createShader(rect));
-    p.shader = null;
-    final c = size.center(Offset.zero);
-    final r = size.height * .35;
-    for (var i = 0; i < 11; i++) {
-      final x = size.width * (i + .5) / 11;
-      canvas.drawCircle(Offset(x, size.height * (.15 + .65 * ((i*7)%11)/11)), 2,
-        p..color = Colors.white.withValues(alpha:.20));
+    final rect=Offset.zero&size;
+    canvas.drawRect(rect,p..shader=LinearGradient(colors:colors,
+      begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(rect));p.shader=null;
+    final c=size.center(Offset.zero);
+    final r=math.min(size.height*.41,size.width*.23);
+    // Atmospheric spotlights and floor shadow provide depth, without external art.
+    for(final x in [.16,.84]){
+      canvas.drawPath(Path()..moveTo(size.width*x,0)..lineTo(c.dx-r*.8,size.height)
+        ..lineTo(c.dx+r*.8,size.height)..close(),p..color=const Color(0x10ffffff));
     }
-    if (activity == _Activity.wheel) {
-      for (var i = 0; i < 8; i++) {
-        canvas.drawArc(Rect.fromCircle(center:c,radius:r), i*math.pi/4,math.pi/4,true,
-          p..color=_palette[i%_palette.length]);
+    canvas.drawOval(Rect.fromCenter(center:Offset(c.dx,c.dy+r*.88),width:r*3.8,height:r*.28),
+      p..color=const Color(0x33091422));
+    for(var i=0;i<12;i++){
+      final x=size.width*(i+.5)/12;
+      canvas.drawCircle(Offset(x,size.height*(.15+.65*((i*7)%12)/12)),i%3==0?2.2:1.2,
+        p..color=const Color(0x44ffffff));
+    }
+    if(activity==_Activity.wheel){
+      canvas.drawCircle(c.translate(0,2),r+3,p..color=const Color(0xff16263f));
+      for(var i=0;i<8;i++){
+        final color=_palette[i%_palette.length];
+        final circle=Rect.fromCircle(center:c,radius:r);
+        canvas.drawArc(circle,i*math.pi/4,math.pi/4,true,p..shader=RadialGradient(
+          colors:[Color.lerp(color,Colors.white,.3)!,color,Color.lerp(color,Colors.black,.22)!]).createShader(circle));
+        p.shader=null;
       }
-      canvas.drawCircle(c,r,p..color=const Color(0xffffe291)..style=PaintingStyle.stroke..strokeWidth=3);
+      canvas.drawCircle(c,r,p..color=const Color(0xffffe291)..style=PaintingStyle.stroke..strokeWidth=2.5);
       p.style=PaintingStyle.fill;
-      canvas.drawCircle(c, r*.20,p..color=const Color(0xffffe291));
-    } else if (activity == _Activity.race) {
-      for (var i=0;i<3;i++) {
-        canvas.drawLine(Offset(0,size.height*(i+1)/4),Offset(size.width,size.height*(i+1)/4),
-          p..color=Colors.white.withValues(alpha:.25)..strokeWidth=1);
+      for(var i=0;i<16;i++){
+        final a=i*math.pi/8;
+        canvas.drawCircle(c+Offset(math.cos(a)*r,math.sin(a)*r),1.5,p..color=Colors.white);
       }
-      for (var i=0;i<3;i++) {
-        canvas.save();
-        canvas.translate(size.width*(.22+i*.23),size.height*(.10+i*.18));
-        _RacerPainter(_RaceTheme.ducks,_palette[i]).paint(canvas,Size(r*1.7,r*1.15));
-        canvas.restore();
-      }
-    } else if (activity == _Activity.teams || activity == _Activity.pairs) {
-      final count=activity==_Activity.pairs?2:3;
-      for(var i=0;i<count;i++){
-        final x=c.dx+(i-(count-1)/2)*r*.95;
-        final color=[const Color(0xff9de7d5),const Color(0xffffe291),const Color(0xffa4c7ff)][i];
-        canvas.drawCircle(Offset(x,c.dy-r*.36),r*.32,p..color=color);
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:Offset(x,c.dy+r*.42),
-          width:r*.8,height:r*.82),Radius.circular(r*.32)),p);
-      }
-    } else if(activity==_Activity.scores || activity==_Activity.order){
-      for(var i=0;i<3;i++){
-        final height=r*(i==1?1.7:i==0?1.1:.8);
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(c.dx+(i-1)*r*.85-r*.35,c.dy+r*.8-height,r*.7,height),
-          const Radius.circular(4)),p..color=[const Color(0xffc2d8f2),const Color(0xffffe291),const Color(0xffe9af83)][i]);
-      }
-    } else {
-      final a=r*1.45;
-      canvas.save();
-      canvas.translate(c.dx,c.dy);
-      canvas.rotate(-.12);
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:Offset.zero,width:a,height:a),Radius.circular(r*.2)),
-        p..color=const Color(0xffffe291));
-      if(activity==_Activity.mystery){
-        canvas.drawRect(Rect.fromCenter(center:Offset.zero,width:a*.22,height:a),p..color=const Color(0xffb15b8c));
-        canvas.drawRect(Rect.fromCenter(center:Offset.zero,width:a,height:a*.22),p);
-      }else{
-        for(final point in [Offset(-r*.38,-r*.38),Offset(r*.38,-r*.38),Offset.zero,Offset(-r*.38,r*.38),Offset(r*.38,r*.38)]){
-          canvas.drawCircle(point,r*.12,p..color=const Color(0xff35476e));
+      canvas.drawCircle(c,r*.22,p..color=const Color(0xffffe291));
+      canvas.drawPath(Path()..moveTo(c.dx-5,c.dy-r-3)..lineTo(c.dx+5,c.dy-r-3)
+        ..lineTo(c.dx,c.dy-r+8)..close(),p..color=Colors.white);
+    }else if(activity==_Activity.race){
+      for(var i=0;i<5;i++){
+        final y=size.height*(i+.5)/5;
+        for(double x=0;x<size.width;x+=36){
+          canvas.drawPath(Path()..moveTo(x,y)..quadraticBezierTo(x+9,y-3,x+18,y)
+            ..quadraticBezierTo(x+27,y+3,x+36,y),p..color=const Color(0x55c4f7ff)
+            ..style=PaintingStyle.stroke..strokeWidth=1.2);
         }
       }
-      canvas.restore();
+      p.style=PaintingStyle.fill;
+      for(var i=0;i<3;i++){
+        canvas.save();
+        final w=r*1.95; final h=r*1.35;
+        canvas.translate(size.width*(.18+i*.24)-w*.5,size.height*(.18+i*.19));
+        _RacerPainter(_RaceTheme.ducks,_palette[i]).paint(canvas,Size(w,h));canvas.restore();
+      }
+    }else if(activity==_Activity.teams||activity==_Activity.pairs){
+      final count=activity==_Activity.pairs?2:3;
+      for(var i=0;i<count;i++){
+        final x=c.dx+(i-(count-1)/2)*r*1.08;
+        final color=[const Color(0xff9de7d5),const Color(0xffffe291),const Color(0xffa4c7ff)][i];
+        final body=Rect.fromCenter(center:Offset(x,c.dy+r*.32),width:r*.91,height:r*.93);
+        canvas.drawRRect(RRect.fromRectAndRadius(body,Radius.circular(r*.34)),p..shader=
+          LinearGradient(colors:[color,Color.lerp(color,Colors.black,.28)!],
+            begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(body));p.shader=null;
+        canvas.drawCircle(Offset(x,c.dy-r*.48),r*.37,p..color=color);
+        canvas.drawCircle(Offset(x-r*.10,c.dy-r*.56),r*.11,p..color=const Color(0x66ffffff));
+      }
+      if(activity==_Activity.pairs){
+        canvas.drawLine(Offset(c.dx-r*.22,c.dy+r*.25),Offset(c.dx+r*.22,c.dy+r*.25),
+          p..color=const Color(0xffffe291)..strokeWidth=3);
+      }
+    }else if(activity==_Activity.scores){
+      final cup=Rect.fromCenter(center:c.translate(0,-r*.19),width:r*1.05,height:r*.95);
+      for(final sign in [-1,1]){
+        canvas.drawOval(Rect.fromCenter(center:Offset(c.dx+sign*r*.6,c.dy-r*.3),
+          width:r*.57,height:r*.72),p..color=const Color(0xffffdc72)..style=PaintingStyle.stroke..strokeWidth=3);
+      }
+      p.style=PaintingStyle.fill;
+      canvas.drawRRect(RRect.fromRectAndRadius(cup,Radius.circular(r*.28)),p..shader=
+        const LinearGradient(colors:[Color(0xfffff0a9),Color(0xffc88b29)]).createShader(cup));p.shader=null;
+      canvas.drawRect(Rect.fromCenter(center:c.translate(0,r*.42),width:r*.25,height:r*.45),p..color=const Color(0xffdba646));
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:c.translate(0,r*.72),width:r*.95,height:r*.28),
+        const Radius.circular(4)),p..color=const Color(0xffffdc72));
+    }else if(activity==_Activity.order){
+      for(var i=0;i<3;i++){
+        final y=c.dy+(i-1)*r*.52;
+        canvas.drawCircle(Offset(c.dx-r*.8,y),r*.17,p..color=const Color(0xffffdf84));
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(c.dx-r*.47,y-r*.12,r*(1.5-i*.22),r*.24),
+          const Radius.circular(4)),p..color=const Color(0xffd9e7fb));
+      }
+    }else if(activity==_Activity.mystery){
+      final box=Rect.fromCenter(center:c.translate(0,r*.12),width:r*1.6,height:r*1.26);
+      canvas.drawRRect(RRect.fromRectAndRadius(box,const Radius.circular(6)),p..color=const Color(0xffd996cc));
+      final lid=Rect.fromCenter(center:c.translate(0,-r*.52),width:r*1.8,height:r*.35);
+      canvas.drawRRect(RRect.fromRectAndRadius(lid,const Radius.circular(4)),p..color=const Color(0xffffdf84));
+      canvas.drawRect(Rect.fromCenter(center:box.center,width:r*.29,height:box.height),p);
+      for(final sign in [-1,1]){
+        canvas.drawOval(Rect.fromCenter(center:Offset(c.dx+sign*r*.25,c.dy-r*.76),width:r*.57,height:r*.38),
+          p..color=const Color(0xffffdf84)..style=PaintingStyle.stroke..strokeWidth=2.8);
+      }
+      p.style=PaintingStyle.fill;
+    }else if(activity==_Activity.draw){
+      for(var i=0;i<3;i++){
+        canvas.save();canvas.translate(c.dx+(i-1)*r*.53,c.dy);canvas.rotate((i-1)*.18);
+        final ticket=Rect.fromCenter(center:Offset.zero,width:r*.98,height:r*1.42);
+        canvas.drawRRect(RRect.fromRectAndRadius(ticket,const Radius.circular(5)),p..color=const Color(0xff16263f));
+        canvas.drawRRect(RRect.fromRectAndRadius(ticket.shift(const Offset(0,-2)),const Radius.circular(5)),
+          p..color=[const Color(0xffd5b8ff),const Color(0xffffdf84),const Color(0xff9de7d5)][i]);
+        for(var j=0;j<3;j++)canvas.drawLine(Offset(-r*.26,-r*.18+j*r*.22),Offset(r*.26,-r*.18+j*r*.22),
+          p..color=const Color(0xff5b487b)..strokeWidth=1.8);
+        canvas.restore();
+      }
+    }else{
+      canvas.save();canvas.translate(c.dx-r*1.13,c.dy-r*.8);canvas.rotate(-.13);
+      _DiceFacePainter(5).paint(canvas,Size(r*1.62,r*1.62));canvas.restore();
+      canvas.drawCircle(c.translate(r*.65,0),r*.69,p..color=const Color(0xffa9762c));
+      final coin=Rect.fromCircle(center:c.translate(r*.65,-2),radius:r*.63);
+      canvas.drawCircle(coin.center,r*.63,p..shader=const RadialGradient(
+        colors:[Color(0xfffff3b2),Color(0xffd6a13a)]).createShader(coin));p.shader=null;
+      canvas.drawCircle(coin.center,r*.43,p..color=const Color(0xffab7829)..style=PaintingStyle.stroke..strokeWidth=1.5);
+      p.style=PaintingStyle.fill;
     }
   }
   @override
-  bool shouldRepaint(covariant _ActivityArtwork oldDelegate) => oldDelegate.activity != activity;
+  bool shouldRepaint(covariant _ActivityArtwork oldDelegate)=>oldDelegate.activity!=activity;
 }
 
 /// One continuous scenic course, with the same fair trajectories as lane view.
