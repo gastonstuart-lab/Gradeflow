@@ -9,6 +9,7 @@ import 'package:gradeflow/repositories/personal_link_store.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/firebase_service.dart';
 import 'package:gradeflow/services/personal_link_controller.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 import 'personal_link_editor.dart';
 
 class PersonalLinkShelf extends StatelessWidget {
@@ -262,11 +263,13 @@ class _ShelfState extends State<_Shelf> {
     final colors = Theme.of(context).colorScheme, c = widget.controller;
     final selectedLink =
         book.links.where((x) => x.id == selected && x.pinned).firstOrNull;
-    return Container(
+    final style = context.watch<TeacherAppearanceController?>()?.homeCardsStyle ?? 'original';
+    final shelf = Container(
         padding: EdgeInsets.fromLTRB(
             16, widget.compact ? 8 : 10, 16, widget.compact ? 8 : 12),
         decoration: BoxDecoration(
-            color: colors.surface,
+            color: TeacherAppearanceController.styledSurface(colors.surface, style,
+                dark: Theme.of(context).brightness == Brightness.dark),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: colors.outlineVariant)),
         child: LayoutBuilder(
@@ -505,6 +508,7 @@ class _ShelfState extends State<_Shelf> {
           ],
         ])),
       );
+    return homeGlassSurface(style, BorderRadius.circular(22), shelf);
   }
 
   Future<void> library() async {

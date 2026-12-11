@@ -31,7 +31,9 @@ class FirestoreUserAppearanceCloudStore implements UserAppearanceCloudStore {
         .doc('appearance')
         .get();
     final data = snap.data();
-    return snap.exists ? data : null;
+    if (!snap.exists || data == null) return null;
+    final card = await snap.reference.parent.doc('appearance_home_card').get();
+    return {...data, 'homeHeroImageBase64': card.data()?['imageBase64']};
   }
 
   @override
@@ -39,12 +41,18 @@ class FirestoreUserAppearanceCloudStore implements UserAppearanceCloudStore {
     if (!FirebaseService.isAvailable) return;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid != userId) return;
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(userId)
-        .collection('preferences')
-        .doc('appearance')
-        .set(payload);
+    final firestore = FirebaseFirestore.instance;
+    final preferences = firestore.collection('users').doc(userId)
+        .collection('preferences');
+    final root = Map<String, dynamic>.of(payload);
+    final cardImage = root.remove('homeHeroImageBase64');
+    // The extra image has its own private document, avoiding a 1 MiB
+    // combined wallpaper/card payload. Both writes are atomic.
+    final batch = firestore.batch();
+    batch.set(preferences.doc('appearance'), root);
+    batch.set(preferences.doc('appearance_home_card'),
+        <String, dynamic>{'imageBase64': cardImage});
+    await batch.commit();
   }
 }
 
@@ -70,6 +78,8 @@ class TeacherAppearanceController extends ChangeNotifier {
 
   // Independent decorative choices; existing accounts keep their current look.
   String _homeHeroStyle = 'original';
+  String? _homeHeroImageBase64;
+  Uint8List? _homeHeroImageBytes;
   String _homeCardsStyle = 'original';
   String _homeToolbarStyle = 'original';
   String _navigatorStyle = 'original';
@@ -145,13 +155,138 @@ class TeacherAppearanceController extends ChangeNotifier {
     'aurora': 'Aurora',
     'solid': 'Solid midnight',
     'glass': 'Frosted midnight',
+    'crystal': 'Crystal glass',
+    'warm': 'Warm frost',
+    'midnight': 'Midnight',
+    'slate': 'Slate',
+    'clear': 'Clear glass',
+    'custom': 'Your card photo',
   };
   static const workspaceSurfaceStyles = <String, String>{
     'original': 'Original',
     'solid': 'Solid',
     'glass': 'Frosted glass',
     'translucent': 'Translucent',
+    'crystal': 'Crystal glass',
+    'warm': 'Warm frost',
+    'midnight': 'Midnight glass',
+    'slate': 'Slate',
+    'clear': 'Clear glass',
   };
+
+  static const workspacePresets = <String, String>{
+    'crystal': 'Crystal Glass',
+    'warm': 'Warm Frost',
+    'midnight': 'Midnight',
+    'classic': 'Classic',
+    'slate': 'Slate',
+    'clear': 'Clear Glass',
+  };
+
+  static String presetHero(String preset) =>
+      preset == 'classic' ? 'default' : preset;
+  static String presetSurface(String preset) =>
+      preset == 'classic' ? 'solid' : preset;
+
+  String? get selectedWorkspacePreset {
+    for (final preset in workspacePresets.keys) {
+      final surface = presetSurface(preset);
+      if (_homeHeroStyle == presetHero(preset) &&
+          _homeCardsStyle == surface && _homeToolbarStyle == surface &&
+          _navigatorStyle == surface && _dockStyle == surface) return preset;
+    }
+    return null;
+  }
+
+  void applyWorkspacePreset(String preset) {
+    if (!workspacePresets.containsKey(preset)) return;
+    _homeHeroStyle = presetHero(preset);
+    _homeCardsStyle = _homeToolbarStyle = _navigatorStyle =
+        _dockStyle = presetSurface(preset);
+    _commitMutation();
+  }
+
+  void resetWorkspaceStyles() {
+    _homeHeroStyle = _homeCardsStyle = _homeToolbarStyle =
+        _navigatorStyle = _dockStyle = 'original';
+    _commitMutation();
+  }
+
+  static bool isGlassStyle(String style) =>
+      const {'glass', 'crystal', 'warm', 'midnight', 'clear'}.contains(style);
+
+  static List<Color> heroGradient(String style) {
+    switch (style) {
+      case 'solid':
+        return const [Color(0xff183347), Color(0xff183347)];
+      case 'glass':
+        return const [Color(0xe6163045), Color(0xe61b414d)];
+      case 'crystal':
+        return const [Color(0xe02c5877), Color(0xd6407795)];
+      case 'warm':
+        return const [Color(0xf04c5559), Color(0xe0776855)];
+      case 'midnight':
+        return const [Color(0xf010263b), Color(0xf0224159)];
+      case 'slate':
+        return const [Color(0xff3e5269), Color(0xff63758b)];
+      case 'clear':
+        return const [Color(0xc51a3f59), Color(0xc5306076)];
+      case 'sky':
+        return const [Color(0xff183855), Color(0xff245b80), Color(0xff247b91)];
+      case 'meadow':
+        return const [Color(0xff173c38), Color(0xff225e50), Color(0xff28735b)];
+      case 'aurora':
+        return const [Color(0xff282748), Color(0xff45406d), Color(0xff376478)];
+      default:
+        return const [Color(0xff103553), Color(0xff1a5875), Color(0xff148b88)];
+    }
+  }
+
+  Uint8List? get homeHeroImageBytes => _homeHeroImageBytes;
+  bool get hasHomeHeroImage => _homeHeroImageBytes != null;
+
+  void setHomeHeroImageBytes(Uint8List bytes) {
+    if (bytes.length > maxCustomImageBytes || !looksLikeSupportedImage(bytes)) {
+      throw const FormatException('Choose a PNG, JPEG, GIF or WebP card photo under 600 KB.');
+    }
+    _homeHeroImageBytes = Uint8List.fromList(bytes);
+    _homeHeroImageBase64 = base64Encode(_homeHeroImageBytes!);
+    _homeHeroStyle = 'custom';
+    _commitMutation();
+  }
+
+  void clearHomeHeroImage() {
+    _homeHeroImageBytes = null;
+    _homeHeroImageBase64 = null;
+    if (_homeHeroStyle == 'custom') _homeHeroStyle = 'default';
+    _commitMutation();
+  }
+
+  // Isolated editing session: mutations notify the preview but cannot persist.
+  TeacherAppearanceController createDraft() =>
+      TeacherAppearanceController().._applyJson(toJson());
+
+  /// Commit only edited fields, preserving unrelated changes on another device.
+  /// Never let a draft created by another signed-in teacher write this account.
+  bool applyDraft(TeacherAppearanceController draft,
+      Map<String, dynamic> baseline, String? owner) {
+    if (_userId != owner) return false;
+    final edited = draft.toJson();
+    final merged = toJson();
+    var changed = false;
+    for (final entry in edited.entries) {
+      if (entry.key == 'updatedAt' || entry.key == 'schemaVersion') continue;
+      if (entry.value != baseline[entry.key]) {
+        merged[entry.key] = entry.value;
+        changed = true;
+      }
+    }
+    if (changed) {
+      _applyJson(merged);
+      _commitMutation();
+    }
+    return true;
+  }
 
   String get homeHeroStyle => _homeHeroStyle;
   String get homeCardsStyle => _homeCardsStyle;
@@ -171,13 +306,28 @@ class TeacherAppearanceController extends ChangeNotifier {
         return original.withValues(alpha: dark ? .88 : .84);
       case 'translucent':
         return original.withValues(alpha: .90);
+      case 'crystal':
+        return (dark ? const Color(0xff24455c) : const Color(0xffdceef8))
+            .withValues(alpha: .86);
+      case 'warm':
+        return (dark ? const Color(0xff463d35) : const Color(0xfffff0dc))
+            .withValues(alpha: .91);
+      case 'midnight':
+        return (dark ? const Color(0xff18364e) : const Color(0xffdce8f2))
+            .withValues(alpha: .93);
+      case 'slate':
+        return dark ? const Color(0xff34465a) : const Color(0xffe6ebf1);
+      case 'clear':
+        return (dark ? const Color(0xff19374a) : const Color(0xffe9f5fc))
+            .withValues(alpha: dark ? .85 : .76);
       default:
         return original;
     }
   }
 
   void setHomeHeroStyle(String value) {
-    if (!homeHeroStyles.containsKey(value) || value == _homeHeroStyle) return;
+    if (!homeHeroStyles.containsKey(value) || value == _homeHeroStyle ||
+        (value == 'custom' && !hasHomeHeroImage)) return;
     _homeHeroStyle = value;
     _commitMutation();
   }
@@ -313,6 +463,8 @@ class TeacherAppearanceController extends ChangeNotifier {
     _enabled = true;
     _showInTeachMode = false;
     _homeHeroStyle = 'original';
+    _homeHeroImageBase64 = null;
+    _homeHeroImageBytes = null;
     _homeCardsStyle = 'original';
     _homeToolbarStyle = 'original';
     _navigatorStyle = 'original';
@@ -347,6 +499,7 @@ class TeacherAppearanceController extends ChangeNotifier {
         'enabled': _enabled,
         'showInTeachMode': _showInTeachMode,
         'homeHeroStyle': _homeHeroStyle,
+        'homeHeroImageBase64': _homeHeroImageBase64,
         'homeCardsStyle': _homeCardsStyle,
         'homeToolbarStyle': _homeToolbarStyle,
         'navigatorStyle': _navigatorStyle,
@@ -391,7 +544,13 @@ class TeacherAppearanceController extends ChangeNotifier {
     _intensity = ((map['intensity'] as num?)?.toDouble() ?? 0.40).clamp(0.0, 1.0);
     _enabled = map['enabled'] as bool? ?? true;
     _showInTeachMode = map['showInTeachMode'] as bool? ?? false;
+    _homeHeroImageBase64 = map['homeHeroImageBase64'] as String?;
+    _homeHeroImageBytes = _decodeImage(_homeHeroImageBase64);
+    if (_homeHeroImageBytes == null) _homeHeroImageBase64 = null;
     _homeHeroStyle = _validStyle(map['homeHeroStyle'], homeHeroStyles);
+    if (_homeHeroStyle == 'custom' && !hasHomeHeroImage) {
+      _homeHeroStyle = 'default';
+    }
     _homeCardsStyle = _validStyle(map['homeCardsStyle'], workspaceSurfaceStyles);
     _homeToolbarStyle = _validStyle(map['homeToolbarStyle'], workspaceSurfaceStyles);
     _navigatorStyle = _validStyle(map['navigatorStyle'], workspaceSurfaceStyles);

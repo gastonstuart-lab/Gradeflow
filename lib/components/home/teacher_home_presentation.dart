@@ -662,7 +662,7 @@ class _DesktopHomeColumnsState extends State<_DesktopHomeColumns> {
 /// Approved desktop card material and spacing, without domain behavior.
 /// Optional frosted rendering for decorative Home surfaces only.
 Widget homeGlassSurface(String style, BorderRadius radius, Widget child) {
-  if (style != 'glass') return child;
+  if (!TeacherAppearanceController.isGlassStyle(style)) return child;
   return ClipRRect(
     borderRadius: radius,
     child: BackdropFilter(
