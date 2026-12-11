@@ -147,6 +147,27 @@ It has not yet run against the private repository; exact
 current candidate checks must finish before consolidation. No new hosted
 environment is provisioned here.
 
+## Combined source and CI acceptance checkpoint
+
+Actual source reconciliation of main `e8f132879402abac507ebe89e046afd5addfe4c9` and Equipment
+`55f36ddb2686fa115f9d7f935b449e2c0f5beab6` produced tree `9899bdda9f349d77fcee356a36fe5223699ee432`
+and unreferenced single-parent review commit `2bff809695fe406a8b0b194fe1cf3eff6f0b7ee8`.
+All 1,082 tracked leaves were compared, retaining both reviewed build-script edits.
+No branch was moved; this is not integrated runtime evidence.
+
+Prepared a separate **read-only synthetic consolidated acceptance workflow** on
+the existing draft PR: pinned main, exact PR head, complete Git history and a
+detached reconciled worktree; no merge, repository writes, cloud credentials or
+deployment. The job records the tree hash, analyzes and tests shared Equipment,
+Activities, Home/dock and academic controls, builds the synthetic app with Studio
+and Activities bundles, and runs the existing emulator and browser suites against
+the same source tree. The isolated Activities browser entry is not itself proof
+of a live roster integration; presenter integration is covered by widget tests.
+The prepared workflow has not run. Review the current main pin before advancing;
+only run after the current draft checkpoint checks pass, with existing CI budget.
+Stop on new overlap, failed build or any test failure. Do not use a deployment
+workflow or publish a hosted preview as a substitute for this gate.
+
 ## Next bounded implementation
 
 1. Add an isolated administrator inventory screen using verified hardware IDs,
