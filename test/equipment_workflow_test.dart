@@ -7,10 +7,12 @@ import 'package:gradeflow/models/user.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_presenter_mode.dart';
 import 'package:gradeflow/os/os_quick_navigator_state.dart';
+import 'package:gradeflow/os/surfaces/equipment_custody_dialog.dart';
 import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/equipment_service.dart';
+import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/theme.dart';
 import 'package:provider/provider.dart';
@@ -75,6 +77,48 @@ class _PreviewRoster extends StudentService {
 }
 
 void main() {
+  for (final code in ['IPAD-01', 'GF-EQ:IPAD-01']) {
+    testWidgets('custody dialog submits pickup for $code', (tester) async {
+      const booking = SharedEquipmentBooking(
+        id: 'booking-1',
+        date: '2026-12-10',
+        periods: [1],
+        classId: 'class-1',
+        quantities: SharedEquipmentCounts(ipad: 1, laptop: 0),
+        status: 'reserved',
+      );
+      Map<String, dynamic>? pickup;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              pickup = await showDialog<Map<String, dynamic>>(
+                context: context,
+                builder: (_) => const EquipmentCustodyDialog(
+                  booking: booking,
+                  student: 'student-1',
+                ),
+              );
+            },
+            child: const Text('Open devices'),
+          ),
+        ),
+      ));
+
+      await tester.tap(find.text('Open devices'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), code);
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(pickup, {
+        'action': 'pickup',
+        'deviceId': 'IPAD-01',
+        'bookingId': booking.id,
+      });
+    });
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {

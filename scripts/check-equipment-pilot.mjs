@@ -1,7 +1,10 @@
 import { chromium, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 
-const browser = await chromium.launch({channel: 'chrome'});
+const executablePath = process.env.EQUIPMENT_PILOT_BROWSER_PATH;
+const browser = await chromium.launch(
+  executablePath ? { executablePath } : { channel: 'chrome' },
+);
 const evidence = 'equipment-evidence';
 await mkdir(evidence, {recursive:true});
 async function navigate(page, label, subtitle) {
@@ -65,6 +68,17 @@ try {
   await reserve(b).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('Booking reserved');
   await b.screenshot({path:evidence+'/phone-reserved.png'});
+  const enterCustodyText = async (dialog, name, value) => {
+    const field = dialog.getByRole('textbox', {name, exact: true});
+    await field.click();
+    await expect(field).toBeFocused();
+    // DOM focus arrives before Flutter applies its text-input connection on a frame.
+    await field.evaluate(() => new Promise(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    }));
+    await field.pressSequentially(value);
+    await expect(field).toHaveValue(value);
+  };
   const custody = async (action, expected, slot) => {
     await b.getByRole('button',{name:'Manage devices'}).click();
     const dialog = b.getByRole('alertdialog');
@@ -73,8 +87,9 @@ try {
         .or(dialog.getByRole('checkbox',{name:action,exact:true}))
         .or(dialog.getByRole('button',{name:action,exact:true})).first().click();
     }
-    await dialog.getByRole('textbox',{name:'Device code'}).fill('IPAD-01');
-    if (slot) await dialog.getByRole('textbox',{name:'Charging slot'}).fill(slot);
+    const deviceCode = action === 'Assign in class' ? 'GF-EQ:IPAD-01' : 'IPAD-01';
+    await enterCustodyText(dialog, 'Device code', deviceCode);
+    if (slot) await enterCustodyText(dialog, 'Charging slot', slot);
     await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
     await expect.poll(() => b.locator('body').ariaSnapshot()).toContain(expected);
   };
