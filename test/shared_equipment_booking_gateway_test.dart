@@ -132,6 +132,28 @@ void main() {
     expect(sent[1]['operationId'], 'same-retry-id');
   });
 
+  test('configured categories retain independent quantity and labels', () async {
+    final sent = <Map<String,dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey:'pilot-school',request:(command) async {
+        sent.add(command);
+        if(command['action']=='reserve') return {'booking':{
+          ...booking,'quantities':{'pencil_set':2}},'replayed':false};
+        return {'date':'2026-12-10','bookingOpen':true,'bookings':[],
+          'categories':[{'id':'ipad','label':'iPad'},{'id':'laptop','label':'Laptop'},
+            {'id':'pencil_set','label':'Colouring pencils'}],
+          'slots':[{'period':1,'remaining':{'ipad':1,'laptop':1,'pencil_set':3}}]};
+      });
+    final day=await gateway.loadDay(date:'2026-12-10');
+    expect(day.categories.last.label,'Colouring pencils');
+    expect(day.slots.single.remaining.forType('pencil_set'),3);
+    final booked=await gateway.reserve(operationId:'supply-booking',date:'2026-12-10',
+      periods:[1],classId:'class-1',quantities:const SharedEquipmentCounts(ipad:0,laptop:0,
+        additional:{'pencil_set':2}));
+    expect(booked.quantities.forType('pencil_set'),2);
+    expect(sent.last['quantities'],{'ipad':0,'laptop':0,'pencil_set':2});
+  });
+
   test('malformed admin inventory fails closed', () async {
     final gateway = IsolatedEquipmentBookingAdapter(
       schoolKey:'pilot-school', request: (_) async => {

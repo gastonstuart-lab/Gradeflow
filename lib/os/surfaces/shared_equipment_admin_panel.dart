@@ -70,8 +70,20 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   Future<void> edit(String action, [SharedEquipmentInventoryItem? item]) async {
     final command = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _InventoryChangeDialog(action: action, item: item),
+      builder: (_) => _InventoryChangeDialog(action: action, item: item,
+        categories: inventory!.categories),
     );
+    if (!mounted || command == null) return;
+    setState(() {
+      pending = command;
+      operationId = const Uuid().v4();
+    });
+    await submit();
+  }
+
+  Future<void> editCategory([SharedEquipmentCategory? category]) async {
+    final command = await showDialog<Map<String, dynamic>>(
+      context: context, builder: (_) => _CategoryDialog(category: category));
     if (!mounted || command == null) return;
     setState(() {
       pending = command;
@@ -107,6 +119,8 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton.icon(onPressed: editable ? () => edit('adminAddItem') : null,
             icon: const Icon(Icons.add), label: const Text('Add equipment')),
+        OutlinedButton.icon(onPressed: editable ? () => editCategory() : null,
+            icon: const Icon(Icons.category_outlined), label: const Text('Add category')),
         OutlinedButton.icon(onPressed: busy || pending != null ? null : refresh,
             icon: const Icon(Icons.refresh), label: const Text('Refresh inventory')),
         if (pending != null)
@@ -123,12 +137,19 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
           Chip(label: Text('${held.length} in custody')),
           Chip(label: Text('${items.where((i) => i.status != 'ready').length} unavailable')),
         ]),
+        const SizedBox(height: 12),
+        Text('Resource categories', style: Theme.of(context).textTheme.titleMedium),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final category in current.categories)
+            ActionChip(label: Text(category.label), avatar: const Icon(Icons.edit_outlined, size: 16),
+              onPressed: editable ? () => editCategory(category) : null),
+        ]),
         const SizedBox(height: 8),
         for (final item in items)
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(item.id, style: Theme.of(context).textTheme.titleMedium),
-              Text('${item.type == 'ipad' ? 'iPad' : 'Laptop'} · ${item.slot ?? 'No slot'} · '
+              Text('${current.categories.firstWhere((c)=>c.id==item.type).label} · ${item.slot ?? 'No slot'} · '
                   '${held.contains(item.id) ? 'In custody' : item.status}'),
               Wrap(spacing: 8, children: [
                 TextButton.icon(onPressed: busy ? null : () => label(item),
@@ -150,7 +171,8 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 }
 
 class _InventoryChangeDialog extends StatefulWidget {
-  const _InventoryChangeDialog({required this.action, this.item});
+  const _InventoryChangeDialog({required this.action, required this.categories, this.item});
+  final List<SharedEquipmentCategory> categories;
   final String action;
   final SharedEquipmentInventoryItem? item;
 
@@ -202,8 +224,8 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
         TextField(controller: device, decoration: const InputDecoration(labelText: 'Hardware ID')),
         DropdownButtonFormField<String>(
           initialValue: type, decoration: const InputDecoration(labelText: 'Resource type'),
-          items: const [DropdownMenuItem(value: 'ipad', child: Text('iPad')),
-            DropdownMenuItem(value: 'laptop', child: Text('Laptop'))],
+          items: [for (final category in widget.categories)
+            DropdownMenuItem(value: category.id, child: Text(category.label))],
           onChanged: (value) => setState(() => type = value!)),
       ],
       if (repairing) Text('Expected storage slot: ${widget.item!.slot}'),
@@ -224,6 +246,57 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
       FilledButton(onPressed: confirm, child: const Text('Confirm inventory change')),
+    ],
+  );
+}
+
+class _CategoryDialog extends StatefulWidget {
+  const _CategoryDialog({this.category});
+  final SharedEquipmentCategory? category;
+
+  @override
+  State<_CategoryDialog> createState() => _CategoryDialogState();
+}
+
+class _CategoryDialogState extends State<_CategoryDialog> {
+  late final id = TextEditingController(text: widget.category?.id ?? '');
+  late final label = TextEditingController(text: widget.category?.label ?? '');
+  final reason = TextEditingController();
+  String? error;
+
+  @override
+  void dispose() {
+    id.dispose(); label.dispose(); reason.dispose();
+    super.dispose();
+  }
+
+  void save() {
+    final key = id.text.trim().toLowerCase();
+    final name = label.text.trim();
+    if (!RegExp(r'^[a-z][a-z0-9_-]{0,39}$').hasMatch(key) ||
+        ['constructor','prototype','__proto__'].contains(key) ||
+        name.isEmpty || name.length > 60 || reason.text.trim().isEmpty) {
+      setState(() => error = 'Enter a stable category ID, name and reason.');
+      return;
+    }
+    Navigator.pop(context, <String,dynamic>{'action':'adminSaveCategory',
+      'categoryId':key,'label':name,'reason':reason.text.trim()});
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.category == null ? 'Add resource category' : 'Rename resource category'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('Category IDs stay fixed so existing reservations remain valid.'),
+      TextField(controller:id, readOnly:widget.category != null, maxLength:40,
+          decoration:const InputDecoration(labelText:'Category ID')),
+      TextField(controller:label,maxLength:60,decoration:const InputDecoration(labelText:'Category name')),
+      TextField(controller:reason,maxLength:300,decoration:const InputDecoration(labelText:'Reason')),
+      if(error != null) Text(error!),
+    ])),
+    actions:[
+      TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close')),
+      FilledButton(onPressed:save,child:const Text('Save category')),
     ],
   );
 }

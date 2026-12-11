@@ -67,3 +67,13 @@ test('input validation rejects another school, non-integers, and empty reservati
     assert.throws(() => reserveEquipmentInSlot(state(), one, payload), rejectsWith('invalid'));
   }
 });
+test('configurable categories retain independent capacity and legacy bookings', () => {
+  const initial=state({ipad:2,laptop:1,pencil_set:3});
+  const first=reserveEquipmentInSlot(initial,one,request('legacy',1,0)).state;
+  assert.deepEqual(remainingEquipment(first),{ipad:1,laptop:1,pencil_set:3});
+  const payload={id:'supplies',classId:'sample-11b',quantities:{pencil_set:3,laptop:1}};
+  const booked=reserveEquipmentInSlot(first,two,payload).state;
+  assert.deepEqual(remainingEquipment(booked),{ipad:1,laptop:0,pencil_set:0});
+  assert.throws(()=>reserveEquipmentInSlot(booked,one,{id:'bad',classId:'sample',quantities:{unknown:1}}),rejectsWith('capacity'));
+  assert.deepEqual(remainingEquipment(cancelEquipmentInSlot(booked,two,'supplies')),{ipad:1,laptop:1,pencil_set:3});
+});

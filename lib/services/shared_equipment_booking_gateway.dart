@@ -8,9 +8,22 @@ library;
 enum SharedBookingAction { day, availability, reserve, cancel }
 
 class SharedEquipmentCounts {
-  const SharedEquipmentCounts({required this.ipad, required this.laptop});
+  const SharedEquipmentCounts({required this.ipad, required this.laptop,
+    this.additional = const {}});
   final int ipad;
   final int laptop;
+  final Map<String, int> additional;
+  int forType(String type) => type == 'ipad' ? ipad : type == 'laptop' ? laptop : additional[type] ?? 0;
+  Map<String,int> get quantities => {'ipad':ipad, 'laptop':laptop, ...additional};
+}
+
+class SharedEquipmentCategory {
+  const SharedEquipmentCategory({required this.id, required this.label});
+  final String id, label;
+  static const defaults = [
+    SharedEquipmentCategory(id:'ipad', label:'iPad'),
+    SharedEquipmentCategory(id:'laptop', label:'Laptop'),
+  ];
 }
 
 class SharedEquipmentSlot {
@@ -57,7 +70,9 @@ class SharedEquipmentDay {
     required this.slots,
     required this.ownBookings,
     required this.bookingOpen,
+    this.categories = SharedEquipmentCategory.defaults,
   });
+  final List<SharedEquipmentCategory> categories;
   final String date;
   final List<SharedEquipmentSlot> slots;
   final List<SharedEquipmentBooking> ownBookings;
@@ -113,7 +128,9 @@ class SharedEquipmentInventoryItem {
 class SharedEquipmentInventory {
   const SharedEquipmentInventory({
     required this.items, required this.heldDeviceIds, required this.replayed,
+    this.categories = SharedEquipmentCategory.defaults,
   });
+  final List<SharedEquipmentCategory> categories;
   final List<SharedEquipmentInventoryItem> items;
   final Set<String> heldDeviceIds;
   final bool replayed;
@@ -169,10 +186,38 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
 
   static SharedEquipmentCounts _counts(Object? value) {
     final data = _object(value);
+    if (data.isEmpty || data.length > 24) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid resource counts.');
+    }
     return SharedEquipmentCounts(
-      ipad: _number(data['ipad']),
-      laptop: _number(data['laptop']),
+      ipad: _number(data['ipad'] ?? 0),
+      laptop: _number(data['laptop'] ?? 0),
+      additional: {for (final entry in data.entries)
+        if (entry.key != 'ipad' && entry.key != 'laptop')
+          _resourceType(entry.key): _number(entry.value)},
     );
+  }
+
+  static String _resourceType(Object? value) {
+    final type = _string(value);
+    if (!RegExp(r'^[a-z][a-z0-9_-]{0,39}$').hasMatch(type) ||
+        ['constructor','prototype','__proto__'].contains(type)) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid resource category.');
+    }
+    return type;
+  }
+
+  static List<SharedEquipmentCategory> _categories(Object? raw) {
+    if (raw == null) return SharedEquipmentCategory.defaults;
+    final categories = _array(raw).map((value) {
+      final data = _object(value);
+      return SharedEquipmentCategory(id:_resourceType(data['id']),label:_string(data['label']));
+    }).toList(growable:false);
+    final ids = categories.map((c) => c.id).toSet();
+    if (ids.length != categories.length || !ids.containsAll(['ipad','laptop']) || ids.length > 24) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid resource category list.');
+    }
+    return categories;
   }
 
   static SharedEquipmentSlot _slot(Object? value, bool bookingOpen) {
@@ -215,6 +260,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     return SharedEquipmentDay(
       date: _string(result['date']),
       bookingOpen: open,
+      categories: _categories(result['categories']),
       slots: _array(result['slots'])
           .map((v) => _slot(v, open))
           .toList(growable: false),
@@ -254,7 +300,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       'date': date,
       'periods': periods,
       'classId': classId,
-      'quantities': {'ipad': quantities.ipad, 'laptop': quantities.laptop},
+      'quantities': quantities.quantities,
     });
     return _booking(result['booking']);
   }
@@ -266,11 +312,13 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
   }
 
   static SharedEquipmentInventory _inventory(Map<String, dynamic> result) {
+    final categories = _categories(result['categories']);
+    final categoryIds = categories.map((c) => c.id).toSet();
     final items = _array(result['inventory']).map((raw) {
       final data = _object(raw);
       final type = _string(data['type']);
       final status = _string(data['status']);
-      if (!['ipad', 'laptop'].contains(type) ||
+      if (!categoryIds.contains(type) ||
           !['ready', 'maintenance', 'quarantined'].contains(status)) {
         throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
       }
@@ -289,7 +337,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
     }
     return SharedEquipmentInventory(items: items, heldDeviceIds: held,
-        replayed: result['replayed'] as bool);
+        replayed: result['replayed'] as bool, categories: categories);
   }
 
   Future<SharedEquipmentInventory> loadInventory() async =>

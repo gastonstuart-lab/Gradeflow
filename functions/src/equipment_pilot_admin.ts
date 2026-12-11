@@ -1,18 +1,20 @@
 /** Isolated administrator transactions. Never exported as a production callable. */
 import {createHash} from "node:crypto";
 import {Firestore, DocumentData, FieldValue} from "firebase-admin/firestore";
-import {EquipmentQuantities, EquipmentReservationError, EquipmentSlotState, equipmentSlotKey} from "./equipment_reservations";
+import {EquipmentQuantities, EquipmentReservationError, EquipmentSlotState, equipmentSlotKey, PILOT_MAX_ITEMS, validResourceType} from "./equipment_reservations";
+import {categoriesFor, ResourceCategory, validCategoryLabel} from "./equipment_pilot_catalog";
 import {schoolClock, withPhysicalHolds} from "./equipment_pilot_custody";
 
-type AssetType = "ipad" | "laptop";
+type AssetType = string;
 type AssetStatus = "ready" | "maintenance" | "quarantined";
 type Asset = {id:string; type:AssetType; status:AssetStatus; slot?:string};
 type Change = {schoolKey:string; operationId:string; deviceId:string; reason:string};
 export type AdminCommand = {action:"adminInventory";schoolKey:string}
+  | {action:"adminSaveCategory";schoolKey:string;operationId:string;categoryId:string;label:string;reason:string}
   | (Change & {action:"adminAddItem";type:AssetType;slot:string;condition:"good"})
   | (Change & {action:"adminSetUnavailable";status:"maintenance"|"quarantined"})
   | (Change & {action:"adminRepair";slot:string;condition:"good"});
-export type AdminResponse = {inventory:Asset[];heldDeviceIds:string[];replayed:boolean};
+export type AdminResponse = {inventory:Asset[];heldDeviceIds:string[];replayed:boolean;categories:ResourceCategory[]};
 
 function fail(code:"invalid"|"denied"|"conflict"|"capacity", message:string):never {
   throw new EquipmentReservationError(code,message);
@@ -32,17 +34,24 @@ function keys(x:Record<string,unknown>, allowed:string[]) {
 export function parseAdminCommand(raw:unknown):AdminCommand|undefined {
   if(!raw||typeof raw!=="object"||Array.isArray(raw)) return undefined;
   const x=raw as Record<string,unknown>;
-  if(typeof x.action!=="string"||!["adminInventory","adminAddItem","adminSetUnavailable","adminRepair"].includes(x.action)) return undefined;
+  if(typeof x.action!=="string"||!["adminInventory","adminSaveCategory","adminAddItem","adminSetUnavailable","adminRepair"].includes(x.action)) return undefined;
   const schoolKey=ident(x.schoolKey);
   if(x.action==="adminInventory") {
     keys(x,["action","schoolKey"]);
     return {action:x.action,schoolKey};
   }
+  if(x.action==="adminSaveCategory") {
+    keys(x,["action","schoolKey","operationId","categoryId","label","reason"]);
+    if(!validResourceType(x.categoryId)||!validCategoryLabel(x.label))
+      fail("invalid","Enter a stable lowercase category ID and a label of 1–60 characters.");
+    return {action:x.action,schoolKey,operationId:ident(x.operationId),categoryId:x.categoryId,
+      label:x.label,reason:reason(x.reason)};
+  }
   const base={schoolKey,operationId:ident(x.operationId),deviceId:ident(x.deviceId),reason:reason(x.reason)};
   const common=["action","schoolKey","operationId","deviceId","reason"];
   if(x.action==="adminAddItem") {
     keys(x,[...common,"type","slot","condition"]);
-    if((x.type!=="ipad"&&x.type!=="laptop")||x.condition!=="good")
+    if(!validResourceType(x.type)||x.condition!=="good")
       fail("invalid","Choose a supported type and verified good condition.");
     return {...base,action:x.action,type:x.type,slot:ident(x.slot),condition:x.condition};
   }
@@ -91,10 +100,11 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
     const config=configSnap.data();
     const beforeCapacity=verifyInventory(config);
     const inventory=assets(config!);
-    const held=await tx.get(root.collection("equipmentPilotCustody").limit(64));
-    if(held.size>63) fail("conflict","Custody exceeds pilot inventory.");
+    const categories=categoriesFor(config!);
+    const held=await tx.get(root.collection("equipmentPilotCustody").limit(PILOT_MAX_ITEMS+1));
+    if(held.size>PILOT_MAX_ITEMS) fail("conflict","Custody exceeds pilot inventory.");
     const heldDeviceIds=held.docs.map(d=>d.id).sort();
-    const response=(next:Asset[],replayed:boolean):AdminResponse=>({inventory:next,heldDeviceIds,replayed});
+    const response=(next:Asset[],replayed:boolean,types=categories):AdminResponse=>({inventory:next,heldDeviceIds,replayed,categories:types});
     if(c.action==="adminInventory") return response(inventory,false);
     const opKey=hash(uid+":"+c.operationId),digest=hash(JSON.stringify(c));
     const receipt=root.collection("equipmentPilotAdminReceipts").doc(opKey);
@@ -103,10 +113,24 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
       if(prior.adminId!==uid||prior.digest!==digest) fail("conflict","Operation ID was already used.");
       return response(inventory,true);
     }
+    if(c.action==="adminSaveCategory") {
+      const existing=categories.find(i=>i.id===c.categoryId);
+      const next={id:c.categoryId,label:c.label};
+      const updated=existing?categories.map(i=>i.id===next.id?next:i):[...categories,next];
+      const validated=categoriesFor({...config!,categories:updated});
+      tx.update(configRef,{categories:validated,inventoryRevision:FieldValue.increment(1)});
+      tx.create(receipt,{adminId:uid,digest,action:c.action,categoryId:c.categoryId,at:FieldValue.serverTimestamp()});
+      tx.create(root.collection("equipmentPilotAdminEvents").doc(opKey),{
+        adminId:uid,action:c.action,categoryId:c.categoryId,reason:c.reason,
+        before:existing??null,after:next,at:FieldValue.serverTimestamp(),
+      });
+      return response(inventory,false,validated);
+    }
     const index=inventory.findIndex(i=>i.id===c.deviceId),existing=inventory[index];
     if(heldDeviceIds.includes(c.deviceId)) fail("conflict","Equipment in custody cannot be changed.");
     let next:Asset;
     if(c.action==="adminAddItem") {
+      if(!categories.some(i=>i.id===c.type)) fail("invalid","Unknown equipment category.");
       if(existing||inventory.some(i=>i.slot===c.slot)) fail("conflict","Hardware ID or storage slot already exists.");
       next={id:c.deviceId,type:c.type,slot:c.slot,status:"ready"};
     } else {
@@ -151,7 +175,7 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
         let reserved=0;
         for(const b of Object.values(state.bookings)) {
           if(b.status!=="reserved") continue;
-          const n=b.quantities?.[next.type];
+          const n=b.quantities?.[next.type]??0;
           if(!Number.isSafeInteger(n)||n<0) fail("conflict","Invalid reserved quantity.");
           reserved+=n;
         }

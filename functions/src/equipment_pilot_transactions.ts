@@ -1,6 +1,7 @@
 /** Isolated Equipment pilot. Not exported from functions/src/index.ts. */
 import {changeCustody, CustodyCommand, withPhysicalHolds} from "./equipment_pilot_custody";
 import {AdminResponse, parseAdminCommand, runAdminCommand} from "./equipment_pilot_admin";
+import {categoriesFor, ResourceCategory} from "./equipment_pilot_catalog";
 import {createHash} from "node:crypto";
 import {App} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
@@ -8,6 +9,7 @@ import {getFirestore, FieldValue, DocumentData, Transaction} from "firebase-admi
 import {
   EquipmentQuantities, EquipmentSlotState, EquipmentReservationError,
   equipmentSlotKey, remainingEquipment, reserveEquipmentInSlot, cancelEquipmentInSlot,
+  PILOT_MAX_ITEMS, PILOT_MAX_TYPES, validResourceType,
 } from "./equipment_reservations";
 
 export const PILOT_PROJECT = "demo-gradeflow-equipment";
@@ -30,12 +32,14 @@ function assertKeys(obj: Record<string, unknown>, keys: string[]): void {
 }
 function qty(value: unknown): EquipmentQuantities {
   const x = record(value);
-  assertKeys(x, ["ipad", "laptop"]);
-  if (typeof x.ipad !== "number" || typeof x.laptop !== "number" ||
-      !Number.isSafeInteger(x.ipad) || !Number.isSafeInteger(x.laptop) ||
-      x.ipad < 0 || x.laptop < 0 || x.ipad > 48 || x.laptop > 15 ||
-      x.ipad + x.laptop === 0) fail("invalid", "Invalid equipment counts.");
-  return {ipad: x.ipad, laptop: x.laptop};
+  const entries=Object.entries(x).sort(([a],[b])=>a.localeCompare(b));
+  if(entries.length>PILOT_MAX_TYPES||entries.some(([k,v])=>!validResourceType(k)||
+      typeof v!=="number"||!Number.isSafeInteger(v)||v<0||v>PILOT_MAX_ITEMS))
+    fail("invalid","Invalid equipment counts.");
+  const quantities=Object.fromEntries(entries) as EquipmentQuantities;
+  const total=Object.values(quantities).reduce((a,b)=>a+b,0);
+  if(total<1||total>PILOT_MAX_ITEMS) fail("invalid","Invalid equipment counts.");
+  return quantities;
 }
 function date(value: unknown): string {
   if (typeof value !== "string") fail("invalid", "Invalid date.");
@@ -87,26 +91,23 @@ type Booking = {id:string; teacherId:string; classId:string; date:string; period
   quantities:EquipmentQuantities; items?:unknown[];status:"reserved"|"cancelled"|"collected"|"completed"};
 type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
 type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
-  (Availability & {bookings:Booking[]; bookingOpen:boolean});
+  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
-      !Array.isArray(config.inventory) || config.inventory.length > 63)
+      !Array.isArray(config.inventory) || config.inventory.length > PILOT_MAX_ITEMS)
     fail("denied", "Verified pilot inventory is unavailable.");
   const seen = new Set<string>();
-  const counts = {ipad:0,laptop:0};
-  const totals = {ipad:0,laptop:0};
+  const counts:Record<string,number> = Object.fromEntries(categoriesFor(config).map(c=>[c.id,0]));
   for (const raw of config.inventory) {
     const item = record(raw);
     const key = id(item.id);
-    if (seen.has(key) || (item.type !== "ipad" && item.type !== "laptop") ||
+    if (seen.has(key) || !validResourceType(item.type) || !Object.hasOwn(counts,item.type) ||
         (item.status !== "ready" && item.status !== "quarantined" && item.status !== "maintenance"))
       fail("conflict", "Invalid inventory configuration.");
     seen.add(key);
-    totals[item.type]++;
     if (item.status === "ready") counts[item.type]++;
   }
-  if (totals.ipad > 48 || totals.laptop > 15) fail("conflict", "Inventory exceeds pilot limits.");
   return counts;
 }
 // The school controls its booking window and closed dates. This pilot uses a
@@ -184,8 +185,8 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
         fail("denied","Active equipment pilot school access is required.");
       const config = configSnap.data();
       const capacity = verifiedInventory(config);
-      const held=await tx.get(root.collection("equipmentPilotCustody").limit(64));
-      if(held.size>63) fail("conflict","Custody exceeds pilot inventory.");
+      const held=await tx.get(root.collection("equipmentPilotCustody").limit(PILOT_MAX_ITEMS+1));
+      if(held.size>PILOT_MAX_ITEMS) fail("conflict","Custody exceeds pilot inventory.");
       const holds=held.docs.map(d=>d.data());
       const physicalSlot=(data:DocumentData|undefined,day:string,p:number)=>
         withPhysicalHolds(slotState(data,c.schoolKey,day,p,capacity),holds);
@@ -231,7 +232,7 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
                 item.dueAt.toMillis()<clock().getTime()};
             })};
         }))).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
-        return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date)};
+        return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date),categories:categoriesFor(config!)};
       }
       const opKey = hash(uid+":"+c.operationId);
       const digest = hash(JSON.stringify(c));

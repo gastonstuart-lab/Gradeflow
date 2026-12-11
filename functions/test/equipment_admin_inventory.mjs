@@ -77,6 +77,27 @@ export async function checkAdminInventory(app,users) {
   const events=await root.collection('equipmentPilotAdminEvents').get();
   assert.equal(events.size,4);
   assert.ok(events.docs.every(d=>d.data().at&&d.data().reason&&d.data().adminId));
+  const category=(who,operationId,label)=>command(who,{action:'adminSaveCategory',operationId,categoryId:'pencil_set',label,reason:'Synthetic resource category'});
+  await assert.rejects(category('teacher-a','teacher-category','Pencil set'),deny('denied'));
+  await category(a,'category','Pencil set');
+  assert.equal((await category(a,'category','Pencil set')).replayed,true);
+  await category(b,'rename-category','Colouring pencil set');
+  assert.equal((await read(a)).categories.find(c=>c.id==='pencil_set').label,'Colouring pencil set');
+  await mutation(a,'adminAddItem','add-pencils','PENCIL-01',{type:'pencil_set',slot:'P01',condition:'good'});
+  assert.equal((await avail('2026-12-10',[1])).slots[0].remaining.pencil_set,1);
+  assert.equal((await command('teacher-a',{action:'day',date:'2026-12-10'})).categories.find(c=>c.id==='pencil_set').label,'Colouring pencil set');
+  await assert.rejects(command('teacher-a',{action:'reserve',operationId:'unknown-category',date:'2026-12-10',periods:[1],classId:'class-teacher-a',quantities:{unknown:1}}),deny('capacity'));
+  const supplies=(await command('teacher-a',{action:'reserve',operationId:'supplies',date:'2026-12-10',
+    periods:[1],classId:'class-teacher-a',quantities:{pencil_set:1}})).booking;
+  const itemCommand=(action,operationId,extra={})=>command('teacher-a',{action,operationId,
+    bookingId:supplies.id,deviceId:'PENCIL-01',...extra});
+  await assert.rejects(mutation(a,'adminSetUnavailable','block-pencils','PENCIL-01',{status:'maintenance'}),deny('capacity'));
+  await itemCommand('pickup','collect-pencils');
+  assert.equal((await avail('2026-12-10',[2])).slots[0].remaining.pencil_set,0);
+  await itemCommand('return','return-pencils',{slot:'P01',condition:'good'});
+  assert.equal((await avail('2026-12-10',[2])).slots[0].remaining.pencil_set,1);
+  const supplyBooking=(await root.collection('equipmentPilotBookings').doc(supplies.id).get()).data();
+  assert.equal(supplyBooking.status,'completed');
   await root.collection('equipmentPilotAdminGrants').doc(a).update({active:false});
   await assert.rejects(read(a),deny('denied'));
   await assert.rejects(repair(a,'repair'),deny('denied'));

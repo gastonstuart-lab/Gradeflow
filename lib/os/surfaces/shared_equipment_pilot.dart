@@ -27,7 +27,7 @@ class SharedEquipmentPilot extends StatefulWidget {
 class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   late String date = widget.date;
   late final periods = {widget.period};
-  int ipads = 1, laptops = 0;
+  final counts = <String,int>{'ipad':1,'laptop':0};
   String? teacher, message;
   IsolatedEquipmentBookingAdapter? gateway;
   SharedEquipmentDay? day;
@@ -100,7 +100,8 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   void reserve() {
     final id = const Uuid().v4();
     final selected = periods.toList()..sort();
-    final quantities = SharedEquipmentCounts(ipad: ipads, laptop: laptops);
+    final quantities = SharedEquipmentCounts(ipad: counts['ipad'] ?? 0, laptop: counts['laptop'] ?? 0,
+      additional: {for (final c in day!.categories) if (c.id != 'ipad' && c.id != 'laptop') c.id: counts[c.id] ?? 0});
     final selectedDate = date;
     submit(() async {
       final booking = await gateway!.reserve(operationId: id, date: selectedDate,
@@ -156,33 +157,34 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
           if (day != null) ...[
             if (!day!.bookingOpen) const Text('Bookings closed'),
             Wrap(spacing: 8, children: [for (final slot in day!.slots)
-              FilterChip(label: Text('P${slot.period} · ${slot.remaining.ipad} iPad · ${slot.remaining.laptop} laptop'),
+              FilterChip(label: Text('P${slot.period} · ${day!.categories.map((c) => '${slot.remaining.forType(c.id)} ${c.id == 'laptop' && c.label == 'Laptop' ? 'laptop' : c.label}').join(' · ')}'),
                 selected: periods.contains(slot.period), onSelected: editable ? (add) => setState(() {
                   if (add) { periods.add(slot.period); } else { periods.remove(slot.period); }
                 }) : null)]),
-            for (final ipad in [true, false])
+            for (final category in day!.categories)
               ListTile(
-                title: Text(ipad ? 'iPads' : 'Laptops'),
+                title: Text(category.id == 'ipad' && category.label == 'iPad' ? 'iPads' :
+                    category.id == 'laptop' && category.label == 'Laptop' ? 'Laptops' : category.label),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
-                    tooltip: ipad ? 'Fewer iPads' : 'Fewer laptops',
-                    onPressed: editable && (ipad ? ipads : laptops) > 0
-                        ? () => setState(() { if (ipad) { ipads--; } else { laptops--; } })
+                    tooltip: 'Fewer ${category.id == 'ipad' && category.label == 'iPad' ? 'iPads' : category.id == 'laptop' && category.label == 'Laptop' ? 'laptops' : category.label}',
+                    onPressed: editable && (counts[category.id] ?? 0) > 0
+                        ? () => setState(() => counts[category.id] = (counts[category.id] ?? 0) - 1)
                         : null,
                     icon: const Icon(Icons.remove),
                   ),
-                  Text('${ipad ? ipads : laptops}'),
+                  Text('${counts[category.id] ?? 0}'),
                   IconButton(
-                    tooltip: ipad ? 'More iPads' : 'More laptops',
-                    onPressed: editable && (ipad ? ipads < 48 : laptops < 15)
-                        ? () => setState(() { if (ipad) { ipads++; } else { laptops++; } })
+                    tooltip: 'More ${category.id == 'ipad' && category.label == 'iPad' ? 'iPads' : category.id == 'laptop' && category.label == 'Laptop' ? 'laptops' : category.label}',
+                    onPressed: editable && counts.values.fold<int>(0,(a,b)=>a+b) < 200
+                        ? () => setState(() => counts[category.id] = (counts[category.id] ?? 0) + 1)
                         : null,
                     icon: const Icon(Icons.add),
                   ),
                 ]),
               ),
             FilledButton(onPressed: editable && day!.bookingOpen && periods.isNotEmpty &&
-                ipads+laptops > 0 ? reserve : null, child: const Text('Reserve devices')),
+                counts.values.any((n) => n > 0) ? reserve : null, child: const Text('Reserve devices')),
             for (final booking in day!.ownBookings) ...[
               ListTile(title: Text('${booking.classId} · P${booking.periods.join(", ")} · ${booking.status}'),
                 trailing: booking.status == 'reserved' ? TextButton(onPressed: editable ?

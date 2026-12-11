@@ -26,8 +26,14 @@ The browser fixture exercises adding inventory and releasing a repaired item fro
 phone-sized administrator context, observing updated counts from a separate teacher.
 These new UI checks remain pending CI. Existing production/demo QR printing is unchanged.
 
-Remaining: generalize the inventory, reservation quantities and custody contract
-together for configurable resource types; integrate authoritative label printing.
+A following isolated candidate generalizes category IDs, quantity maps and custody
+while retaining default iPad/laptop categories for existing records. The admin UI
+supports creating and renaming stable categories; teachers see category counts and
+can select quantities from the shared catalogue. The synthetic limit is 24 types
+and 200 individually labelled items; these are not approved production limits.
+Category deletion, retyping, slot reassignment and consumable quantity tracking
+are not implemented. New tests include configurable supplies, booking and custody.
+Remaining: verify the candidate and integrate authoritative label printing.
 Removal, retyping and slot reassignment remain unsupported rather than unsafe. The
 existing teacher booking and local demo repair/label paths are preserved.
 

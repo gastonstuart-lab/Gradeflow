@@ -26,11 +26,24 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
     super.dispose();
   }
 
+  String? resourceId(String raw) {
+    final trimmed = raw.trim();
+    // Existing device aliases remain supported. A resource can also have any
+    // server-valid stable hardware ID, not just the original device prefixes.
+    final parsed = parseEquipmentQrPayload(trimmed);
+    final candidate = trimmed.startsWith('GF-EQ:')
+        ? trimmed.substring(6)
+        : parsed ?? trimmed.toUpperCase();
+    return RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(candidate) &&
+        !['constructor','prototype','__proto__'].contains(candidate)
+        ? candidate : null;
+  }
+
   Future<void> scan() async {
     try {
       final label = await readEquipmentLabel();
       if (!mounted) return;
-      final id = parseEquipmentQrPayload(label ?? '');
+      final id = resourceId(label ?? '');
       if (id == null) {
         setState(() =>
             feedback = 'No equipment label found. Enter the device code.');
@@ -46,7 +59,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   }
 
   void confirm() {
-    final id = parseEquipmentQrPayload(device.text);
+    final id = resourceId(device.text);
     if (id == null || (action == 'return' && slot.text.trim().isEmpty)) {
       setState(() =>
           feedback = 'Enter the device code and any required charging slot.');
