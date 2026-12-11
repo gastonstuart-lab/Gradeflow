@@ -1,6 +1,16 @@
 # Classroom Experience V2
 
-## Current live checkpoint · 4 December 2026
+## Current recovery checkpoint · 5 December 2026
+
+Main and live Hosting both match `7b24707184bb3a7f8ccb2bbdfe03bc4e25fc09b2` from protected [run 47284672886](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47284672886). Fresh public manifest and served JavaScript hash verification confirms Classroom V2, cloud grading periods and cloud participation are **true**. The rollback channel `before-stage2a-47284672886` still serves `172bf1d` with participation **false**. The December 4 evening [shared handover](https://github.com/gastonstuart-lab/Gradeflow/blob/docs/shared-handover/HANDOVER.md) supersedes the earlier checkpoint below; do not re-activate already enabled features.
+
+Read-only deployed metadata confirms all four grading/participation Functions and `getAuthorizedStaffDocumentPdf` on Node22; Ask InstructOS remains Node20. Active Firestore ruleset `24c003bf-fddd-4e0b-855e-469f1a11163a` and Storage ruleset `8288ad45-f3a1-48a6-8bd1-bc3f9568fd7a` match `firestore.staging.rules` and `storage.staging.rules` respectively. Root `firestore.rules` and release documentation are older than those live releases. No rules were changed or deployed in this recovery pass.
+
+The isolated authenticated Functions regression passes start receipt/replay, an empty initial incident history, deduction `100 → 90`, fresh sign-in/read-back at `90`, undo to `100`, unchanged quiz `92`, sealed `85`/missing values, overflow past six lessons, complete receipt backup/wipe/restore/replay, and final fixture cleanup. This closes a verification gap, not live browser acceptance. The actual start receipt is `participationReceipts/<SHA-256(JSON.stringify(operationId))>`; `operations/<revision>` is a separate revision record. A start command creates no behaviour incident.
+
+Live browser checks reached sign-in and verified Studio timer start/reset and the PDF workspace controls without runtime errors. An initial service-worker timeout delayed startup but the sign-in screen eventually rendered; no startup defect is established. Signed-in teacher journeys, physical Surface/Pen acceptance, existing live synthetic leftovers and the owner Communication grant receipt remain outstanding. Preserve the approved UI and keep the separate Display POC outside this stabilisation pass. See [recovery evidence and next steps](releases/recovery-stabilisation-20261205.md).
+
+## Historical Stage 2A checkpoint · 4 December 2026
 
 This checkpoint supersedes the historical release status below. Owner-approved Stage 2A Hosting-only reactivation is live at recovery SHA `172bf1d08ef835f2f7fd569b6910df37c04ae841`, protected [run 47280801319](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/47280801319). Public manifest verifies Classroom V2 **true**, grading periods **true**, participation **false**. Rollback `before-stage2a-47280801319` preserves the approved recovery version `57baee551a377b3a` until 11 December; the workflow also retains the candidate and release receipts. Existing production rules and all four Node22 function revisions match the prior deployment; Ask InstructOS remains `askinstructos-00005-zuk` with its existing runtime/secret binding. No backend redeployment occurred.
 
