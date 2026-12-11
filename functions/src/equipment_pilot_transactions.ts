@@ -1,5 +1,6 @@
 /** Isolated Equipment pilot. Not exported from functions/src/index.ts. */
 import {changeCustody, CustodyCommand, withPhysicalHolds} from "./equipment_pilot_custody";
+import {AdminResponse, parseAdminCommand, runAdminCommand} from "./equipment_pilot_admin";
 import {createHash} from "node:crypto";
 import {App} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
@@ -85,7 +86,7 @@ function command(raw: unknown): Command {
 type Booking = {id:string; teacherId:string; classId:string; date:string; periods:number[];
   quantities:EquipmentQuantities; items?:unknown[];status:"reserved"|"cancelled"|"collected"|"completed"};
 type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
-type Response = {booking:Booking; replayed:boolean} | Availability |
+type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
   (Availability & {bookings:Booking[]; bookingOpen:boolean});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
@@ -165,6 +166,8 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
     let uid:string;
     try { uid = id((await getAuth(app).verifyIdToken(token,true)).uid); }
     catch { return fail("denied","Sign in is required."); }
+    const admin = parseAdminCommand(raw);
+    if (admin) return runAdminCommand(db,uid,admin,clock(),verifiedInventory);
     const c = command(raw);
     const root = db.collection("schools").doc(c.schoolKey);
     const configRef = root.collection("equipmentPilot").doc("config");

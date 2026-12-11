@@ -10,6 +10,20 @@ Auth and Firestore emulator project. It is not an exported production callable.
 A hosted UI preview therefore does not demonstrate shared live school bookings.
 The protected Home, Studio and academic release remains separate.
 
+## Isolated administrator backend increment (pending CI)
+
+The isolated transport now has a separately granted administrator inventory read,
+add-item, mark-unavailable and verified repair-release command. It retains the
+existing iPad/laptop quantity contract and limits, rejects changes to held devices,
+checks future ledgers before reducing capacity, and appends server-side operation
+receipts and audit events. The new emulator checks are not evidence of a pass until
+CI completes. No production callable, rules or grants were changed.
+
+Remaining in this slice: integrate the admin UI/gateway and generalize the inventory,
+reservation quantities and custody contract together for configurable resource types.
+Removal, retyping and slot reassignment remain unsupported rather than unsafe. The
+current teacher booking UI and local repair/label UI are unchanged by this increment.
+
 ## Next bounded implementation
 
 1. Add an isolated administrator inventory screen using verified hardware IDs,

@@ -109,4 +109,6 @@ try {
   console.log('PASS: authenticated concurrent last-unit reservation, atomic mixed/range booking, replay, ownership, membership, quarantine capacity, and direct-client denial');
   const {checkCustodySafety}=await import('./equipment_custody_safety.mjs');
   await checkCustodySafety(app,users);
+  const {checkAdminInventory}=await import('./equipment_admin_inventory.mjs');
+  await checkAdminInventory(app,users);
 }finally{await deleteApp(app);}
