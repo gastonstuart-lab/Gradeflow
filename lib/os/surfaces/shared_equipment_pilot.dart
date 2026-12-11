@@ -116,7 +116,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
 
   Future<void> manageDevices(SharedEquipmentBooking booking) async {
     final command = await showDialog<Map<String,dynamic>>(context: context,
-      builder: (_) => EquipmentCustodyDialog(booking: booking, student: 'student-$teacher'));
+      builder: (_) => EquipmentCustodyDialog(booking: booking));
     if (!mounted || command == null) return;
     final id = const Uuid().v4();
     await submit(() async {

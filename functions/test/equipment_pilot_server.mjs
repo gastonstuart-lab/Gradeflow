@@ -6,7 +6,9 @@ import { seedTeachers } from './equipment_pilot_fixtures.mjs';
 
 const origin = 'http://127.0.0.1:7357';
 const app = initializeApp({projectId: PILOT_PROJECT});
-const transact = isolatedEquipmentPilot(app);
+// Trusted, fixed lesson clock for this synthetic 10 December review fixture.
+// Audit/collection/return timestamps remain Firestore server commit timestamps.
+const transact = isolatedEquipmentPilot(app,()=>new Date('2026-12-10T08:15:00Z'));
 await seedTeachers(app);
 
 createServer(async (req, res) => {

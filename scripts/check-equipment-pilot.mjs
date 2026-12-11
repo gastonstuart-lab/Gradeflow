@@ -82,6 +82,11 @@ try {
   const custody = async (action, expected, slot) => {
     await b.getByRole('button',{name:'Manage devices'}).click();
     const dialog = b.getByRole('alertdialog');
+    if(action==='Pick up' && !(await b.evaluate(()=>typeof window.BarcodeDetector==='function'))) {
+      await dialog.getByRole('button',{name:'Scan label',exact:true}).click();
+      await expect(dialog.getByText('Camera scanning unavailable. Enter the device code.')).toBeVisible();
+      console.log('PASS unsupported native camera decoding: manual fallback retained; no physical camera test');
+    }
     if (action !== 'Pick up') {
       await dialog.getByRole('radio',{name:action,exact:true})
         .or(dialog.getByRole('checkbox',{name:action,exact:true}))
@@ -89,6 +94,11 @@ try {
     }
     const deviceCode = action === 'Assign in class' ? 'GF-EQ:IPAD-01' : 'IPAD-01';
     await enterCustodyText(dialog, 'Device code', deviceCode);
+    if(action==='Assign in class') {
+      await dialog.getByRole('button',{name:/Lead student/}).click();
+      await b.keyboard.press('ArrowDown');
+      await b.keyboard.press('Enter');
+    }
     if (slot) await enterCustodyText(dialog, 'Charging slot', slot);
     await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
     await expect.poll(() => b.locator('body').ariaSnapshot()).toContain(expected);

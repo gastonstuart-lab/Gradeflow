@@ -5,7 +5,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { isolatedEquipmentPilot, PILOT_PROJECT } from '../lib/equipment_pilot_transactions.js';
 
 const app=initializeApp({projectId:PILOT_PROJECT});
-const run=isolatedEquipmentPilot(app);
+let lessonNow=new Date('2026-12-10T08:15:00Z');
+const run=isolatedEquipmentPilot(app,()=>lessonNow);
 const db=getFirestore(app);
 const root=db.collection('schools').doc('demo-school');
 const day='2026-12-10';
@@ -50,6 +51,8 @@ try {
   assert.equal(viewA.bookingOpen,true);
   assert.ok(viewA.bookings.every(b=>b.teacherId==='teacher-a'));
   assert.ok(viewB.bookings.every(b=>b.teacherId==='teacher-b'));
+  assert.ok(viewA.bookings.every(b=>b.roster.every(s=>s.id==='student-teacher-a')));
+  assert.ok(viewB.bookings.every(b=>b.roster.every(s=>s.id==='student-teacher-b')));
   assert.ok(viewA.bookings.some(b=>b.id===mixed.booking.id&&b.status==='cancelled'));
   assert.equal(viewA.bookings.length+viewB.bookings.length,2);
   assert.equal((await snapshot('teacher-a','2026-12-17')).bookingOpen,false);
@@ -73,15 +76,37 @@ try {
     schoolKey:'demo-school',bookingId:winner.id,deviceId:'IPAD-01',action,operationId,...fields});
   await assert.rejects(custody(peer,'pickup','steal'),rejects('denied'));
   await custody(owner,'pickup','collect');
+  await custody(owner,'pickup','duplicate-scan');
+  assert.equal((await root.collection('equipmentPilotCustody').get()).size,1);
+  assert.equal((await availability(peer,[8])).slots[0].remaining.ipad,0);
+  await assert.rejects(reserve(peer,'held-outside-period',[8]),rejects('capacity'));
+  await assert.rejects(custody('outside','pickup','cross-school'),rejects('denied'));
+  await getAuth(app).updateUser(owner,{disabled:true});
+  await assert.rejects(availability(owner,[1]),rejects('denied'));
+  await getAuth(app).updateUser(owner,{disabled:false});
   await assert.rejects(cancel(owner,'cancel-collected',winner.id),rejects('conflict'));
   await assert.rejects(custody(owner,'assign','wrong-roster',{studentId:'student-'+peer}),rejects('denied'));
+  await db.doc('users/'+owner+'/classes/class-'+owner+'/students/removed').set({studentId:'removed',classId:'class-'+owner,isDeleted:true});
+  await assert.rejects(custody(owner,'assign','removed-roster',{studentId:'removed'}),rejects('denied'));
   await custody(owner,'assign','assign-student',{studentId:'student-'+owner});
+  await db.doc('users/'+owner+'/classes/class-'+owner).update({isArchived:true});
+  await assert.rejects(custody(owner,'assign','archived-roster',{studentId:'student-'+owner}),rejects('denied'));
   await assert.rejects(custody(owner,'return','wrong-slot',{slot:'L01',condition:'good'}),rejects('conflict'));
-  const returned = await custody(owner,'return','return-damaged',{slot:'A01',condition:'damaged'});
+  lessonNow=new Date('2026-12-10T16:00:00Z');
+  assert.equal((await snapshot(owner)).bookings.find(b=>b.id===winner.id).items[0].overdue,true);
+  const [returned] = await Promise.all([
+    custody(owner,'return','return-damaged',{slot:'A01',condition:'damaged'}),
+    custody(owner,'return','repeat-return',{slot:'A01',condition:'damaged'}),
+  ]);
+  assert.equal((await root.collection('equipmentPilotCustody').get()).size,0);
+  const returns=await root.collection('equipmentPilotEvents').where('action','==','return').get();
+  assert.equal(returns.size,1);assert.equal(returns.docs[0].data().overdue,true);
   assert.equal(returned.booking.status,'completed');
   assert.equal((await custody(owner,'pickup','collect')).booking.status,'completed');
   assert.equal((await snapshot(owner)).bookings.find(b=>b.id===winner.id).items[0].state,'returned');
   assert.equal((await availability(peer,[8])).slots[0].remaining.ipad,0);
   console.log('PASS: custody, roster ownership, slot verification, damaged-device quarantine, delayed pickup replay');
   console.log('PASS: authenticated concurrent last-unit reservation, atomic mixed/range booking, replay, ownership, membership, quarantine capacity, and direct-client denial');
+  const {checkCustodySafety}=await import('./equipment_custody_safety.mjs');
+  await checkCustodySafety(app,users);
 }finally{await deleteApp(app);}

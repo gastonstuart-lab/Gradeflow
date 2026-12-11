@@ -1,5 +1,5 @@
 /** Isolated Equipment pilot. Not exported from functions/src/index.ts. */
-import {changeCustody, CustodyCommand} from "./equipment_pilot_custody";
+import {changeCustody, CustodyCommand, withPhysicalHolds} from "./equipment_pilot_custody";
 import {createHash} from "node:crypto";
 import {App} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
@@ -154,7 +154,7 @@ function slotState(data:DocumentData|undefined, schoolId:string, day:string, per
 }
 
 /** Only accepts verified Auth-emulator ID tokens, and can only use the dedicated local project. */
-export function isolatedEquipmentPilot(app: App) {
+export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()) {
   if (app.options.projectId !== PILOT_PROJECT ||
       process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:18186" ||
       process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:19096")
@@ -163,7 +163,7 @@ export function isolatedEquipmentPilot(app: App) {
   return async (token: string | undefined, raw:unknown):Promise<Response> => {
     if (!token) fail("denied","Sign in is required.");
     let uid:string;
-    try { uid = id((await getAuth(app).verifyIdToken(token)).uid); }
+    try { uid = id((await getAuth(app).verifyIdToken(token,true)).uid); }
     catch { return fail("denied","Sign in is required."); }
     const c = command(raw);
     const root = db.collection("schools").doc(c.schoolKey);
@@ -181,26 +181,53 @@ export function isolatedEquipmentPilot(app: App) {
         fail("denied","Active equipment pilot school access is required.");
       const config = configSnap.data();
       const capacity = verifiedInventory(config);
+      const held=await tx.get(root.collection("equipmentPilotCustody").limit(64));
+      if(held.size>63) fail("conflict","Custody exceeds pilot inventory.");
+      const holds=held.docs.map(d=>d.data());
+      const physicalSlot=(data:DocumentData|undefined,day:string,p:number)=>
+        withPhysicalHolds(slotState(data,c.schoolKey,day,p,capacity),holds);
       const ledger = (day:string,p:number) => root.collection("equipmentPilotSlots").doc(day+"-p"+p);
       if (c.action === "availability" || c.action === "day") {
         const selected = c.action === "day" ? [1,2,3,4,5,6,7,8] : c.periods;
         const slots = await Promise.all(selected.map(async p => {
           const snap = await tx.get(ledger(c.date,p));
-          return {period:p,remaining:remainingEquipment(slotState(snap.data(),c.schoolKey,c.date,p,capacity))};
+          return {period:p,remaining:remainingEquipment(physicalSlot(snap.data(),c.date,p))};
         }));
         if (c.action === "availability") return {date:c.date,slots};
         // A teacher gets only their own records, including cancelled reservations.
-        // No student fields, receipt payloads, or shared ledger contents leave the server.
+        // Student choices are scoped to the owner's booked class only. They
+        // never appear in school-wide availability or another teacher's day.
         const own = await tx.get(root.collection("equipmentPilotBookings")
           .where("teacherId","==",uid).where("date","==",c.date).limit(201));
         if (own.size > 200) fail("conflict","Day booking list exceeds pilot limit.");
-        const bookings = own.docs.map(doc => {
+        const rosters=new Map<string,Promise<{id:string;label:string}[]>>();
+        const rosterFor=(classId:string)=>{
+          if(!rosters.has(classId)) rosters.set(classId,(async()=>{
+            const clsRef=db.collection("users").doc(uid).collection("classes").doc(classId);
+            const cls=(await tx.get(clsRef)).data();
+            if(!cls||cls.teacherId!==uid||cls.classId!==classId||cls.isArchived===true||cls.isDeleted===true) return [];
+            const students=await tx.get(clsRef.collection("students").limit(201));
+            if(students.size>200) fail("conflict","Pilot class roster exceeds its limit.");
+            return students.docs.filter(s=>s.data().studentId===s.id&&s.data().classId===classId&&
+              s.data().isArchived!==true&&s.data().isDeleted!==true).map(s=>{
+              const data=s.data();
+              const label=[data.englishFirstName,data.englishLastName].filter(v=>typeof v==="string").join(" ").trim();
+              return {id:s.id,label:label||s.id};
+            }).sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id));
+          })());
+          return rosters.get(classId)!;
+        };
+        const bookings = (await Promise.all(own.docs.map(async doc => {
           const b = doc.data() as Booking;
           if (b.teacherId !== uid || b.date !== c.date || b.id !== doc.id)
             fail("conflict","Booking integrity failure.");
-          return {id:b.id,teacherId:b.teacherId,classId:b.classId,date:b.date,
-            periods:b.periods,quantities:b.quantities,status:b.status,items:b.items ?? []};
-        }).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
+          return {id:b.id,teacherId:b.teacherId,classId:b.classId,date:b.date,roster:await rosterFor(b.classId),
+            periods:b.periods,quantities:b.quantities,status:b.status,items:(b.items ?? []).map(raw=>{
+              const item=raw as DocumentData;
+              return {...item,overdue:item.state!=="returned"&&typeof item.dueAt?.toMillis==="function"&&
+                item.dueAt.toMillis()<clock().getTime()};
+            })};
+        }))).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
         return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date)};
       }
       const opKey = hash(uid+":"+c.operationId);
@@ -218,7 +245,7 @@ export function isolatedEquipmentPilot(app: App) {
       }
       if (c.action === "pickup" || c.action === "assign" || c.action === "return") {
         const updated = await changeCustody({tx,root,configRef,config:config!,bookingRef,
-          booking:bookingSnap.data(),receipt,digest,uid,command:c});
+          booking:bookingSnap.data(),receipt,digest,uid,command:c,now:clock()});
         return {booking:updated as Booking,replayed:false};
       }
       let booking:Booking;
@@ -243,7 +270,7 @@ export function isolatedEquipmentPilot(app: App) {
       const refs = booking.periods.map(p => ledger(booking.date,p));
       const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
       const next = snapshots.map((snap,i) => {
-        const state = slotState(snap.data(),c.schoolKey,booking.date,booking.periods[i],capacity);
+        const state = physicalSlot(snap.data(),booking.date,booking.periods[i]);
         if (c.action === "cancel") return cancelEquipmentInSlot(state,actor,bookingId);
         if (Object.keys(state.bookings).length >= 200) fail("conflict","Pilot ledger limit reached.");
         return reserveEquipmentInSlot(state,actor,{id:bookingId,classId:booking.classId,
@@ -251,7 +278,7 @@ export function isolatedEquipmentPilot(app: App) {
       });
       next.forEach((state,i) => tx.set(refs[i],{...state,schemaVersion:1}));
       tx.set(bookingRef,booking);
-      tx.create(receipt,{teacherId:uid,digest,bookingId,action:c.action});
+      tx.create(receipt,{teacherId:uid,digest,bookingId,action:c.action,at:FieldValue.serverTimestamp()});
       tx.create(root.collection("equipmentPilotEvents").doc(opKey),
         {teacherId:uid,bookingId,action:c.action,at:FieldValue.serverTimestamp()});
       return {booking,replayed:false};

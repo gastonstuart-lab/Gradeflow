@@ -9,7 +9,7 @@ Inventory, eight period boundaries and pilot grants are server-seeded synthetic
 fixtures. A bounded school-configured booking window and explicit closed dates
 are now enforced for new reservations. Actual inventory verification, calendar
 imports, rolling local-time booking horizons, admin provisioning and physical
-custody/return/overdue operations are not yet implemented. Teacher timetable is scheduling context only.
+physical-device acceptance are not yet complete. Teacher timetable is scheduling context only.
 Reservations and cancellations use one Firestore transaction including all
 affected slots, with owner-scoped operation receipts and append-only events.
 Do not promote this adapter into a production callable without a separate security
@@ -24,6 +24,44 @@ index review and physical phone validation are still required.
 
 
 ## Running the teacher-screen pilot
+
+### Custody safety continuation · 11 December 2026
+
+Continues PR #243 from `d63a389`, preserving its UI, browser keyboard fix and
+Planner integration. Earlier local work from #238 is stashed for reference and
+is not a competing implementation or release candidate.
+
+Pickup now checks current class ownership, active class, school-local booking
+date and a reserved open period. Assignment reads the teacher-owned
+`users/{uid}/classes/{classId}/students/{studentId}` roster and rejects removed,
+archived or mismatched students. Returns remain possible for the owning teacher
+after class archival, with explicit slot and good/damaged/locked condition;
+missing devices cannot be marked returned. Locked/damaged returns quarantine.
+
+Physical custody reduces capacity outside its own reservation without counting
+it twice inside a multi-period reservation. Held equipment is conservatively
+excluded from every other slot until verified return, including future dates;
+existing reservations are retained rather than silently cancelled. Pickup races
+serialize on the same per-device custody record. Repeat scans do not duplicate
+custody events. Partial returns retain outstanding holds. Separate contiguous
+period groups get separate collection episodes and deadlines, preserving prior
+episodes; a returned device cannot be collected again within the same group.
+
+Commit timestamps are server transforms in receipts, events, custody records and
+the private booking's `custodyTimes` map. Due dates use the trusted server clock
+and configured school time zone; clients cannot submit a clock. Only the dedicated
+test/server harness injects the fixed 10 December 08:15 UTC lesson clock required
+by the existing synthetic screen fixture. All actual commit timestamps remain
+Firestore server timestamps. UTC fixtures are verified; DST-transition school
+calendars still require separate release verification.
+
+The dialog now requires explicit selection from the booked class's server-scoped
+roster. Archived/deleted students are excluded from that private snapshot and
+rechecked in the assignment transaction. Empty rosters still permit return.
+
+Remaining: physical phone/camera acceptance, configurable inventory and
+separately granted admin repair workflow. No production callable, rules, grants,
+database or deployment changes are authorized by this checkpoint.
 
 Use Flutter 3.38.9, Node 22, Java 21 and Chrome. From the repository root run:
 

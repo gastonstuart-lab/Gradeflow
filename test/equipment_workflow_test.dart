@@ -96,7 +96,6 @@ void main() {
                 context: context,
                 builder: (_) => const EquipmentCustodyDialog(
                   booking: booking,
-                  student: 'student-1',
                 ),
               );
             },
@@ -118,6 +117,28 @@ void main() {
       });
     });
   }
+
+  testWidgets('custody assignment requires an explicit class roster selection', (tester) async {
+    const booking=SharedEquipmentBooking(id:'roster-booking',date:'2026-12-10',periods:[1],
+      classId:'class-1',quantities:SharedEquipmentCounts(ipad:1,laptop:0),status:'collected',
+      roster:[SharedEquipmentStudent(id:'student-1',label:'First sample'),
+        SharedEquipmentStudent(id:'student-2',label:'Second sample')]);
+    Map<String,dynamic>? result;
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>TextButton(
+      onPressed:() async { result=await showDialog<Map<String,dynamic>>(context:context,
+        builder:(_)=>const EquipmentCustodyDialog(booking:booking)); },child:const Text('Open')))));
+    await tester.tap(find.text('Open'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Assign in class'));await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField),'GF-EQ:IPAD-01');
+    await tester.tap(find.text('Confirm'));await tester.pumpAndSettle();
+    expect(result,isNull);
+    expect(find.text('Choose a lead student from this class.'),findsOneWidget);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));await tester.pumpAndSettle();
+    await tester.tap(find.text('Second sample').last);await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));await tester.pumpAndSettle();
+    expect(result?['studentId'],'student-2');
+    expect(result?['action'],'assign');
+  });
 
   TestWidgetsFlutterBinding.ensureInitialized();
 

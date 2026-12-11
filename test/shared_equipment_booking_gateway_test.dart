@@ -13,6 +13,8 @@ void main() {
     'classId': 'class-1',
     'quantities': {'ipad': 10, 'laptop': 2},
     'status': 'reserved',
+    'roster':[{'id':'student-1','label':'Sample lead'}],
+    'items':[{'deviceId':'IPAD-01','state':'collected','overdue':true}],
   };
 
   test('day maps authoritative availability, open flag and own bookings', () async {
@@ -40,6 +42,8 @@ void main() {
     expect(day.slots.single.remaining.laptop, 2);
     expect(day.slots.single.bookingOpen, isTrue);
     expect(day.ownBookings.single.periods, [3, 4]);
+    expect(day.ownBookings.single.roster.single.id,'student-1');
+    expect(day.ownBookings.single.custody.single,'IPAD-01 · collected · overdue');
   });
 
   test('reserve sends a stable operation ID and mixed period quantities', () async {

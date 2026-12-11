@@ -33,6 +33,7 @@ class SharedEquipmentBooking {
     required this.quantities,
     required this.status,
     this.custody = const [],
+    this.roster = const [],
   });
   final String id;
   final String date;
@@ -41,6 +42,13 @@ class SharedEquipmentBooking {
   final SharedEquipmentCounts quantities;
   final String status;
   final List<String> custody;
+  final List<SharedEquipmentStudent> roster;
+}
+
+class SharedEquipmentStudent {
+  const SharedEquipmentStudent({required this.id, required this.label});
+  final String id;
+  final String label;
 }
 
 class SharedEquipmentDay {
@@ -167,11 +175,17 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       classId: _string(data['classId']),
       quantities: _counts(data['quantities']),
       status: _string(data['status']),
+      roster: _array(data['roster'] ?? []).map((raw) {
+        final student = _object(raw);
+        return SharedEquipmentStudent(
+            id: _string(student['id']), label: _string(student['label']));
+      }).toList(growable: false),
       custody: _array(data['items'] ?? []).map((raw) {
         final item = _object(raw);
         final student = item['studentId'];
         return '${_string(item['deviceId'])} · ${_string(item['state'])}'
-            '${student == null ? "" : " · ${_string(student)}"}';
+            '${student == null ? "" : " · ${_string(student)}"}'
+            '${item['overdue'] == true ? " · overdue" : ""}';
       }).toList(growable: false),
     );
   }
@@ -183,8 +197,11 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     return SharedEquipmentDay(
       date: _string(result['date']),
       bookingOpen: open,
-      slots: _array(result['slots']).map((v) => _slot(v, open)).toList(growable: false),
-      ownBookings: _array(result['bookings']).map(_booking).toList(growable: false),
+      slots: _array(result['slots'])
+          .map((v) => _slot(v, open))
+          .toList(growable: false),
+      ownBookings:
+          _array(result['bookings']).map(_booking).toList(growable: false),
     );
   }
 
@@ -224,7 +241,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     return _booking(result['booking']);
   }
 
-  Future<SharedEquipmentBooking> changeCustody(Map<String,dynamic> command,
+  Future<SharedEquipmentBooking> changeCustody(Map<String, dynamic> command,
       {required String operationId}) async {
     final result = await _send({...command, 'operationId': operationId});
     return _booking(result['booking']);

@@ -1,0 +1,64 @@
+# Equipment Centre: remaining live-release gates
+
+This continues the isolated #236/#238/#242/#243 work. It is an implementation and
+release plan, not permission to merge, deploy, provision accounts or touch live data.
+
+## Current boundary
+
+The real shared reservation/custody transport accepts only the dedicated local
+Auth and Firestore emulator project. It is not an exported production callable.
+A hosted UI preview therefore does not demonstrate shared live school bookings.
+The protected Home, Studio and academic release remains separate.
+
+## Next bounded implementation
+
+1. Add an isolated administrator inventory screen using verified hardware IDs,
+   resource types and unique charging slots. Keep teachers read-only on inventory.
+   Reject removing, retyping or quarantining equipment in custody without a
+   separately audited resolution; show existing future reservations affected by
+   a capacity reduction. Never silently cancel them or mark missing hardware returned.
+2. Use an explicit server-owned equipment-admin grant, distinct from teacher
+   booking access. No email prefixes, demo IDs or client role labels confer authority.
+   Test teacher denial, inactive/revoked admin denial and cross-school denial with
+   independent synthetic identities. Repair release must require actual condition
+   and slot verification and append an immutable audit event.
+3. Exercise camera/file capture with real printed hardware QR labels on the owner's
+   phone, including cancellation, denial, duplicate scans and manual fallback.
+   Keep QR payloads hardware-only. Browser phone-sized screenshots are not this test.
+
+## Production backend approval packet
+
+Before introducing a production transport, approve one exact implementation scope:
+
+- A school-scoped equipment namespace containing inventory/configuration, dated
+  eight-period ledgers, private owner bookings, per-device custody, operation
+  receipts and append-only events. Preserve teacher-owned class/student paths.
+- Named callable operations for owner day/availability, reservation/cancellation,
+  pickup/assignment/verified return, and separately authorized admin inventory/repair.
+  Derive UID from verified Auth; read active school membership and equipment grant
+  on every transaction. Revalidate class ownership and roster on custody changes.
+- Deny direct client writes to every equipment ledger, custody and audit document.
+  Return counts for school-wide availability and only the owner's booking/roster
+  data. No live staff grants, imports or data migration as a side effect of deployment.
+- Configure the actual school time zone, eight lesson boundaries, closed dates and
+  booking horizon. Test school-day/DST boundaries and the intended collection window
+  before publication. Keep all production registration off until that scope is approved.
+- Rehearse on a named isolated staging project with fictional teachers/classes and
+  verified inventory labels; prove independent-device synchronization, race/retry,
+  revocation, overdue/partial return and quarantine behavior there.
+
+## Publication sequence
+
+1. Save the exact candidate SHA, passing checks and recoverable rollback version.
+2. Owner reviews the consolidated Equipment design (#236) and integrated teacher/admin
+   staging flow; complete real-phone acceptance.
+3. Obtain explicit approval for the exact production backend/permission scope and
+   separately for merge/publication. Existing #241 routine-development delegation
+   does not authorize production permission expansion or activation.
+4. Provision only approved school grants/inventory, publish through the protected
+   release process, then verify a scoped synthetic live booking/return and the
+   Home/Planner/Classroom/Gradebook/Studio entry points before calling the release live.
+
+Rollback disables the equipment entry and production transport while retaining
+bookings, outstanding custody, receipts and audit history for recovery. It must
+never pretend outstanding devices have been returned or delete live school data.
