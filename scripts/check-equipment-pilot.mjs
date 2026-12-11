@@ -122,6 +122,9 @@ try {
   await a.screenshot({path:evidence+'/gradebook.png'});
   await navigate(a,'Whiteboard & PDF','Teaching Studio');
   await expect(a).toHaveURL(/whiteboard|studio/);
+  const studio=a.frameLocator('iframe[src*="/teaching-studio/"]');
+  await expect(studio.locator('canvas.interactive')).toBeVisible({timeout:45000});
+  console.log('PASS embedded Teaching Studio canvas loaded');
   await a.screenshot({path:evidence+'/studio.png'});
 } finally {
   for (const [i,context] of browser.contexts().entries()) {
