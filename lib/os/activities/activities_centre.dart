@@ -126,13 +126,16 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     }
   }
 
-  Widget _button(String label, VoidCallback? action, {IconData? icon, bool primary = false, Key? key}) {
+  Widget _button(String label, VoidCallback? action, {IconData? icon, bool primary = false, Key? key,
+      String? semanticLabel}) {
     final child = Row(mainAxisSize: MainAxisSize.min, children: [
       if (icon != null) ...[Icon(icon, size: 19), const SizedBox(width: 8)],
       Text(label),
     ]);
-    return primary ? FilledButton(key: key, onPressed: action, child: child)
-        : OutlinedButton(key: key, onPressed: action, child: child);
+    return Semantics(button: true, label: semanticLabel ?? label,
+      enabled: action != null, excludeSemantics: true, onTap: action,
+      child: primary ? FilledButton(key: key, onPressed: action, child: child)
+        : OutlinedButton(key: key, onPressed: action, child: child));
   }
   Widget _card(Widget child, {Color? border, Color? color}) => Container(
     padding: const EdgeInsets.all(18),
@@ -205,7 +208,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           for (final student in s.students)
             CheckboxListTile(value: !s.excluded.contains(student.studentId),
               title: Text(s.label(student.studentId)),
-              onChanged: (_) => s.toggleIncluded(student.studentId)),
+              onChanged: (_) {
+                s.toggleIncluded(student.studentId);
+                if (mounted) setState(() { _winner = null; _entrants = []; _rotation = 0; });
+              }),
         ]))),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
     ));
@@ -332,6 +338,19 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         key: const ValueKey('activity-start-selection'))),
       if (!canStart && !_busy) const Center(child: Text('No eligible entrants. Reset selections or change participants.')),
       const SizedBox(height: 14),
+      if (_winner != null && !_busy) ...[
+        _card(Center(child: Semantics(
+          container: true, label: 'Selected: ${label(_winner!)}', liveRegion: true,
+          excludeSemantics: true,
+          child: Column(children: [
+            const Text('SELECTED', style: TextStyle(color: _accent, fontWeight: FontWeight.bold, letterSpacing: 2)),
+            const SizedBox(height: 6),
+            Text(label(_winner!), textAlign: TextAlign.center,
+              style: TextStyle(color: _ink, fontSize: narrow ? 30 : 46, fontWeight: FontWeight.w900)),
+          ]),
+        )), border: _accent),
+        const SizedBox(height: 12),
+      ],
       if (wheel && pool.isNotEmpty)
         Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: narrow ? 340 : 520),
           child: AspectRatio(aspectRatio: 1, child: CustomPaint(
@@ -349,12 +368,16 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                 final variance = i < _raceOffsets.length ? _raceOffsets[i] : .5;
                 final position = isWinner ? progress : progress * (.66 + variance * .27);
                 return Container(height: laneHeight, decoration: BoxDecoration(
-                  color: const Color(0xff145173), borderRadius: BorderRadius.circular(10)),
-                  child: Stack(children: [
-                    Positioned(right: 5, top: compactRace ? 5 : 9, child: Icon(Icons.flag, color: Colors.white, size: compactRace ? 19 : 24)),
+                  gradient: const LinearGradient(colors: [Color(0xff17486a), Color(0xff126985), Color(0xff154e74)]),
+                  borderRadius: BorderRadius.circular(10)),
+                  child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Stack(children: [
+                    Positioned.fill(child: CustomPaint(painter: _WaterLanePainter())),
+                    Positioned(right: 0, top: 0, bottom: 0, width: 20,
+                      child: CustomPaint(painter: _FinishPainter())),
                     Positioned(left: (box.maxWidth - 45).clamp(0.0, double.infinity).toDouble() * position,
-                      top: 2, child: Text('🦆', style: TextStyle(fontSize: compactRace ? 22 : 28))),
-                  ]),
+                      top: 1, bottom: 1, width: compactRace ? 40 : 44,
+                      child: CustomPaint(painter: _DuckPainter(_palette[i % _palette.length]))),
+                  ])),
                 );
               })),
             ]),
@@ -365,14 +388,6 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       if (_activity == _Activity.draw && (_winner == null || _busy))
         _card(const Center(child: Padding(padding: EdgeInsets.all(40),
           child: Icon(Icons.casino_rounded, size: 100, color: _accent)))),
-      const SizedBox(height: 20),
-      if (_winner != null && !_busy)
-        _card(Center(child: Column(children: [
-          const Text('SELECTED', style: TextStyle(color: _accent, fontWeight: FontWeight.bold, letterSpacing: 2)),
-          const SizedBox(height: 8),
-          Text(label(_winner!), textAlign: TextAlign.center,
-            style: TextStyle(color: _ink, fontSize: narrow ? 36 : 58, fontWeight: FontWeight.w900)),
-        ])), border: _accent),
 
     ]);
   }
@@ -402,10 +417,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     for (var i = 0; i < s.teams.length; i++) Padding(padding: const EdgeInsets.only(bottom: 12),
       child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
         SizedBox(width: narrow ? 125 : 240, child: Text('Team ${i + 1}', style: const TextStyle(color: _ink, fontSize: 28, fontWeight: FontWeight.bold))),
-        Text('${s.scores[i]}', style: const TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900)),
+        Semantics(container: true, label: 'Team ${i + 1} score: ${s.scores[i]}', excludeSemantics: true,
+          child: Text('${s.scores[i]}', style: const TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900))),
         if (!_project) ...[
           _button('−1', () => s.score(i, -1)),
-          _button('+1', () => s.score(i, 1), primary: true),
+          _button('+1', () => s.score(i, 1), primary: true, semanticLabel: 'Add one point to team ${i + 1}'),
           _button('+5', () => s.score(i, 5)),
         ],
       ]), border: _palette[i % _palette.length])),
@@ -475,4 +491,56 @@ class _WheelPainter extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant _WheelPainter oldDelegate) => true;
+}
+
+/// Vector art avoids missing emoji glyphs on projectors and browsers.
+class _DuckPainter extends CustomPainter {
+  const _DuckPainter(this.team);
+  final Color team;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 48, size.height / 40);
+    final p = Paint()..isAntiAlias = true;
+    canvas.drawOval(const Rect.fromLTWH(2,32,43,5), p..color = const Color(0x6607192c));
+    canvas.drawOval(const Rect.fromLTWH(2,16,36,19), p..color = const Color(0xffffcc32));
+    canvas.drawCircle(const Offset(32,13), 10, p..color = const Color(0xffffdf59));
+    canvas.drawOval(const Rect.fromLTWH(37,12,11,6), p..color = const Color(0xfff48b26));
+    canvas.drawCircle(const Offset(35,10), 2, p..color = const Color(0xff172335));
+    canvas.drawOval(const Rect.fromLTWH(9,21,18,10), p..color = const Color(0xffedaa15));
+    canvas.drawOval(const Rect.fromLTWH(24,4,15,6), p..color = team);
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(covariant _DuckPainter oldDelegate) => oldDelegate.team != team;
+}
+class _WaterLanePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = const Color(0x339eeaff)..strokeWidth = 1.3
+      ..style = PaintingStyle.stroke;
+    for (double x = -14; x < size.width; x += 45) {
+      final y = size.height * .68;
+      final wave = Path()..moveTo(x,y)..quadraticBezierTo(x+10,y-5,x+20,y)
+        ..quadraticBezierTo(x+30,y+5,x+40,y);
+      canvas.drawPath(wave,p);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _WaterLanePainter oldDelegate) => false;
+}
+class _FinishPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    const unit = 10.0;
+    final p = Paint();
+    for (var y = 0; y * unit < size.height; y++) {
+      for (var x = 0; x < 2; x++) {
+        canvas.drawRect(Rect.fromLTWH(x*unit,y*unit,unit,unit),
+          p..color = (x+y).isEven ? Colors.white : const Color(0xff172335));
+      }
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _FinishPainter oldDelegate) => false;
 }

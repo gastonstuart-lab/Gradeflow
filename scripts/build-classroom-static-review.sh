@@ -19,4 +19,7 @@ flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --target li
   --dart-define=GRADEFLOW_SYNTHETIC_REVIEW_ONLY=true \
   --dart-define=GRADEFLOW_STUDIO_RELEASE="$(git rev-parse HEAD)"
 sed -i '/<meta name="google-signin-client_id"/d' build/web/index.html
+bash scripts/build-activities-review.sh build/activities-review /activities-preview/
+mkdir -p build/web/activities-preview
+cp -a build/activities-review/. build/web/activities-preview/
 bash scripts/package-classroom-preview.sh
