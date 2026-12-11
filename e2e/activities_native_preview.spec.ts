@@ -12,6 +12,26 @@ test('native Activities projector and mobile flow with fictional roster', async 
   await page.goto('/');
   await page.waitForSelector('flt-semantics-host', {state:'attached', timeout:25000});
   await expect(button('Team builder')).toBeVisible();
+  // Semantics can exist while CanvasKit fails to draw every text glyph.
+  // Check actual rendered pixels inside the tile, not just accessible labels.
+  const tile = await button('Team builder').screenshot();
+  const inkPixels = await page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width; canvas.height = image.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const y = Math.floor(image.height * 0.45);
+    const pixels = ctx.getImageData(0, y, image.width, image.height-y).data;
+    let count = 0;
+    for (let i=0; i<pixels.length; i+=4) {
+      if (pixels[i]>200 && pixels[i+1]>200 && pixels[i+2]>200 && pixels[i+3]>240) count++;
+    }
+    return count;
+  }, tile.toString('base64'));
+  expect(inkPixels, 'Activity title must visibly render in the canvas').toBeGreaterThan(35);
   await page.screenshot({path:info.outputPath('01-hub.png')});
   await button('Team builder').click();
   await button('Randomise').click();

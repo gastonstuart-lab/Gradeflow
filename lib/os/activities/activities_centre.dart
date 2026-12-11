@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_session.dart';
 
 const _ink = Color(0xffeef6ff);
@@ -156,7 +157,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: s,
     builder: (context, _) => Theme(
-      data: ThemeData.dark(useMaterial3: true).copyWith(
+      data: ThemeData(brightness: Brightness.dark, useMaterial3: true,
+        fontFamily: appFontFamily).copyWith(
         colorScheme: const ColorScheme.dark(primary: _accent, onPrimary: _bg, surface: _panel,
           onSurface: _ink, outline: Color(0xff476279))),
       child: ColoredBox(color: _bg, child: LayoutBuilder(builder: (context, constraints) {
@@ -478,7 +480,8 @@ class _WheelPainter extends CustomPainter {
       canvas.translate(c.dx, c.dy);
       canvas.rotate(start + sweep / 2);
       final text = TextPainter(text: TextSpan(text: labels[i], style: TextStyle(
-        color: Colors.white, fontWeight: FontWeight.bold, fontSize: labels.length > 18 ? 10 : 15)),
+        color: Colors.white, fontFamily: appFontFamily,
+        fontWeight: FontWeight.bold, fontSize: labels.length > 18 ? 10 : 15)),
         maxLines: 1, ellipsis: '…', textDirection: TextDirection.ltr)..layout(maxWidth: r * .68);
       text.paint(canvas, Offset(r * .24, -text.height / 2));
       canvas.restore();

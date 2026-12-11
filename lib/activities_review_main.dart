@@ -1,6 +1,7 @@
 // Isolated fictional preview: no Firebase, authentication, storage or real records.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/os/activities/activity_session.dart';
 import 'package:gradeflow/os/activities/activities_centre.dart';
@@ -28,7 +29,7 @@ class _ActivitiesReviewState extends State<_ActivitiesReview> {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'InstructOS Activities · fictional preview',
-    theme: ThemeData.dark(useMaterial3: true),
+    theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: appFontFamily),
     home: Scaffold(
       backgroundColor: const Color(0xff0a1422),
       appBar: AppBar(title: const Text('Presenter · Activities preview'),
