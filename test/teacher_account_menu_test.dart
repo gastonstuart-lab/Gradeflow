@@ -82,14 +82,24 @@ void main() {
     expect(find.text('Sign out'), findsNothing);
 
     final surfaces = find.byKey(const ValueKey('workspace-surface-styles'));
+    // ListView builds distant children lazily; scroll to build the section
+    // before calling ensureVisible or interacting with its controls.
+    await tester.scrollUntilVisible(
+      surfaces, 200, scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(surfaces);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Home and workspace surfaces'));
+    expect(surfaces, findsOneWidget);
+    await tester.tap(find.text('Home and workspace surfaces').hitTestable());
     await tester.pumpAndSettle();
     final glass = find.byKey(const ValueKey('surface-style-Home content cards-glass'));
+    await tester.scrollUntilVisible(
+      glass, 150, scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(glass);
     await tester.pumpAndSettle();
-    await tester.tap(glass);
+    expect(glass.hitTestable(), findsOneWidget);
+    await tester.tap(glass.hitTestable());
     await tester.pumpAndSettle();
     expect(appearance.homeCardsStyle, 'glass');
     expect(appearance.background, 'boxes');
