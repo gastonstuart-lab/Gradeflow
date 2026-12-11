@@ -695,4 +695,44 @@ void main() {
       expect(find.text('PRESENTER HOME'), findsOneWidget);
     });
   });
+  testWidgets('Activities entry uses one compact toolbar and respects workspace wallpaper', (tester) async {
+    tester.view.physicalSize = const Size(1280,720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final user = _teacher('teacher-a');
+    final auth = _PresenterTestAuth(user);
+    final controller = GradeFlowOSController()..bindSelectionToUser(user.userId);
+    controller.enterPresenterMode(returnRoute: AppRoutes.osHome, classId:'c1');
+    final appearance = TeacherAppearanceController()..setBackground('boxes');
+    final router = GoRouter(initialLocation: '${AppRoutes.osTeach}?tool=activities', routes: [
+      GoRoute(path: AppRoutes.osTeach, builder: (_,state) => GradeFlowOSShell(
+        teachMode:true, child: TeachSurface(openActivities:state.uri.queryParameters['tool']=='activities'))),
+      GoRoute(path: AppRoutes.osHome, builder: (_,__) => const Scaffold(body:Text('Presenter Home landing'))),
+    ]);
+    addTearDown(() {router.dispose(); controller.dispose(); auth.dispose(); appearance.dispose();});
+    await tester.pumpWidget(_appHarness(router:router, controller:controller, auth:auth,
+      appearance:appearance, classService:_PresenterTestClassService([_sampleClass('c1',user.userId)])));
+    await tester.pumpAndSettle();
+    expect(find.text('Activities Centre'), findsOneWidget);
+    expect(find.byKey(const ValueKey('teach-workspace-wallpaper')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const ValueKey('teach-compact-toolbar'))).height,48);
+    expect(tester.getBottomRight(find.byKey(const ValueKey('activities-background'))).dy,lessThanOrEqualTo(720));
+    await tester.tap(find.byKey(const ValueKey('teach-tool-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('teach-menu-timer')));
+    await tester.pumpAndSettle();
+    expect(find.text('Classroom timer'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('teach-tool-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('teach-menu-groups')));
+    await tester.pumpAndSettle();
+    expect(find.text('Activities Centre'), findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.tap(find.byKey(const ValueKey('teach-toolbar-home-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Presenter Home landing'),findsOneWidget);
+    expect(controller.presenterMode,isTrue);
+  });
+
 }

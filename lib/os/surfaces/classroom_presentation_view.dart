@@ -297,9 +297,10 @@ class _ClassroomPresentationViewState extends State<ClassroomPresentationView> {
 
 // One timer state shared by the classroom toolbar and presentation route.
 class ClassroomTimer extends StatefulWidget {
-  const ClassroomTimer({super.key, this.fullPage = false, this.embedded = false});
+  const ClassroomTimer({super.key, this.fullPage = false, this.embedded = false, this.workspaceWallpaper = false});
   final bool fullPage;
   final bool embedded;
+  final bool workspaceWallpaper;
 
   @override
   State<ClassroomTimer> createState() => ClassroomTimerState();
@@ -616,10 +617,12 @@ class ClassroomTimerState extends State<ClassroomTimer> {
     };
     final warning = remaining <= 10 ? const Color(0xffff5252)
         : remaining <= 30 ? const Color(0xffffb648) : accent;
+    final inheritedWallpaper = widget.embedded && widget.workspaceWallpaper;
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: inheritedWallpaper ? Colors.transparent : background,
       appBar: AppBar(
-        backgroundColor: background,
+        toolbarHeight: widget.embedded ? 40 : kToolbarHeight,
+        backgroundColor: inheritedWallpaper ? background.withValues(alpha: .72) : background,
         foregroundColor: Colors.white,
         title: const Text('Classroom timer'),
         automaticallyImplyLeading: !widget.embedded,
@@ -647,7 +650,8 @@ class ClassroomTimerState extends State<ClassroomTimer> {
       ),
       body: Container(
         decoration: BoxDecoration(
-          gradient: RadialGradient(center: Alignment.topCenter, radius: 1.2, colors: [glow, background]),
+          gradient: RadialGradient(center: Alignment.topCenter, radius: 1.2, colors: inheritedWallpaper
+            ? [glow.withValues(alpha: .46), background.withValues(alpha: .58)] : [glow, background]),
         ),
         child: LayoutBuilder(
           builder: (context, bounds) {

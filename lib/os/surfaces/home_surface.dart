@@ -617,7 +617,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
             controller.rememberSelectedClass(primaryClass.classId);
             controller.setSurface(OSSurface.teach, classId: primaryClass.classId);
           }
-          context.go(AppRoutes.osTeach);
+          context.go('${AppRoutes.osTeach}?tool=activities');
         },
         onExitPresenter: () {
           final restoreRoute = controller.exitPresenterMode();
@@ -7885,8 +7885,8 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.timer_outlined,
                         iconBg: const Color(0xFFEEF2FF),
                         iconFg: const Color(0xFF4338CA),
-                        title: 'Timer, picker & poll',
-                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        title: 'Timer & quick tools',
+                        subtitle: 'Countdown, classroom poll & tools',
                         badge: '1m · 3m · 5m',
                         onTap: onOpenTools,
                       ),
@@ -7905,9 +7905,9 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.groups_rounded,
                         iconBg: const Color(0xFFFEF3C7),
                         iconFg: const Color(0xFFB45309),
-                        title: 'Groups & quick poll',
-                        subtitle: 'Random pairs & live classroom vote',
-                        badge: 'Pairs · Vote',
+                        title: 'Activities Centre',
+                        subtitle: 'Name wheel, races & classroom games',
+                        badge: 'Wheel · Race',
                         onTap: onOpenScreensaver,
                       ),
                     ][i],
@@ -7940,8 +7940,8 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.timer_outlined,
                         iconBg: const Color(0xFFEEF2FF),
                         iconFg: const Color(0xFF4338CA),
-                        title: 'Timer, picker & poll',
-                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        title: 'Timer & quick tools',
+                        subtitle: 'Countdown, classroom poll & tools',
                         badge: '1m · 3m · 5m',
                         onTap: onOpenTools,
                       ),
@@ -7973,9 +7973,9 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.groups_rounded,
                         iconBg: const Color(0xFFFEF3C7),
                         iconFg: const Color(0xFFB45309),
-                        title: 'Groups & quick poll',
-                        subtitle: 'Random pairs & live classroom vote',
-                        badge: 'Pairs · Vote',
+                        title: 'Activities Centre',
+                        subtitle: 'Name wheel, races & classroom games',
+                        badge: 'Wheel · Race',
                         onTap: onOpenScreensaver,
                       ),
                     ),
