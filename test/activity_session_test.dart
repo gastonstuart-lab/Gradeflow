@@ -1,0 +1,38 @@
+import 'dart:math';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/models/student.dart';
+import 'package:gradeflow/os/activities/activity_session.dart';
+
+void main() {
+  final roster = List.generate(15, (i) => Student(studentId: 'id$i',
+    chineseName: '測試$i', englishFirstName: i < 2 ? 'Alex' : 'Demo$i',
+    englishLastName: '', seatNo: '${i + 1}', classId: 'fictional',
+    createdAt: DateTime(2026), updatedAt: DateTime(2026)));
+  test('English-first labels, duplicate names and balanced teams', () {
+    final s = ActivitySession(roster, random: Random(3));
+    expect(s.label('id0'), 'Alex');
+    expect(s.label('id1'), 'Alex');
+    s.makeTeams(4);
+    expect(s.teams.map((t) => t.length), [4,4,4,3]);
+    expect(s.teams.expand((t) => t).toSet().length, 15);
+    s.score(0, 5);
+    expect(s.scores.first, 5);
+    s.setNames(ActivityNames.numbers);
+    expect(s.label('id0'), 'Student 1');
+    expect(s.scores.first, 5);
+    s.dispose();
+  });
+  test('selection without replacement, exclusions and speaking order', () {
+    final s = ActivitySession(roster, random: Random(4));
+    s.toggleIncluded('id0');
+    final picked = List.generate(14, (_) => s.draw());
+    expect(picked.toSet().length, 14);
+    expect(picked, isNot(contains('id0')));
+    expect(s.draw(), isNull);
+    s.resetPicks();
+    expect(s.candidates.length, 14);
+    s.makeOrder();
+    expect(s.order.toSet(), s.eligible.toSet());
+    s.dispose();
+  });
+}

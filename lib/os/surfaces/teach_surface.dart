@@ -18,7 +18,8 @@
 ///   - Teaching mode toolbar
 
 import 'dart:async';
-import 'dart:math' as math;
+import 'package:gradeflow/os/activities/activity_session.dart';
+import 'package:gradeflow/os/activities/activities_centre.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -43,6 +44,8 @@ class TeachSurface extends StatefulWidget {
 class _TeachSurfaceState extends State<TeachSurface> {
   _TeachTool _activeTool = _TeachTool.timer;
   String? _observedClassId;
+  String? _observedOwner;
+  ActivitySession? _activities;
   bool _loadingContext = false;
   String? _contextError;
   Class? _activeClass;
@@ -67,8 +70,12 @@ class _TeachSurfaceState extends State<TeachSurface> {
     super.didChangeDependencies();
     final activeClassId =
         Provider.of<GradeFlowOSController>(context).activeClassId;
-    if (_observedClassId == activeClassId) return;
+    final owner = context.watch<AuthService?>()?.currentUser?.userId;
+    if (_observedClassId == activeClassId && _observedOwner == owner) return;
     _observedClassId = activeClassId;
+    _observedOwner = owner;
+    _activities?.dispose();
+    _activities = null;
     if (activeClassId == null || activeClassId.trim().isEmpty) {
       _loadingContext = false;
       _contextError = null;
@@ -82,13 +89,14 @@ class _TeachSurfaceState extends State<TeachSurface> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        unawaited(_loadTeachContext(activeClassId));
+        unawaited(_loadTeachContext(activeClassId, owner));
       }
     });
   }
 
   @override
   void dispose() {
+    _activities?.dispose();
     _pollQuestionCtrl.dispose();
     super.dispose();
   }
@@ -148,7 +156,8 @@ class _TeachSurfaceState extends State<TeachSurface> {
     );
   }
 
-  Future<void> _loadTeachContext(String? classId) async {
+  Future<void> _loadTeachContext(String? classId, String? owner) async {
+    if (!mounted || _observedClassId != classId || _observedOwner != owner) return;
     if (classId == null || classId.trim().isEmpty) {
       if (!mounted) return;
       setState(() {
@@ -183,18 +192,20 @@ class _TeachSurfaceState extends State<TeachSurface> {
 
       await studentService.loadStudents(classId);
 
-      if (!mounted || _observedClassId != classId) return;
+      if (!mounted || _observedClassId != classId || _observedOwner != owner) return;
       setState(() {
         _loadingContext = false;
         _activeClass = classItem;
-        _roster = List<Student>.from(studentService.students);
+        _roster = studentService.students.where((student) => student.classId == classId).toList();
+        _activities?.dispose();
+        _activities = ActivitySession(_roster);
         _contextError = classItem == null
             ? 'We could not restore the selected class for Teach Mode.'
             : null;
       });
     } catch (e) {
       debugPrint('Teach Mode failed to load class context: $e');
-      if (!mounted || _observedClassId != classId) return;
+      if (!mounted || _observedClassId != classId || _observedOwner != owner) return;
       setState(() {
         _loadingContext = false;
         _activeClass = null;
@@ -255,9 +266,9 @@ class _TeachSurfaceState extends State<TeachSurface> {
       case _TeachTool.timer:
         return const ClassroomTimer(fullPage: true, embedded: true);
       case _TeachTool.groups:
-        return _GroupPickerTool(
-          key: ValueKey('teach-groups-${_activeClass!.classId}'),
-          studentNames: _roster.map(_displayStudentName).toList(),
+        return ActivitiesCentre(
+          key: ValueKey('teach-activities-${_activeClass!.classId}'),
+          session: _activities!,
         );
       case _TeachTool.seating:
         return _TeachSeatingTool(
@@ -326,16 +337,7 @@ class _TeachSurfaceState extends State<TeachSurface> {
       ? const ['Yes', 'No']
       : const ['A', 'B', 'C', 'D'];
 
-  static String _displayStudentName(Student student) {
-    final chinese = student.chineseName.trim();
-    if (chinese.isNotEmpty) return chinese;
 
-    final english = student.englishFullName.trim();
-    if (english.isNotEmpty) return english;
-
-    final fallback = student.englishFirstName.trim();
-    return fallback.isNotEmpty ? fallback : 'Student';
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -442,8 +444,8 @@ class _TeachToolbar extends StatelessWidget {
                     onTap: onToolSelected,
                   ),
                   _ToolButton(
-                    icon: Icons.group_rounded,
-                    label: 'Groups',
+                    icon: Icons.games_outlined,
+                    label: 'Activities',
                     tool: _TeachTool.groups,
                     active: activeTool,
                     onTap: onToolSelected,
@@ -844,183 +846,6 @@ class _TeachSeatingTool extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// GROUP PICKER TOOL
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _GroupPickerTool extends StatefulWidget {
-  const _GroupPickerTool({
-    super.key,
-    required this.studentNames,
-  });
-
-  final List<String> studentNames;
-
-  @override
-  State<_GroupPickerTool> createState() => _GroupPickerToolState();
-}
-
-class _GroupPickerToolState extends State<_GroupPickerTool> {
-  int _groupSize = 3;
-  List<List<String>> _groups = [];
-
-  void _generateGroups() {
-    if (widget.studentNames.isEmpty) return;
-    final shuffled = List<String>.from(widget.studentNames)
-      ..shuffle(math.Random());
-    final groups = <List<String>>[];
-    for (int i = 0; i < shuffled.length; i += _groupSize) {
-      groups.add(shuffled.sublist(
-        i,
-        (i + _groupSize).clamp(0, shuffled.length),
-      ));
-    }
-    setState(() => _groups = groups);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canGenerate = widget.studentNames.isNotEmpty;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                'Group Size',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFF9BA8BB),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Row(
-                children: [2, 3, 4, 5].map((n) {
-                  final sel = n == _groupSize;
-                  return GestureDetector(
-                    onTap: () => setState(() => _groupSize = n),
-                    child: AnimatedContainer(
-                      duration: OSMotion.fast,
-                      margin: const EdgeInsets.only(right: 6),
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: sel
-                            ? OSColors.teachAccent.withValues(alpha: 0.18)
-                            : Colors.white.withValues(alpha: 0.06),
-                        borderRadius: OSRadius.mdBr,
-                        border: Border.all(
-                          color:
-                              sel ? OSColors.teachAccent : Colors.transparent,
-                        ),
-                      ),
-                      child: Center(
-                        child: Text(
-                          '$n',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: sel
-                                ? OSColors.teachAccent
-                                : Colors.white.withValues(alpha: 0.6),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: canGenerate ? _generateGroups : null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: canGenerate
-                        ? OSColors.teachAccent
-                        : Colors.white.withValues(alpha: 0.08),
-                    borderRadius: OSRadius.pillBr,
-                  ),
-                  child: Text(
-                    'Randomise',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: canGenerate
-                          ? OSColors.teachBg
-                          : Colors.white.withValues(alpha: 0.5),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: _groups.isEmpty
-                ? Center(
-                    child: Text(
-                      widget.studentNames.isEmpty
-                          ? 'No student names are available for this class yet'
-                          : 'Tap Randomise to generate groups',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.white.withValues(alpha: 0.4),
-                      ),
-                    ),
-                  )
-                : Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: _groups.asMap().entries.map((entry) {
-                      return Container(
-                        width: 140,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.05),
-                          borderRadius: OSRadius.lgBr,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.1),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Group ${entry.key + 1}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: OSColors.teachAccent,
-                                letterSpacing: 0,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            for (final name in entry.value)
-                              Text(
-                                name,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: Colors.white,
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                  ),
-          ),
-        ],
       ),
     );
   }

@@ -6,6 +6,8 @@ import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/os/surfaces/planner_surface.dart';
 import 'package:gradeflow/models/student.dart';
+import 'package:gradeflow/os/activities/activity_session.dart';
+import 'package:gradeflow/os/activities/activities_centre.dart';
 import 'package:gradeflow/models/seating_layout.dart';
 import 'package:gradeflow/os/surfaces/classroom_surface.dart';
 import 'package:gradeflow/components/home/approved_teacher_home.dart';
@@ -218,6 +220,7 @@ Future<void> main() async {
     ],
   );
 
+  final activitySession = ActivitySession(List<Student>.from(students.students));
   final presentationObserver = _PreviewPresentationObserver();
   final router = GoRouter(
     observers: [presentationObserver],
@@ -252,6 +255,14 @@ Future<void> main() async {
             onAttention: () => unavailable(context, 'Attention centre'),
             onAssistant: () => unavailable(context, 'Assistant'),
           ),
+        ),
+      ),
+      GoRoute(
+        path: '/preview/activities',
+        builder: (context, state) => Scaffold(
+          appBar: AppBar(title: const Text('Activities · fictional roster'),
+            leading: BackButton(onPressed: () => context.go('/preview/home'))),
+          body: ActivitiesCentre(session: activitySession),
         ),
       ),
       GoRoute(
