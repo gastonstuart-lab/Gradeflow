@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      REVIEW_MAIN: 'e8f132879402abac507ebe89e046afd5addfe4c9'
+      REVIEW_MAIN: '42570a8048ffa16bef124ac583a26e6d556a1e0c'
       REVIEW_EQUIPMENT: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4

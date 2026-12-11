@@ -1,5 +1,5 @@
 /** Isolated Equipment pilot. Not exported from functions/src/index.ts. */
-import {changeCustody, CustodyCommand, withPhysicalHolds} from "./equipment_pilot_custody";
+import {changeCustody, CustodyCommand, withPhysicalHolds, schoolClock} from "./equipment_pilot_custody";
 import {AdminResponse, parseAdminCommand, runAdminCommand} from "./equipment_pilot_admin";
 import {categoriesFor, ResourceCategory} from "./equipment_pilot_catalog";
 import {createHash} from "node:crypto";
@@ -13,6 +13,7 @@ import {
 } from "./equipment_reservations";
 
 export const PILOT_PROJECT = "demo-gradeflow-equipment";
+export const EQUIPMENT_STAGING_PROJECT = "gradeflow-staging-20261204";
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 function fail(code: "invalid" | "denied" | "conflict" | "capacity", message: string): never {
@@ -170,20 +171,117 @@ function slotState(data:DocumentData|undefined, schoolId:string, day:string, per
   return {slot,capacity,bookings};
 }
 
-/** Only accepts verified Auth-emulator ID tokens, and can only use the dedicated local project. */
-export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()) {
+function assertLocalPilot(app:App):void {
   if (app.options.projectId !== PILOT_PROJECT ||
       process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:18186" ||
       process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:19096")
     throw new Error("Equipment pilot must run on its dedicated local emulators.");
-  const db = getFirestore(app);
-  return async (token: string | undefined, raw:unknown):Promise<Response> => {
-    if (!token) fail("denied","Sign in is required.");
-    let uid:string;
-    try { uid = id((await getAuth(app).verifyIdToken(token,true)).uid); }
-    catch { return fail("denied","Sign in is required."); }
+}
+
+/** Pure fail-closed guard. Never accepts an arbitrary project or emulator. */
+export function equipmentStagingPermitted(projectId:unknown,env:Record<string,string|undefined>):boolean {
+  return projectId===EQUIPMENT_STAGING_PROJECT &&
+    env.GCLOUD_PROJECT===EQUIPMENT_STAGING_PROJECT &&
+    (env.GOOGLE_CLOUD_PROJECT===undefined||env.GOOGLE_CLOUD_PROJECT===EQUIPMENT_STAGING_PROJECT) &&
+    env.GRADEFLOW_EQUIPMENT_STAGING_ENABLED==="true" &&
+    env.FIRESTORE_EMULATOR_HOST===undefined && env.FIREBASE_AUTH_EMULATOR_HOST===undefined &&
+    env.FUNCTIONS_EMULATOR===undefined;
+}
+function assertStaging(app:App):void {
+  if(!equipmentStagingPermitted(app.options.projectId,process.env))
+    fail("denied","Equipment staging is not enabled on this project.");
+}
+async function verifiedUid(app:App,token:string|undefined):Promise<string> {
+  if (!token) fail("denied","Sign in is required.");
+  try { return id((await getAuth(app).verifyIdToken(token,true)).uid); }
+  catch { return fail("denied","Sign in is required."); }
+}
+function stagingInventory(config:DocumentData|undefined):EquipmentQuantities {
+  if(config?.equipmentStagingFixture!==true)
+    fail("denied","Fictional staging inventory is required.");
+  return verifiedInventory(config);
+}
+
+/** Only accepts verified Auth-emulator ID tokens on the dedicated local project. */
+export function isolatedEquipmentPilot(app:App,clock:()=>Date=()=>new Date()) {
+  assertLocalPilot(app);
+  return async (token:string|undefined,raw:unknown):Promise<Response>=>{
+    assertLocalPilot(app);
+    return runEquipment(app,await verifiedUid(app,token),raw,clock,false);
+  };
+}
+
+type StagingContext={schoolKey:string;teacher:boolean;administrator:boolean;schoolToday:string};
+type StagingResponse=Response|StagingContext;
+
+/** Derive school from current membership; never trust school, UID, or role in input. */
+async function runStagingProtocol(app:App,uid:string,raw:unknown,clock:()=>Date):Promise<StagingResponse>{
+  const incoming=record(raw);
+  if(incoming.expectedUid!==uid) fail("denied","Account changed. Reopen Equipment Centre.");
+  const {expectedUid: _expectedUid,...input}=incoming;
+  if(Object.hasOwn(input,"schoolKey")||Object.hasOwn(input,"teacherId")||
+     Object.hasOwn(input,"adminId")||Object.hasOwn(input,"uid")||Object.hasOwn(input,"role"))
+    fail("invalid","Identity is supplied by the server.");
+  const db=getFirestore(app);
+  const accessRef=db.collection("communicationAccess").doc(uid);
+  const context=await db.runTransaction(async tx=>{
+    const membership=(await tx.get(accessRef)).data();
+    if(membership?.active!==true||membership.equipmentStagingFixture!==true||
+       !["teacher","admin","deptLead"].includes(membership.role))
+      fail("denied","Active fictional school membership is required.");
+    const schoolKey=id(membership.schoolKey);
+    const root=db.collection("schools").doc(schoolKey);
+    const [teacher,admin,configSnap]=await Promise.all([
+      tx.get(root.collection("equipmentPilotGrants").doc(uid)),
+      tx.get(root.collection("equipmentPilotAdminGrants").doc(uid)),
+      tx.get(root.collection("equipmentPilot").doc("config"))]);
+    const config=configSnap.data();
+    stagingInventory(config);
+    const teacherAllowed=teacher.data()?.active===true&&teacher.data()?.teacherId===uid;
+    const adminAllowed=["admin","deptLead"].includes(membership.role)&&
+      admin.data()?.active===true&&admin.data()?.adminId===uid;
+    if(!teacherAllowed&&!adminAllowed) fail("denied","Equipment staging grant is required.");
+    return {schoolKey,teacher:teacherAllowed,administrator:adminAllowed,
+      schoolToday:schoolClock(config!,clock()).day};
+  });
+  if(input.action==="context"){
+    assertKeys(input,["action"]);
+    return context;
+  }
+  // The transaction rechecks membership, fixture marker, grant and config on
+  // every operation, including exact retries after a lost response.
+  // An expected school is only a session fence, never an authority. A
+  // school reassignment cannot silently redirect an outstanding operation.
+  if(input.expectedSchool!==context.schoolKey)
+    fail("denied","School access changed. Reopen Equipment Centre.");
+  const {expectedSchool: _expectedSchool,...operation}=input;
+  return runEquipment(app,uid,{...operation,schoolKey:context.schoolKey},clock,true);
+}
+
+/** Authenticated staging implementation. Not registered in the production entry. */
+export function stagingEquipmentPilot(app:App,clock:()=>Date=()=>new Date()){
+  assertStaging(app);
+  return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
+    assertStaging(app);
+    return runStagingProtocol(app,await verifiedUid(app,token),raw,clock);
+  };
+}
+
+/** Test the same staging protocol using real emulator Auth and Firestore only. */
+export function isolatedEquipmentStagingProtocol(app:App,clock:()=>Date=()=>new Date()){
+  assertLocalPilot(app);
+  return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
+    assertLocalPilot(app);
+    return runStagingProtocol(app,await verifiedUid(app,token),raw,clock);
+  };
+}
+
+async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
+  staging:boolean):Promise<Response>{
+    const db=getFirestore(app);
+    const verify=staging?stagingInventory:verifiedInventory;
     const admin = parseAdminCommand(raw);
-    if (admin) return runAdminCommand(db,uid,admin,clock(),verifiedInventory);
+    if (admin) return runAdminCommand(db,uid,admin,clock(),verify,staging);
     const c = command(raw);
     const root = db.collection("schools").doc(c.schoolKey);
     const configRef = root.collection("equipmentPilot").doc("config");
@@ -195,11 +293,12 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
         tx.get(accessRef),tx.get(grantRef),tx.get(configRef)]);
       const membership = access.data();
       if (membership?.active !== true || membership.schoolKey !== c.schoolKey ||
+          (staging && membership.equipmentStagingFixture !== true) ||
           !["teacher","deptLead","admin"].includes(membership.role) ||
           grant.data()?.active !== true || grant.data()?.teacherId !== uid)
         fail("denied","Active equipment pilot school access is required.");
       const config = configSnap.data();
-      const capacity = verifiedInventory(config);
+      const capacity = verify(config);
       const held=await tx.get(root.collection("equipmentPilotCustody").limit(PILOT_MAX_ITEMS+1));
       if(held.size>PILOT_MAX_ITEMS) fail("conflict","Custody exceeds pilot inventory.");
       const holds=held.docs.map(d=>d.data());
@@ -317,5 +416,4 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
         {teacherId:uid,bookingId,action:c.action,at:FieldValue.serverTimestamp()});
       return {booking,replayed:false};
     });
-  };
 }

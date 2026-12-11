@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:gradeflow/components/gradeflow_launch_experience.dart';
 import 'package:gradeflow/config/gradeflow_product_config.dart';
 import 'package:gradeflow/config/planner_v2_staging_safety.dart';
+import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/config/gradeflow_live_v2_release.dart';
 import 'package:gradeflow/config/planner_v2_firebase_config.dart';
@@ -30,6 +31,12 @@ void main() async {
   if (kIsWeb) {
     // Makes the web app accessible (and allows Playwright to use role/text selectors).
     RendererBinding.instance.ensureSemantics();
+  }
+
+  if (EquipmentStagingSafety.enabled &&
+      (!EquipmentStagingSafety.routeAvailable || !PlannerV2FirebaseConfig.stagingConfigured)) {
+    runApp(const _PlannerV2StagingBlocked(reason:'Equipment staging requires the dedicated staging project and HTTPS origin.'));
+    return;
   }
 
   if (GradeFlowExistingProjectPreview.syntheticOnly &&

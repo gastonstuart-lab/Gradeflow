@@ -1,10 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/os/surfaces/shared_equipment_admin_panel.dart';
 import 'package:gradeflow/services/shared_equipment_labels.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 
 void main() {
+  test('equipment staging requires an exact isolated HTTPS project and mode', () {
+    bool allowed({bool enabled=true,bool staging=true,bool preview=false,bool synthetic=false,
+      bool live=false,bool emulator=false,bool isWeb=true,
+      String project='gradeflow-staging-20261204',String origin='https://gradeflow-staging-20261204.web.app'}) =>
+      EquipmentStagingSafety.permitted(enabled:enabled,staging:staging,preview:preview,
+        synthetic:synthetic,live:live,emulator:emulator,isWeb:isWeb,
+        configuredProject:project,origin:Uri.parse(origin));
+    expect(allowed(),isTrue);
+    expect(allowed(origin:'https://gradeflow-staging-20261204.firebaseapp.com'),isTrue);
+    expect(allowed(enabled:false),isFalse);
+    expect(allowed(staging:false),isFalse);
+    expect(allowed(preview:true),isFalse);
+    expect(allowed(synthetic:true),isFalse);
+    expect(allowed(live:true),isFalse);
+    expect(allowed(emulator:true),isFalse);
+    expect(allowed(isWeb:false),isFalse);
+    expect(allowed(project:'gradeflow-20260113'),isFalse);
+    expect(allowed(origin:'https://gradeflow-20260113.web.app'),isFalse);
+    expect(allowed(origin:'https://gradeflow-staging-20261204.web.app.example.com'),isFalse);
+    expect(allowed(origin:'http://gradeflow-staging-20261204.web.app'),isFalse);
+  });
+
   final slot = <String, dynamic>{
     'period': 3,
     'remaining': {'ipad': 8, 'laptop': 2},

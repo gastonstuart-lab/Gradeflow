@@ -98,7 +98,8 @@ function assets(config:DocumentData):Asset[] {
 
 /** All reads precede writes. Config is also read by teacher reservation/custody transactions. */
 export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now:Date,
-  verifyInventory:(config:DocumentData|undefined)=>EquipmentQuantities):Promise<AdminResponse> {
+  verifyInventory:(config:DocumentData|undefined)=>EquipmentQuantities,
+  requireStagingFixture=false):Promise<AdminResponse> {
   const root=db.collection("schools").doc(c.schoolKey);
   const configRef=root.collection("equipmentPilot").doc("config");
   return db.runTransaction(async tx=>{
@@ -109,6 +110,7 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
     ]);
     const membership=access.data(), permission=grant.data();
     if(membership?.active!==true||membership.schoolKey!==c.schoolKey||
+       (requireStagingFixture&&membership.equipmentStagingFixture!==true)||
        !["admin","deptLead"].includes(membership.role)||
        permission?.active!==true||permission.adminId!==uid)
       fail("denied","Active school equipment administrator access is required.");

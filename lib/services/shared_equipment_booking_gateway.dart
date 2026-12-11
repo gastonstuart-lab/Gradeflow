@@ -210,7 +210,7 @@ typedef EquipmentPilotRequest = Future<Map<String, dynamic>> Function(
 );
 
 /// Protocol adapter only. The injected request MUST be a verified,
-/// emulator-only authenticated transport. This does not enable production.
+/// separately gated authenticated emulator or staging transport. This does not enable production.
 class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
   const IsolatedEquipmentBookingAdapter({
     required this.schoolKey,

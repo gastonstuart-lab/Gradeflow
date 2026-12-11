@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { isolatedEquipmentPilot, PILOT_PROJECT } from '../lib/equipment_pilot_transactions.js';
+import { isolatedEquipmentPilot, isolatedEquipmentStagingProtocol, equipmentStagingPermitted, stagingEquipmentPilot, EQUIPMENT_STAGING_PROJECT, PILOT_PROJECT } from '../lib/equipment_pilot_transactions.js';
 
 const app=initializeApp({projectId:PILOT_PROJECT});
 let lessonNow=new Date('2026-12-10T08:15:00Z');
@@ -19,6 +19,53 @@ const availability=(name,ps)=>run(users[name],{action:'availability',schoolKey:'
 const snapshot=(name,date=day)=>run(users[name],{action:'day',schoolKey:'demo-school',date});
 const rejects=(code)=>e=>e?.code===code;
 try {
+  const validEnv={GCLOUD_PROJECT:EQUIPMENT_STAGING_PROJECT,GRADEFLOW_EQUIPMENT_STAGING_ENABLED:'true'};
+  assert.equal(equipmentStagingPermitted(EQUIPMENT_STAGING_PROJECT,validEnv),true);
+  for(const env of [{},{...validEnv,GCLOUD_PROJECT:'gradeflow-20260113'},
+    {...validEnv,GOOGLE_CLOUD_PROJECT:'gradeflow-20260113'},
+    {...validEnv,FIRESTORE_EMULATOR_HOST:'127.0.0.1:18186'},
+    {...validEnv,FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:19096'},
+    {...validEnv,FUNCTIONS_EMULATOR:'true'}])
+    assert.equal(equipmentStagingPermitted(EQUIPMENT_STAGING_PROJECT,env),false);
+  assert.equal(equipmentStagingPermitted('gradeflow-20260113',validEnv),false);
+  assert.throws(()=>stagingEquipmentPilot(app),rejects('denied'));
+  const runStaged=isolatedEquipmentStagingProtocol(app,()=>lessonNow);
+  const staged=(token,body)=>runStaged(token,{expectedUid:token===users['teacher-b']?'teacher-b':'teacher-a',...body});
+  const fixtureConfig=root.collection('equipmentPilot').doc('config');
+  const fixtureAccess=db.collection('communicationAccess').doc('teacher-a');
+  await assert.rejects(staged(users['teacher-a'],{action:'context'}),rejects('denied'));
+  await fixtureAccess.update({equipmentStagingFixture:true});
+  await assert.rejects(staged(users['teacher-a'],{action:'context'}),rejects('denied'));
+  await fixtureConfig.update({equipmentStagingFixture:true});
+  const context=await staged(users['teacher-a'],{action:'context'});
+  assert.deepEqual(context,{schoolKey:'demo-school',teacher:true,administrator:false,schoolToday:day});
+  assert.equal((await staged(users['teacher-a'],{action:'day',date:day,expectedSchool:'demo-school'})).slots.length,8);
+  await assert.rejects(staged(users['teacher-a'],{action:'day',date:day,schoolKey:'other-school'}),rejects('invalid'));
+  await assert.rejects(staged(users['teacher-a'],{action:'context',uid:'teacher-b'}),rejects('invalid'));
+  await assert.rejects(staged(users['teacher-a'],{action:'adminInventory',expectedSchool:'demo-school'}),rejects('denied'));
+  await assert.rejects(staged(users['teacher-a'],{action:'day',date:day,expectedSchool:'other-school'}),rejects('denied'));
+  await assert.rejects(staged(undefined,{action:'context'}),rejects('denied'));
+  await assert.rejects(staged(users['teacher-b'],{action:'context'}),rejects('denied'));
+  await assert.rejects(staged(users['teacher-a'],{action:'context',expectedUid:'teacher-b'}),rejects('denied'));
+  const secondAccess=db.collection('communicationAccess').doc('teacher-b');
+  const secondGrant=root.collection('equipmentPilotGrants').doc('teacher-b');
+  const secondAdmin=root.collection('equipmentPilotAdminGrants').doc('teacher-b');
+  await secondAccess.update({equipmentStagingFixture:true,role:'admin'});
+  await secondGrant.update({active:false});
+  await secondAdmin.set({active:true,adminId:'teacher-b'});
+  assert.deepEqual(await staged(users['teacher-b'],{action:'context'}),
+    {schoolKey:'demo-school',teacher:false,administrator:true,schoolToday:day});
+  assert.equal((await staged(users['teacher-b'],{action:'adminDay',expectedSchool:'demo-school',date:day})).slots.length,8);
+  await assert.rejects(staged(users['teacher-b'],{action:'day',expectedSchool:'demo-school',date:day}),rejects('denied'));
+  await secondAdmin.update({active:false});
+  await assert.rejects(staged(users['teacher-b'],{action:'context'}),rejects('denied'));
+  await secondAdmin.delete();
+  await secondGrant.update({active:true});
+  await secondAccess.update({equipmentStagingFixture:false,role:'teacher'});
+  await fixtureAccess.update({equipmentStagingFixture:false});
+  await assert.rejects(staged(users['teacher-a'],{action:'day',date:day}),rejects('denied'));
+  await fixtureConfig.update({equipmentStagingFixture:false});
+  console.log('PASS staging protocol: fixed project/enable guard, verified identity, derived school, fixture and grant denial');
   for(const name of ['inactive','ungranted','outside']) await assert.rejects(availability(name,[1]),rejects('denied'));
   await assert.rejects(run(undefined,{action:'availability',schoolKey:'demo-school',date:day,periods:[1]}),rejects('denied'));
   const teacherA=await snapshot('teacher-a');

@@ -1244,7 +1244,7 @@ class _PlannerDashboardView extends StatelessWidget {
         }
       }
     } on FormatException { /* Keep older incomplete timetables available for reimport. */ }
-    final equipmentButton = syntheticPreview == null && EquipmentSurface.demoRouteAvailable
+    final equipmentButton = syntheticPreview == null && EquipmentSurface.routeAvailable
         ? TextButton.icon(
             key: const ValueKey('planner-equipment-btn'),
             onPressed: () => context.go(

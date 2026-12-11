@@ -51,7 +51,7 @@ class AppRouter {
   static String postAuthDestination(String? rawLocation) {
     final dest = _validatedInternalAppLocation(rawLocation);
     if (dest == null) return AppRoutes.osHome;
-    if (!EquipmentSurface.demoRouteAvailable &&
+    if (!EquipmentSurface.routeAvailable &&
         Uri.tryParse(dest)?.path == AppRoutes.osEquipment) {
       return AppRoutes.osHome;
     }
@@ -95,7 +95,7 @@ class AppRouter {
         }
         if (!auth.isAuthenticated && !loggingIn && !previewing)
           return AppRouter.loginRedirectLocationFor(state);
-        if (!EquipmentSurface.demoRouteAvailable &&
+        if (!EquipmentSurface.routeAvailable &&
             state.matchedLocation == AppRoutes.osEquipment) {
           return AppRoutes.osHome;
         }

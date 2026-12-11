@@ -184,6 +184,31 @@ workflow or publish a hosted preview as a substitute for this gate.
    phone, including cancellation, denial, duplicate scans and manual fallback.
    Keep QR payloads hardware-only. Browser phone-sized screenshots are not this test.
 
+## Owner-approved authenticated staging implementation — draft only
+
+Owner approved implementation, not deployment or provisioning. The new staged
+protocol derives school from the verified Firebase UID's active membership and
+rejects client-supplied school/identity/role fields. Existing teacher/admin
+transactions recheck the relevant independent grant and fictional staging markers
+on each request. The named project is `gradeflow-staging-20261204`; explicit
+server enable flag and matching runtime project identity are required, and emulator
+environment variables are rejected. The staging callable is deliberately absent
+from the normal Functions index. The local emulator protocol remains available
+only on the exact demo project/ports and now also rehearses server-derived scope.
+No cloud reads, grants, deployment, production rules/index changes or real records.
+The draft client adds an opt-in staging startup/origin gate, normal Auth session
+binding, teacher/admin grant context, school-change fencing and shared Equipment
+views without emulator sign-in or five-second polling. Planner and route access
+are gated; the existing production/default and demo paths stay distinct.
+The combined review now explicitly reconciles two reviewed overlapping paths:
+preview build script and nav.dart (the two Equipment predicates plus the newer
+Activities deep-link parameter). Any further navigation or overlap drift fails
+closed. The latest main pin includes the three newer Activities library commits.
+Separate reviewed staging entry packaging, hosted configuration and actual-device
+acceptance remain required. Browser session/role transitions and token refresh must
+be verified in named staging before rollout. Preserve the prior
+all-green combined checkpoint before changing code.
+
 ## Production backend approval packet
 
 Before introducing a production transport, approve one exact implementation scope:

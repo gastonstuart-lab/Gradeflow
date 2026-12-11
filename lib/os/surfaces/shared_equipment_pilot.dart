@@ -17,10 +17,13 @@ bool get localEquipmentPilot => const bool.fromEnvironment('EQUIPMENT_PILOT') &&
     Uri.base.scheme == 'http' && Uri.base.host == '127.0.0.1' && Uri.base.port == 7357;
 
 class SharedEquipmentPilot extends StatefulWidget {
-  const SharedEquipmentPilot({super.key, required this.date, required this.period, this.initialClassId});
+  const SharedEquipmentPilot({super.key, required this.date, required this.period, this.initialClassId,
+    this.authenticatedGateway, this.authenticatedAdministrator = false});
   final String date;
   final int period;
   final String? initialClassId;
+  final IsolatedEquipmentBookingAdapter? authenticatedGateway;
+  final bool authenticatedAdministrator;
   @override
   State<SharedEquipmentPilot> createState() => _SharedEquipmentPilotState();
 }
@@ -37,6 +40,20 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   Timer? timer;
   Future<String> Function()? pending;
 
+  @override
+  void initState() {
+    super.initState();
+    if(widget.authenticatedGateway != null) {
+      gateway=widget.authenticatedGateway;
+      teacher=widget.authenticatedAdministrator?'equipment-admin':'Signed-in teacher';
+      // Staging uses manual and post-operation refresh rather than the
+      // emulator's five-second full-roster polling.
+      if(!widget.authenticatedAdministrator) {
+        WidgetsBinding.instance.addPostFrameCallback((_) { if(mounted) refresh(); });
+      }
+    }
+  }
+
   Future<Map<String, dynamic>> post(Uri uri, Map<String, dynamic> body, [String? token]) async {
     final response = await http.post(uri, headers: {
       'Content-Type': 'application/json',
@@ -51,6 +68,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   }
 
   Future<void> signIn(String name) async {
+    if(!localEquipmentPilot || widget.authenticatedGateway!=null) return;
     setState(() { busy = true; message = null; });
     try {
       final result = await post(Uri.parse('http://127.0.0.1:19096/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake'), {
@@ -78,6 +96,8 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     try {
       final next = await gateway!.loadDay(date: date);
       if (mounted && next.date == date) setState(() => day = next);
+    } on SharedEquipmentFailure catch(e) {
+      if(mounted) setState(() { day=null; message=e.message; if(e.code=='denied') pending=null; });
     } catch (_) {
       if (mounted) setState(() { day = null; message = 'Availability unavailable. Refresh to retry.'; });
     } finally {
@@ -154,13 +174,13 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
       leading: IconButton(tooltip: 'Planner', icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go(AppRoutes.osPlanner))), body: ListView(
       padding: const EdgeInsets.all(16), children: [
-        if (teacher == null)
+        if (teacher == null && localEquipmentPilot && widget.authenticatedGateway == null)
           for (final name in ['teacher-a', 'teacher-b', 'equipment-admin'])
             OutlinedButton(onPressed: busy ? null : () => signIn(name), child: Text('Sign in as $name')),
         if (teacher == 'equipment-admin' && gateway != null)
           SharedEquipmentAdminPanel(gateway: gateway!,initialDate:date),
         if (teacher != null && teacher != 'equipment-admin') ...[
-          Text('Lesson booking · $teacher'),
+          Text(widget.authenticatedGateway == null ? 'Lesson booking · $teacher' : 'Lesson booking · staging'),
           OutlinedButton(onPressed: editable ? () async {
             final chosen = await showDatePicker(context: context, initialDate: DateTime.parse(date),
                 firstDate: DateTime(2000), lastDate: DateTime(2100));
