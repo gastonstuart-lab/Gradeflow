@@ -213,6 +213,22 @@ void main() {
     await expectLater(wrong.loadItemHistory('PENCIL-01'),throwsA(isA<SharedEquipmentFailure>()));
   });
 
+  test('day exposes only explicit server-linked lesson context', () async {
+    final gateway = IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_) async => {
+      'date':'2026-12-10','bookingOpen':true,'slots':[slot],'bookings':[],
+      'lessons':[{'period':3,'classId':'actual-class','label':'Science B'}],
+    });
+    final day=await gateway.loadDay(date:'2026-12-10');
+    expect(day.lessons.single.classId,'actual-class');
+    expect(day.lessons.single.period,3);
+    expect(day.lessons.single.label,'Science B');
+    final duplicate=IsolatedEquipmentBookingAdapter(schoolKey:'pilot-school',request:(_) async => {
+      'date':'2026-12-10','bookingOpen':true,'slots':[slot],'bookings':[],
+      'lessons':[{'period':3,'classId':'a','label':'A'},{'period':3,'classId':'b','label':'B'}],
+    });
+    await expectLater(duplicate.loadDay(date:'2026-12-10'),throwsA(isA<SharedEquipmentFailure>()));
+  });
+
   test('malformed admin inventory fails closed', () async {
     final gateway = IsolatedEquipmentBookingAdapter(
       schoolKey:'pilot-school', request: (_) async => {

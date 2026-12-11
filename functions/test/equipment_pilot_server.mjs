@@ -15,6 +15,14 @@ await seedTeachers(app);
 // Separate, server-owned synthetic administrator grant; no teacher booking grant.
 await getAuth(app).createUser({uid:'equipment-admin',email:'equipment-admin@example.invalid',password:'SyntheticOnly123!'});
 const db=getFirestore(app);
+// A second independently linked class demonstrates that the pilot does not
+// invent a class from the selected teacher's identifier.
+await db.doc('users/teacher-b/classes/class-teacher-b-second').set({
+  teacherId:'teacher-b',classId:'class-teacher-b-second',className:'Science B',subject:'Science'});
+const timetableRef=db.doc('users/teacher-b/teacherTimetableSync/current');
+const timetable=(await timetableRef.get()).data();
+await timetableRef.update({versions:timetable.versions.map(v=>({...v,lessons:v.lessons.map(l=>
+  l.start===540?{...l,classId:'class-teacher-b-second'}:l)}))});
 await db.doc('communicationAccess/equipment-admin').set({active:true,schoolKey:'demo-school',role:'admin'});
 await db.doc('schools/demo-school/equipmentPilotAdminGrants/equipment-admin').set({active:true,adminId:'equipment-admin'});
 // This isolated browser fixture has a physically confirmed label for its quarantined item.

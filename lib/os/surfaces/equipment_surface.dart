@@ -258,7 +258,8 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
       );
     }
     if (localEquipmentPilot) {
-      return SharedEquipmentPilot(date: _dateKey, period: _selectedPeriod);
+      return SharedEquipmentPilot(date: _dateKey, period: _selectedPeriod,
+          initialClassId: _selectedClassId);
     }
     final phone = MediaQuery.sizeOf(context).width < 680;
     final auth = context.watch<AuthService>();

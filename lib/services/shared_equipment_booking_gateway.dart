@@ -64,6 +64,12 @@ class SharedEquipmentStudent {
   final String label;
 }
 
+class SharedEquipmentLesson {
+  const SharedEquipmentLesson({required this.period, required this.classId, required this.label});
+  final int period;
+  final String classId, label;
+}
+
 class SharedEquipmentDay {
   const SharedEquipmentDay({
     required this.date,
@@ -71,8 +77,10 @@ class SharedEquipmentDay {
     required this.ownBookings,
     required this.bookingOpen,
     this.categories = SharedEquipmentCategory.defaults,
+    this.lessons = const [],
   });
   final List<SharedEquipmentCategory> categories;
+  final List<SharedEquipmentLesson> lessons;
   final String date;
   final List<SharedEquipmentSlot> slots;
   final List<SharedEquipmentBooking> ownBookings;
@@ -255,6 +263,20 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     return categories;
   }
 
+  static List<SharedEquipmentLesson> _lessons(Object? value) {
+    if (value == null) return const [];
+    final lessons = _array(value).map((raw) {
+      final lesson = _object(raw);
+      return SharedEquipmentLesson(period:_number(lesson['period']),
+        classId:_string(lesson['classId']), label:_string(lesson['label']));
+    }).toList(growable:false);
+    if (lessons.length > 8 || lessons.map((l)=>l.period).toSet().length != lessons.length ||
+        lessons.any((l)=>l.period < 1 || l.period > 8)) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid linked lesson response.');
+    }
+    return lessons;
+  }
+
   static SharedEquipmentSlot _slot(Object? value, bool bookingOpen) {
     final data = _object(value);
     return SharedEquipmentSlot(
@@ -296,6 +318,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       date: _string(result['date']),
       bookingOpen: open,
       categories: _categories(result['categories']),
+      lessons: _lessons(result['lessons']),
       slots: _array(result['slots'])
           .map((v) => _slot(v, open))
           .toList(growable: false),

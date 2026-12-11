@@ -17,9 +17,10 @@ bool get localEquipmentPilot => const bool.fromEnvironment('EQUIPMENT_PILOT') &&
     Uri.base.scheme == 'http' && Uri.base.host == '127.0.0.1' && Uri.base.port == 7357;
 
 class SharedEquipmentPilot extends StatefulWidget {
-  const SharedEquipmentPilot({super.key, required this.date, required this.period});
+  const SharedEquipmentPilot({super.key, required this.date, required this.period, this.initialClassId});
   final String date;
   final int period;
+  final String? initialClassId;
   @override
   State<SharedEquipmentPilot> createState() => _SharedEquipmentPilotState();
 }
@@ -27,6 +28,7 @@ class SharedEquipmentPilot extends StatefulWidget {
 class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   late String date = widget.date;
   late final periods = {widget.period};
+  late String? plannerClassId = widget.initialClassId;
   final counts = <String,int>{'ipad':1,'laptop':0};
   String? teacher, message;
   IsolatedEquipmentBookingAdapter? gateway;
@@ -97,7 +99,19 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     await refresh();
   }
 
+  SharedEquipmentLesson? get selectedLesson {
+    final snapshot = day;
+    if (snapshot == null || snapshot.date != date || periods.isEmpty) return null;
+    final lessons = snapshot.lessons.where((l) => periods.contains(l.period)).toList();
+    if (lessons.length != periods.length ||
+        lessons.any((l) => l.classId != lessons.first.classId) ||
+        (plannerClassId != null && plannerClassId != lessons.first.classId)) return null;
+    return lessons.first;
+  }
+
   void reserve() {
+    final lesson = selectedLesson;
+    if (lesson == null || day?.bookingOpen != true || busy || pending != null) return;
     final id = const Uuid().v4();
     final selected = periods.toList()..sort();
     final quantities = SharedEquipmentCounts(ipad: counts['ipad'] ?? 0, laptop: counts['laptop'] ?? 0,
@@ -105,7 +119,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     final selectedDate = date;
     submit(() async {
       final booking = await gateway!.reserve(operationId: id, date: selectedDate,
-          periods: selected, classId: 'class-$teacher', quantities: quantities);
+          periods: selected, classId: lesson.classId, quantities: quantities);
       return 'Booking ${booking.status}';
     });
   }
@@ -135,6 +149,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   @override
   Widget build(BuildContext context) {
     final editable = !busy && pending == null;
+    final lesson = selectedLesson;
     return Scaffold(appBar: AppBar(title: const Text('Equipment Centre'),
       leading: IconButton(tooltip: 'Planner', icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go(AppRoutes.osPlanner))), body: ListView(
@@ -150,7 +165,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
             final chosen = await showDatePicker(context: context, initialDate: DateTime.parse(date),
                 firstDate: DateTime(2000), lastDate: DateTime(2100));
             if (!mounted || chosen == null) return;
-            setState(() { date = chosen.toIso8601String().substring(0, 10); day = null; });
+            setState(() { date = chosen.toIso8601String().substring(0, 10); day = null; plannerClassId = null; });
             await refresh();
           } : null, child: Text(date)),
           TextButton(onPressed: busy ? null : refresh, child: const Text('Refresh availability')),
@@ -159,8 +174,16 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
             Wrap(spacing: 8, children: [for (final slot in day!.slots)
               FilterChip(label: Text('P${slot.period} · ${day!.categories.map((c) => '${slot.remaining.forType(c.id)} ${c.id == 'laptop' && c.label == 'Laptop' ? 'laptop' : c.label}').join(' · ')}'),
                 selected: periods.contains(slot.period), onSelected: editable ? (add) => setState(() {
+                  plannerClassId = null;
                   if (add) { periods.add(slot.period); } else { periods.remove(slot.period); }
                 }) : null)]),
+            if (lesson != null)
+              ListTile(leading: const Icon(Icons.school_outlined),
+                title: Text('Linked class: ${lesson.label}'),
+                subtitle: Text('P${(periods.toList()..sort()).join(', ')}'))
+            else
+              const Padding(padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Choose periods linked to the same confirmed class. If the Planner link does not match, choose the correct periods.')),
             for (final category in day!.categories)
               ListTile(
                 title: Text(category.id == 'ipad' && category.label == 'iPad' ? 'iPads' :
@@ -183,7 +206,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                   ),
                 ]),
               ),
-            FilledButton(onPressed: editable && day!.bookingOpen && periods.isNotEmpty &&
+            FilledButton(onPressed: editable && day!.bookingOpen && lesson != null &&
                 counts.values.any((n) => n > 0) ? reserve : null, child: const Text('Reserve devices')),
             for (final booking in day!.ownBookings) ...[
               ListTile(title: Text('${booking.classId} · P${booking.periods.join(", ")} · ${booking.status}'),

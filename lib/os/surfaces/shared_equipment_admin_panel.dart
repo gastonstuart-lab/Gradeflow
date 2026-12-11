@@ -20,6 +20,14 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   String? feedback;
   Map<String, dynamic>? pending;
   String? operationId;
+  final inventorySearchController = TextEditingController();
+  String inventorySearch = '';
+
+  @override
+  void dispose() {
+    inventorySearchController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -207,6 +215,12 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
     final editable = !busy && pending == null && current != null;
     final items = current?.items ?? const <SharedEquipmentInventoryItem>[];
     final held = current?.heldDeviceIds ?? const <String>{};
+    final query = inventorySearch.trim().toLowerCase();
+    final visibleItems = items.where((item) {
+      final category = current?.categories.firstWhere((c) => c.id == item.type).label ?? '';
+      return query.isEmpty || [item.id, item.slot ?? '', item.type, category]
+          .any((value) => value.toLowerCase().contains(query));
+    }).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Inventory & repairs', style: Theme.of(context).textTheme.headlineSmall),
       const Text('Shared administrator pilot · verified school inventory'),
@@ -242,7 +256,22 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
               onPressed: editable ? () => editCategory(category) : null),
         ]),
         const SizedBox(height: 8),
-        for (final item in items)
+        TextField(
+          key: const ValueKey('shared-inventory-search'),
+          controller: inventorySearchController,
+          decoration: InputDecoration(labelText: 'Search inventory',
+            hintText: 'Hardware ID, slot or category', prefixIcon: const Icon(Icons.search),
+            suffixIcon: query.isEmpty ? null : IconButton(tooltip: 'Clear inventory search',
+              icon: const Icon(Icons.clear), onPressed: () {
+                inventorySearchController.clear();
+                setState(() => inventorySearch = '');
+              })),
+          onChanged: (value) => setState(() => inventorySearch = value),
+        ),
+        const SizedBox(height: 8),
+        if (query.isNotEmpty) Text('${visibleItems.length} matching items'),
+        if (visibleItems.isEmpty) const Text('No matching equipment'),
+        for (final item in visibleItems)
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(item.id, style: Theme.of(context).textTheme.titleMedium),

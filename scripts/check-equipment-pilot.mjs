@@ -123,12 +123,14 @@ try {
   await inventoryDialog.getByRole('button',{name:'Confirm inventory change'}).click();
   await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('Inventory update confirmed.');
   await expect(b.getByRole('checkbox',{name:'P2 · 2 iPad · 1 laptop',exact:true})).toBeVisible({timeout:20000});
+  await enterCustodyText(admin.locator('body'),'Search inventory','IPAD-02');
   await admin.getByRole('button',{name:'Mark repaired · IPAD-02',exact:true}).click();
   await enterCustodyText(inventoryDialog,'Storage slot','A02');
   await enterCustodyText(inventoryDialog,'Reason','Verified repair');
   await inventoryDialog.getByRole('checkbox',{name:'I checked the condition and placed the item in this slot'}).click();
   await inventoryDialog.getByRole('button',{name:'Confirm inventory change'}).click();
   await expect(b.getByRole('checkbox',{name:'P2 · 3 iPad · 1 laptop',exact:true})).toBeVisible({timeout:20000});
+  await admin.getByRole('button',{name:'Clear inventory search',exact:true}).click();
   await admin.getByRole('button',{name:'Add category',exact:true}).click();
   await enterCustodyText(inventoryDialog,'Category ID','pencil_set');
   await enterCustodyText(inventoryDialog,'Category name','Colouring pencils');
@@ -155,6 +157,8 @@ try {
   await enterCustodyText(suppliesDialog,'Device code','PENCIL-01');
   await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · collected');
+  await enterCustodyText(admin.locator('body'),'Search inventory','PENCIL-01');
+  await expect.poll(() => admin.locator('body').ariaSnapshot()).toContain('1 matching items');
   await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Teacher: teacher-b');
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Class: class-teacher-b');
@@ -175,6 +179,15 @@ try {
   await expect(admin.getByText('Colouring pencils (1)',{exact:true})).toBeVisible();
   await admin.getByText('Cancel',{exact:true}).click();
   await admin.screenshot({path:evidence+'/phone-admin-inventory.png'});
+  // A different class in P2 must not inherit the P1 class or allow mixed-class booking.
+  await b.getByRole('checkbox',{name:/^P2 ·/}).click();
+  await expect(reserve(b)).toBeDisabled();
+  await b.getByRole('checkbox',{name:/^P1 ·/}).click();
+  await expect(b.getByText('Linked class: Science B · Science',{exact:true})).toBeVisible();
+  await reserve(b).click();
+  await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('class-teacher-b-second · P2 · reserved');
+  await b.getByRole('button',{name:'Cancel booking',exact:true}).click();
+  await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('class-teacher-b-second · P2 · cancelled');
   await a.getByRole('button',{name:'2026-12-10'}).click();
   await a.getByRole('button',{name:/December 17, 2026/}).click();
   await a.getByRole('button',{name:'OK',exact:true}).click();

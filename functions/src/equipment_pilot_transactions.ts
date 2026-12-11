@@ -90,8 +90,9 @@ function command(raw: unknown): Command {
 type Booking = {id:string; teacherId:string; classId:string; date:string; periods:number[];
   quantities:EquipmentQuantities; items?:unknown[];status:"reserved"|"cancelled"|"collected"|"completed"};
 type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
+type LinkedLesson = {period:number;classId:string;label:string};
 type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
-  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]});
+  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
@@ -120,27 +121,41 @@ function bookingOpen(config:DocumentData, day:string):boolean {
   const closed = config.closedDates.map(date);
   return day >= from && day <= to && !closed.includes(day);
 }
-function assertLesson(classData:DocumentData|undefined, timetable:DocumentData|undefined,
-  config:DocumentData, uid:string, c:Extract<Command,{action:"reserve"}>):void {
-  if (!classData || classData.teacherId !== uid || classData.classId !== c.classId ||
-      classData.isArchived === true || classData.isDeleted === true)
-    fail("denied", "Class is unavailable or outside this teacher's account.");
-  if (timetable?.ownerId !== uid || timetable?.schemaVersion !== 1 ||
-      !Array.isArray(timetable.versions) || !Array.isArray(config.periods) ||
-      config.periods.length !== 8) fail("denied", "Confirmed timetable or period configuration missing.");
-  const version = timetable.versions.find((v:DocumentData) => v?.id === timetable.selectedId);
-  if (!version || !Array.isArray(version.lessons)) fail("denied", "No confirmed timetable.");
-  // Date-only arithmetic: Monday = 0; no browser or server timezone dependency.
-  const weekday = (new Date(c.date+"T00:00:00Z").getUTCDay()+6)%7;
-  for (const p of c.periods) {
-    const slot = config.periods[p-1];
-    if (!slot || slot.period !== p || !Number.isInteger(slot.start) ||
-        !Number.isInteger(slot.end) || slot.start < 0 || slot.end > 1440 ||
-        slot.end <= slot.start ||
-        !version.lessons.some((l:DocumentData) => l?.classId === c.classId &&
-          l.day === weekday && l.start === slot.start && l.end === slot.end))
-      fail("denied", "No matching linked lesson in the selected period.");
+/** One unambiguous, exactly linked class per school period; missing timetable stays read-only. */
+function linkedClassIds(timetable:DocumentData|undefined,config:DocumentData,uid:string,day:string):Map<number,string> {
+  const linked=new Map<number,string>();
+  if(timetable?.ownerId!==uid||timetable?.schemaVersion!==1||
+     !Array.isArray(timetable.versions)||!Array.isArray(config.periods)||config.periods.length!==8)
+    return linked;
+  const version=timetable.versions.find((v:DocumentData)=>v?.id===timetable.selectedId);
+  if(!version||!Array.isArray(version.lessons)||version.lessons.length>1000) return linked;
+  const weekday=(new Date(day+"T00:00:00Z").getUTCDay()+6)%7;
+  for(let p=1;p<=8;p++) {
+    const slot=config.periods[p-1];
+    if(!slot||slot.period!==p||!Number.isInteger(slot.start)||!Number.isInteger(slot.end)||
+       slot.start<0||slot.end>1440||slot.end<=slot.start) continue;
+    const matches=version.lessons.filter((l:DocumentData)=>
+      l?.day===weekday&&l.start===slot.start&&l.end===slot.end);
+    // An ambiguous link or an unlinked lesson cannot be silently chosen.
+    if(matches.length!==1) continue;
+    const key=matches[0].classId;
+    if(typeof key!=="string"||!idPattern.test(key)||
+       ["__proto__","constructor","prototype"].includes(key)) continue;
+    linked.set(p,key);
   }
+  return linked;
+}
+function activeClass(data:DocumentData|undefined,uid:string,classId:string):boolean {
+  return !!data&&data.teacherId===uid&&data.classId===classId&&
+    data.isArchived!==true&&data.isDeleted!==true;
+}
+function assertLesson(classData:DocumentData|undefined,timetable:DocumentData|undefined,
+  config:DocumentData,uid:string,c:Extract<Command,{action:"reserve"}>):void {
+  if(!activeClass(classData,uid,c.classId))
+    fail("denied","Class is unavailable or outside this teacher's account.");
+  const linked=linkedClassIds(timetable,config,uid,c.date);
+  if(c.periods.some(p=>linked.get(p)!==c.classId))
+    fail("denied","No matching linked lesson in the selected period.");
 }
 function slotState(data:DocumentData|undefined, schoolId:string, day:string, period:number,
   capacity:EquipmentQuantities):EquipmentSlotState {
@@ -232,7 +247,22 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
                 item.dueAt.toMillis()<clock().getTime()};
             })};
         }))).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
-        return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date),categories:categoriesFor(config!)};
+        const teacherRoot=db.collection("users").doc(uid);
+        const timetable=(await tx.get(teacherRoot.collection("teacherTimetableSync").doc("current"))).data();
+        const linked=linkedClassIds(timetable,config!,uid,c.date);
+        const classes=new Map<string,DocumentData|undefined>();
+        for(const classId of new Set(linked.values()))
+          classes.set(classId,(await tx.get(teacherRoot.collection("classes").doc(classId))).data());
+        const lessons:LinkedLesson[]=[];
+        for(const [period,classId] of linked) {
+          const cls=classes.get(classId);
+          if(!activeClass(cls,uid,classId)) continue;
+          const label=[cls!.className,cls!.subject].filter(v=>typeof v==="string"&&v.trim())
+            .join(" · ").trim().slice(0,160);
+          lessons.push({period,classId,label:label||classId});
+        }
+        return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date),
+          categories:categoriesFor(config!),lessons};
       }
       const opKey = hash(uid+":"+c.operationId);
       const digest = hash(JSON.stringify(c));

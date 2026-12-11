@@ -42,7 +42,7 @@ The PDF unit test and label scope browser checks must pass at the exact candidat
 Removal, retyping and slot reassignment remain unsupported rather than unsafe. The
 existing teacher booking and local demo repair/label paths are preserved.
 
-## Administrator custody and history increment (pending exact-head checks)
+## Administrator custody and history increment (browser correction pending checks)
 
 A separately authorized read-only item-history command exposes current teacher custody,
 class/lesson date and periods, collected/due timestamps and overdue status, plus the latest
@@ -53,6 +53,26 @@ view are explicitly UTC. Named staging must validate the query indexes for each 
 `equipmentPilotEvents` and `equipmentPilotAdminEvents` collection (deviceId equality, at
 descending); no production index/rules changes here. Actual staff display names and localized
 school-time rendering remain part of consolidated live UI review.
+The initial history checkpoint `823c0164` passed adapter, analyzer/appearance and
+backend emulator checks; its mobile browser failed to locate the fifth inventory
+item outside the viewport. Add a real inventory search by ID, slot and category,
+and exercise the same history assertions through that control. Keep the complete
+inventory and batch-print scopes independent of the search. Include the prepared
+lesson and calendar increment in this correction cycle to avoid duplicate builds.
+
+## Verified lesson context (candidate)
+
+The shared day response now projects only the authenticated teacher's active,
+unambiguously linked timetable classes for each exact school period. Reservations
+revalidate the same mapping. The Planner class hint is forwarded and checked;
+choosing mixed-class periods cannot submit a reservation. No fabricated class ID,
+no student roster in the lesson list, no unscheduled booking expansion. The browser
+fixture includes a second class for teacher B. New tests require exact-head CI.
+The live Auth/session adapter and production route remain deliberately disabled.
+A separate fictional Asia/Taipei school fixture rehearses date rollover, exact lesson
+start and due time, holiday/horizon denial, two-teacher contention and overdue return.
+A DST clock mapping is tested using a separate timezone; neither fixture establishes
+the school's actual lesson schedule or readiness of a hosted staging project.
 
 ## Consolidation before staging
 
@@ -63,7 +83,12 @@ of main `ca4c72df` and Equipment checkpoint `c17dc397` on 11 December found
 file paths. This is not a mergeability or runtime acceptance claim. Re-read both
 heads before consolidation and verify the exact combined candidate preserves
 Home, appearance, Planner, Classroom, Gradebook and embedded Teaching Studio.
-Do not merge or publish without explicit owner approval.
+The subsequent read-only comparison of main `43f7d1af` (35 main-only commits)
+against the lesson-context candidate found one overlapping file,
+`scripts/build-classroom-static-review.sh`. Its independent changes are the main
+Activities review build/copy and the Equipment widget test invocation. Retain both
+when rehearsing the consolidated candidate, and recheck any newer main changes.
+No actual merge, ref move to main or preview publication without explicit owner approval.
 
 ## Next bounded implementation
 

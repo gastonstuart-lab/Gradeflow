@@ -21,6 +21,26 @@ const rejects=(code)=>e=>e?.code===code;
 try {
   for(const name of ['inactive','ungranted','outside']) await assert.rejects(availability(name,[1]),rejects('denied'));
   await assert.rejects(run(undefined,{action:'availability',schoolKey:'demo-school',date:day,periods:[1]}),rejects('denied'));
+  const teacherA=await snapshot('teacher-a');
+  assert.equal(teacherA.lessons.length,8);
+  assert.ok(teacherA.lessons.every(l=>l.classId==='class-teacher-a'));
+  const teacherB=await snapshot('teacher-b');
+  assert.ok(teacherB.lessons.every(l=>l.classId==='class-teacher-b'));
+  assert.deepEqual((await snapshot('teacher-a','2026-12-11')).lessons,[]);
+  // Ambiguous period mapping and archived class must not enable reservation.
+  const timetableRef=db.doc('users/teacher-a/teacherTimetableSync/current');
+  const tt=(await timetableRef.get()).data();
+  const version=tt.versions[0];
+  await timetableRef.update({versions:[{...version,lessons:[...version.lessons,
+    {...version.lessons[0],classId:'class-teacher-b'}]}]});
+  assert.ok(!(await snapshot('teacher-a')).lessons.some(l=>l.period===1));
+  await assert.rejects(reserve('teacher-a','ambiguous',[1]),rejects('denied'));
+  await timetableRef.set(tt);
+  const classRef=db.doc('users/teacher-a/classes/class-teacher-a');
+  await classRef.update({isArchived:true});
+  assert.deepEqual((await snapshot('teacher-a')).lessons,[]);
+  await assert.rejects(reserve('teacher-a','archived',[1]),rejects('denied'));
+  await classRef.update({isArchived:false});
   const simultaneous=await Promise.allSettled([reserve('teacher-a','race-a',[1]),reserve('teacher-b','race-b',[1])]);
   assert.equal(simultaneous.filter(x=>x.status==='fulfilled').length,1);
   assert.equal(simultaneous.filter(x=>x.status==='rejected'&&x.reason.code==='capacity').length,1);
@@ -111,4 +131,6 @@ try {
   await checkCustodySafety(app,users);
   const {checkAdminInventory}=await import('./equipment_admin_inventory.mjs');
   await checkAdminInventory(app,users);
+  const {checkTaipeiCalendar}=await import('./equipment_taipei_calendar.mjs');
+  await checkTaipeiCalendar(app,users);
 }finally{await deleteApp(app);}
