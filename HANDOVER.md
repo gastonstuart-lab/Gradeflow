@@ -1,5 +1,18 @@
-﻿# GradeFlow / InstructOS handover
+# GradeFlow / InstructOS handover
 
+## Equipment Windows continuation — 11 December 2026 (Taiwan)
+
+**Single writer:** this Windows Codex chat, worktree `C:/Users/Stuart/.codex/worktrees/equipment-custody/Gradeflow`, existing `equipment/teacher-booking-integration` / draft PR #243. Cloud chat “Resume Equipment Centre PR #243” was inspected directly: idle, latest turn completed after publishing `d63a389`. No sub-agents or parallel implementation started.
+
+- Published checkpoint: `da09e03d056c261b6f28c6de9431d8f7390f0d31`, continuing `d63a389`; no merge or production changes. #236 approval remains outstanding. Earlier unpublished local #238 exploration is preserved in a named git stash in this worktree and is not a competing candidate.
+- Added current class/roster ownership, disabled-account rejection, school-period pickup checks, explicit roster selection in the existing dialog, partial/overdue handling, adjacent/disjoint collection episodes, repeat-scan and concurrent-return safety, physical custody capacity fencing, verified slot/condition return and locked/damaged quarantine. Receipts/events/active custody/private custody-time map use server commit timestamps. Only dedicated historical test fixtures inject a fixed lesson clock; request bodies cannot supply one.
+- Local evidence: TypeScript checks and 19 Functions unit tests PASS; 14 focused Flutter adapter/dialog/equipment tests PASS; full Flutter analyzer clean; dedicated real Auth/Firestore reservation/custody/safety emulator suites PASS; synthetic main-app web build PASS; complete two-teacher desktop/phone-sized browser script exit 0 including explicit roster selection, wrong-slot denial, verified return, retry/cancel/shared availability and Home/Classroom/Gradebook navigation. Unsupported native QR decoding retained manual fallback. No physical phone/camera test claimed.
+- **Studio test gap found during evidence review:** the original smoke checked the Studio route while the isolated build omitted its assets (iframe 404). Follow-up currently adds the existing Studio build/copy step to read-only screen CI and requires its embedded canvas to load. Do not treat the earlier route-only screenshot as editor acceptance. This follow-up is not yet committed or verified.
+- Exact `da09e03` CI: adapter 48729513559, screen 48729513491 and appearance 48729513478 were in progress at publication; inspect final results before release claims.
+- Remaining live gates and proposed next bounded administrator inventory/repair scope: `docs/releases/equipment-live-readiness.md`. Physical camera acceptance, configurable inventory/admin workflow and approved production backend/permissions/publication remain open. No production database access, deployed Auth/rules/Functions changes, live grants, merge or production deployment occurred.
+- Next: finish the Studio packaging/canvas check on this branch, save the final SHA and evidence here, then continue isolated administrator inventory/repair. Recheck writer ownership and working-tree changes before editing.
+
+---
 ## Equipment #241 — read-only checkpoint reconciliation (10 December 2026, Taiwan)
 
 **Execution ownership: UNCONFIRMED / no runnable Work or Codex session exposed to this chat.** Handoff was not accepted. No local checkout, unpushed changes or active worker could be inspected. Do not infer that the worker is idle or start a parallel implementation. GitHub Actions is independently running. Reattach to the existing owner/checkout when available and inspect status/diff before editing.
