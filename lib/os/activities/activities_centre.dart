@@ -542,6 +542,28 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     if(mounted&&value!=null&&generation==s.teamGeneration)s.updateTeamIdentity(index,value);
   }
 
+  Future<void> _regenerateTeams(bool pairs) async {
+    if(s.scores.any((points)=>points>0)){
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Replace current teams?'),
+        content:const Text('Creating new teams or pairs will reset the current team identities and competition scores.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Replace teams'))]));
+      if(!mounted||confirmed!=true)return;
+    }
+    if(pairs){s.makePairs();}else{s.makeTeams(_size,byCount:_byCount);}
+  }
+
+  Future<void> _resetCompetitionScores() async {
+    if(!s.scores.any((points)=>points>0))return;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Reset competition scores?'),
+      content:const Text('All current team points will be reset to zero. Teams and names will remain.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Reset points'))]));
+    if(mounted&&confirmed==true)s.resetScores();
+  }
+
   Widget _teams(bool narrow) {
     final pairs = _activity == ActivityKind.pairs;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -558,7 +580,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               onSelected: (_) => setState(() => _size = n)),
           ],
           _button(pairs ? 'Create pairs' : 'Randomise', s.eligible.isEmpty ? null :
-            () => pairs ? s.makePairs() : s.makeTeams(_size, byCount: _byCount),
+            () => _regenerateTeams(pairs),
             key: const ValueKey('activity-generate-teams'), primary: true, icon: Icons.shuffle),
           if (s.teams.isNotEmpty)
             _button('Scoreboard', () => _open(ActivityKind.scores), icon: Icons.emoji_events_outlined),
@@ -892,7 +914,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _heading('Team scoreboard', 'Lesson-local points, separate from grades and participation.'),
     const SizedBox(height: 16),
     if (s.teams.isEmpty) _button('Create teams first', () => _open(ActivityKind.teams), primary: true),
-    if (!_project && s.teams.isNotEmpty) _button('Reset scores', s.resetScores, icon: Icons.refresh),
+    if (!_project && s.teams.isNotEmpty) _button('Reset scores', _resetCompetitionScores, icon: Icons.refresh),
     const SizedBox(height: 16),
     for (final i in (_project ? s.rankedTeams : List.generate(s.teams.length,(i)=>i))) Padding(padding: const EdgeInsets.only(bottom: 12),
       child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [

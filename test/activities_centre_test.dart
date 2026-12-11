@@ -460,4 +460,40 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('projector quiz can award a team before advancing and cancel destructive score reset', (tester) async {
+    tester.view.physicalSize=const Size(1280,720);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s=ActivitySession(List.generate(4,(i)=>Student(studentId:'stage-$i',
+      chineseName:'測試$i',englishFirstName:'Demo$i',englishLastName:'',classId:'fictional',
+      createdAt:DateTime(2026),updatedAt:DateTime(2026))));
+    s.makeTeams(2);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:ActivitiesCentre(session:s))));
+    Future<void> tap(Finder f) async {await tester.ensureVisible(f.first);await tester.tap(f.first);await tester.pumpAndSettle();}
+    await tap(find.byKey(const ValueKey('activity-quiz')));
+    await tap(find.text('Try sample quiz'));
+    await tap(find.text('Start quiz'));
+    await tap(find.text('Projector view'));
+    await tap(find.text('Reveal answer'));
+    await tap(find.text('Team 1 +1'));
+    expect(s.scores.first,1);
+    await tap(find.text('Next question'));
+    expect(s.quiz.index,1);
+    await tap(find.text('Exit stage'));
+    await tap(find.text('Activities'));
+    await tap(find.byKey(const ValueKey('activity-scores')));
+    await tap(find.text('Reset scores'));
+    await tap(find.text('Cancel'));
+    expect(s.scores.first,1);
+    await tap(find.text('Activities'));
+    await tap(find.byKey(const ValueKey('activity-teams')));
+    await tap(find.byKey(const ValueKey('activity-generate-teams')));
+    await tap(find.text('Cancel'));
+    expect(s.scores.first,1);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }

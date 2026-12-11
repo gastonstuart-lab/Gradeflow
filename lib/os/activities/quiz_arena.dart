@@ -18,11 +18,15 @@ class _QuizArenaState extends State<QuizArena> {
   ActivitySession get s=>widget.session;
   Timer? _ticker;
   int _duration=20;
+  int _lastRemaining=-1;
   @override void initState(){
     super.initState();
     _duration=q.seconds;
     _ticker=Timer.periodic(const Duration(milliseconds:250),(_){
-      if(mounted&&q.phase==QuizPhase.question)setState((){});
+      if(mounted&&q.phase==QuizPhase.question&&q.remaining>0)setState((){});
+      else if(mounted&&q.phase==QuizPhase.question&&q.remaining==0&&_lastRemaining!=0){
+        _lastRemaining=0;setState((){});
+      }
     });
   }
   @override void dispose(){_ticker?.cancel();super.dispose();}
@@ -86,7 +90,7 @@ class _QuizArenaState extends State<QuizArena> {
         ]))),
       const SizedBox(height:12),
       FilledButton.icon(onPressed:q.questions.isEmpty?null:(){
-        _sound();q.start(duration:_duration,teamGeneration:s.teamGeneration);
+        _lastRemaining=-1;_sound();q.start(duration:_duration,teamGeneration:s.teamGeneration);
       },icon:const Icon(Icons.play_arrow),label:const Text('Start quiz')),
     ],
   ]);
@@ -131,9 +135,9 @@ class _QuizArenaState extends State<QuizArena> {
       if(revealed) ...[
         Text('Correct answer: ${question.answers[question.correct]}',key:const ValueKey('quiz-correct-answer'),
           style:TextStyle(color:scheme.primary,fontSize:24,fontWeight:FontWeight.bold)),
-        if(!widget.stage&&s.teams.isNotEmpty)...[
+        if(s.teams.isNotEmpty)...[
           const SizedBox(height:12),
-          const Text('Award a point to each team that answered correctly.'),
+          const Text('Teacher controls · award a point to each team that answered correctly.'),
           Wrap(spacing:8,runSpacing:8,children:[
             for(var i=0;i<s.teams.length;i++)OutlinedButton(
               onPressed:q.canAward(i,s.teamGeneration)?()=>q.award(i,s.teamGeneration,()=>s.score(i,1)):null,
@@ -145,7 +149,7 @@ class _QuizArenaState extends State<QuizArena> {
       Wrap(spacing:10,runSpacing:8,children:[
         if(!revealed)FilledButton.icon(onPressed:(){_sound();if(q.reveal())widget.audio.finish();},
           icon:const Icon(Icons.visibility),label:const Text('Reveal answer'))
-        else FilledButton.icon(onPressed:(){_sound();q.next();},icon:const Icon(Icons.arrow_forward),
+        else FilledButton.icon(onPressed:(){_lastRemaining=-1;_sound();q.next();},icon:const Icon(Icons.arrow_forward),
           label:Text(q.index+1==q.questions.length?'Finish quiz':'Next question')),
         if(!widget.stage)TextButton(onPressed:_reset,child:const Text('End quiz')),
       ]),
