@@ -24,6 +24,8 @@ class TeacherColourSelector extends StatelessWidget {
               button: true,
               selected: appearance.accent == choice.key,
               label: 'Use ${choice.key} colour',
+              excludeSemantics: true,
+              onTap: () => appearance.setAccent(choice.key),
               child: InkWell(
                 onTap: () =>
                     context.read<TeacherAppearanceController>().setAccent(choice.key),

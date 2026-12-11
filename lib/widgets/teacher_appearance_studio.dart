@@ -158,7 +158,7 @@ class _TeacherSettingsAppearancePanelState
             ? choices.screensaverDelayMinutes : 3)
         : 0;
     final controls = ListView(
-      key: ValueKey('appearance-section-$_section'),
+      key: ValueKey('appearance-section-$_section-${_section == 'Customise' ? _component : ''}'),
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 20),
       children: [
         if (_section == 'Styles') ...[
@@ -870,7 +870,7 @@ class _SurfaceInspector extends StatelessWidget {
       Wrap(spacing: 9, runSpacing: 9, children: [
         for (final color in palette)
           Semantics(button: true, selected: tint == color,
-            label: 'Component colour ${TeacherAppearanceController.toHex(color)}',
+            label: '${TeacherAppearanceController.surfaceParts[part]} colour ${TeacherAppearanceController.toHex(color)}${tint == color ? ' selected' : ''}',
             excludeSemantics: true, onTap: () => choices.setSurfaceTint(part, color),
             child: Material(
               color: color,
@@ -986,6 +986,7 @@ class _HomeWorkspacePreview extends StatelessWidget {
     Widget hit(String part, Widget child, {double radius = 10}) {
       if (onSelectPart == null) return child;
       return Semantics(
+        key: ValueKey('appearance-preview-$part'),
         button: true,
         label: 'Edit ${TeacherAppearanceController.surfaceParts[part]}',
         selected: selectedPart == part,
@@ -1176,6 +1177,8 @@ class _BackgroundChoice extends StatelessWidget {
       button: true,
       selected: selected,
       label: '$label background',
+      excludeSemantics: true,
+      onTap: onTap,
       child: Material(
         color: base,
         borderRadius: BorderRadius.circular(14),

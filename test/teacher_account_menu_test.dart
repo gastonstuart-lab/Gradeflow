@@ -85,6 +85,15 @@ void main() {
     expect(appearance.surfaceTint('cards'), isNull);
     expect(appearance.homeCardsStyle, 'original');
 
+    // Actual preview pointer selection must change the inspector target.
+    await _tapInStudio(tester,
+        find.byKey(const ValueKey('appearance-preview-toolbar')));
+    expect(find.byKey(const ValueKey('inspector-toolbar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('inspector-cards')), findsNothing);
+    await _tapInStudio(tester,
+        find.byKey(const ValueKey('inspector-colour-toolbar-#DCEEF8')));
+    expect(appearance.surfaceTint('toolbar'), isNull);
+
     // The Apply action uses the unmodified Material palette, not glow colours.
     final doneFinder = find.byKey(const Key('teacher-appearance-done'));
     final palette = Theme.of(tester.element(doneFinder)).colorScheme;
@@ -98,7 +107,7 @@ void main() {
     expect(appearance.homeHeroStyle, 'warm');
     expect(appearance.homeCardsStyle, 'glass');
     expect(appearance.surfaceTint('cards'), const Color(0xffc5e1cc));
-    expect(appearance.surfaceTint('toolbar'), isNull);
+    expect(appearance.surfaceTint('toolbar'), const Color(0xffdceef8));
     expect(find.byKey(const Key('teacher-account-modal-panel')), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
