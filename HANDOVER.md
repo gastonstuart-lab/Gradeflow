@@ -1,5 +1,13 @@
 # GradeFlow / InstructOS handover
 
+## Equipment GitHub-only QR labels — 11 December 2026 (Taiwan)
+
+**Current draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** head `ac9b3c952276078c38a0707a0683b4c999349376`, existing `equipment/teacher-booking-integration`. All three exact-head checks for preceding configurable categories commit `c17dc39752595557067f30f624242c45502bd9a5` passed: 48738273374, 48738273389, 48738273320. New label commit fast-forwarded with expected SHA; 48739064263 (adapter), 48739064188 (synthetic screen/emulator), 48739064307 (appearance) running at inspection. No Codex/Work usage or fresh local tests.
+
+- Shared inventory single QR preview/print and category/all-inventory A4 PDFs reauthorize and load fresh authoritative stock before export. Hardware-only payload; no teacher/student/booking details. Tests added for label scopes, missing selection, multi-page and long IDs and browser scope dialog. Physical output/camera not verified. Five scoped files in admin panel, new shared PDF service, adapter tests, browser and readiness doc. [PR report](https://github.com/gastonstuart-lab/Gradeflow/pull/243#issuecomment-7613747078).
+- Main compare at `ca4c72dff0e26923d9e9e322b38decbd3e9bd627` vs `c17dc397`, common ancestor `4815be8a`: 14 main-only commits, no changed path overlaps. Not proof of mergeability or runtime acceptance. Recheck both heads and verify exact consolidated candidate, preserving newer Home/appearance/academic workflows. #243 remains stacked on #242/#236; #238 remains source history, not a second candidate.
+- Next exact-head CI, bounded fixes if needed, authoritative administrator custody/history visibility and consolidated design/staging/physical acceptance, then owner-approved production scope and protected merge/publication. Existing isolated transport remains loopback only; no live data/rules/permissions/registration, merge or deploy. Local Windows worktree needs reconciliation before reuse.
+
 ## Equipment GitHub-only configurable categories — 11 December 2026 (Taiwan)
 
 **Current draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** head `c17dc39752595557067f30f624242c45502bd9a5`, existing `equipment/teacher-booking-integration`. All three exact-head workflows passed for preceding admin UI commit `45d640576f9aa8e994adf92a1fd314aea0f34933`: 48737454716, 48737454745, 48737454827. Category increment fast-forwarded with expected SHA; new workflows 48738273374 (adapter), 48738273389 (synthetic screen/emulator), 48738273320 (appearance) in progress at inspection. No Codex/Work sessions or local build. Local Windows checkout needs reconciliation before reuse.
