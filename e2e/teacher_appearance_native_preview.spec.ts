@@ -90,7 +90,9 @@ test('@appearance-native actual Flutter account menu is clickable at desktop and
   const phoneBackground = page.getByRole('button', { name: 'Neon boxes background', exact: true });
   await expect(phoneBackground).toBeVisible();
   await phoneBackground.click();
-  const cyan = page.getByRole('button', { name: 'Use cyan colour', exact: true });
+  // Flutter Web includes the Tooltip text in the accessible name (e.g.
+  // 'cyan Use cyan colour'); match the unique action suffix instead.
+  const cyan = page.getByRole('button', { name: /(?:^| )Use cyan colour$/ });
   // The controls pane is lazy-built and independently scrollable on a phone.
   await page.mouse.move(195, 620);
   for (let i = 0; i < 12 && !(await cyan.isVisible()); i++) {
