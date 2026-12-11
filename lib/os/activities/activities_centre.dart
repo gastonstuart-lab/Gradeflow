@@ -130,7 +130,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       String? semanticLabel}) {
     final child = Row(mainAxisSize: MainAxisSize.min, children: [
       if (icon != null) ...[Icon(icon, size: 19), const SizedBox(width: 8)],
-      Text(label),
+      Flexible(child: Text(label, textAlign: TextAlign.center)),
     ]);
     return Semantics(button: true, label: semanticLabel ?? label,
       enabled: action != null, excludeSemantics: true, onTap: action,
@@ -327,9 +327,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           ],
           FilterChip(label: const Text('No repeats'), selected: s.avoidRepeats,
             onSelected: _busy ? null : s.setAvoidRepeats),
-          _button('Reset selection history', _busy ? null : () {
+          _button(narrow ? 'Reset picks' : 'Reset selection history', _busy ? null : () {
             s.resetPicks(); setState(() { _entrants = []; _winner = null; });
-          }, icon: Icons.refresh),
+          }, icon: Icons.refresh, semanticLabel: 'Reset selection history'),
         ]),
       ],
       const SizedBox(height: 16),
