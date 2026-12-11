@@ -7,8 +7,8 @@ import 'package:gradeflow/os/activities/race_motion.dart';
 import 'package:gradeflow/os/activities/activity_catalog.dart';
 import 'package:gradeflow/os/activities/activity_artwork.dart';
 import 'package:gradeflow/os/activities/activity_view_state.dart';
-import 'package:gradeflow/os/activities/activity_audio_stub.dart'
-    if (dart.library.js_interop) 'package:gradeflow/os/activities/activity_audio_web.dart';
+import 'package:gradeflow/os/activities/presentation_audio.dart';
+import 'package:gradeflow/os/activities/presentation_result.dart';
 import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
@@ -27,10 +27,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   ActivityKind _activity = ActivityKind.hub;
   final _stage = PresentationStageController();
   bool get _project => _stage.visible;
-  final _audio = ActivityAudio();
-  int _lastCountdown = -1;
-  int _lastWheelTick = -1;
-  double _lastTickTime = -1;
+  final _audio = PresentationAudio();
   ActivityRaceTheme _raceTheme = ActivityRaceTheme.ducks;
   bool _arenaView = true;
   bool _busy = false;
@@ -163,7 +160,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             Slider(value: s.soundVolume, divisions: 10,
               label: '${(s.soundVolume * 100).round()}%',
               onChanged: (v) { s.setSoundVolume(v); _audio.setVolume(v); }),
-            TextButton.icon(onPressed: _audio.go, icon: const Icon(Icons.play_arrow),
+            TextButton.icon(onPressed: _audio.preview, icon: const Icon(Icons.play_arrow),
               label: const Text('Test sound')),
           ])),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
@@ -173,17 +170,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   void _playFrameCue() {
     if (!_busy || !s.soundEnabled) return;
     if (_activity == ActivityKind.race) {
-      final count = _raceCountdown;
-      if (count != _lastCountdown) {
-        _lastCountdown = count;
-        if (count > 0) { _audio.countdown(); } else { _audio.go(); }
-      }
-    } else if (_activity == ActivityKind.wheel && _entrants.isNotEmpty) {
-      final tick = (_rotation / (2 * math.pi / _entrants.length)).floor();
-      final elapsed = _animation.value * 4;
-      if (tick != _lastWheelTick && elapsed - _lastTickTime > .075) {
-        _lastWheelTick = tick; _lastTickTime = elapsed; _audio.tick();
-      }
+      _audio.countdownFrame(_raceCountdown);
+    } else if (_activity == ActivityKind.wheel) {
+      _audio.wheelFrame(angle: _rotation, entrants: _entrants.length, elapsed: _animation.value * 4);
     }
   }
 
@@ -300,13 +289,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       _toAngle = _rotation + 6 * math.pi + positive;
       _busy = _activity != ActivityKind.draw;
     });
-    _lastCountdown = -1;
-    _lastWheelTick = -1;
-    _lastTickTime = -1;
-    if (s.soundEnabled) {
-      _audio.setVolume(s.soundVolume);
-      _audio.setEnabled(true);
-    }
+    _audio.begin(enabled: s.soundEnabled, volume: s.soundVolume);
     if (_busy) {
       _animation.duration = Duration(seconds: _activity == ActivityKind.race ? _seconds + _countdownSeconds : 4);
       _animation.forward(from: 0);
@@ -634,37 +617,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     ]);
   }
 
-  Widget _winnerBanner(String name, {required bool narrow, bool compact = false}) {
-    return Semantics(container: true, label: 'Selected: $name', liveRegion: true,
-      excludeSemantics: true,
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Color(0xff184963), Color(0xff174b56), Color(0xff173450)]),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0xffffd86b), width: 1.5),
-        ),
-        child: ClipRRect(borderRadius: BorderRadius.circular(21),
-          child: Stack(children: [
-            Positioned.fill(child: IgnorePointer(child: TweenAnimationBuilder<double>(
-              key: ValueKey('celebrate-$name'),
-              tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 850),
-              builder: (_, value, __) => CustomPaint(painter: ActivityCelebrationPainter(value)),
-            ))),
-            Padding(padding: EdgeInsets.all(compact ? 10 : 22), child: Center(child:
-              Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.emoji_events_rounded, color: Color(0xffffd86b), size: 30),
-                const Text('SELECTED', style: TextStyle(color: Color(0xffffe291),
-                  fontWeight: FontWeight.w800, letterSpacing: 2)),
-                Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white, fontSize: compact ? 30 : narrow ? 34 : 52,
-                    fontWeight: FontWeight.w900)),
-              ]))),
-          ]),
-        ),
-      ),
-    );
-  }
+  Widget _winnerBanner(String name, {required bool narrow, bool compact = false}) =>
+    PresentationResult(name: name, narrow: narrow, compact: compact);
 
   Widget _stageGame() {
     final race = _activity == ActivityKind.race;
