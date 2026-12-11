@@ -96,8 +96,9 @@ try {
     await enterCustodyText(dialog, 'Device code', deviceCode);
     if(action==='Assign in class') {
       await dialog.getByRole('button',{name:/Lead student/}).click();
-      await b.keyboard.press('ArrowDown');
-      await b.keyboard.press('Enter');
+      const option=b.getByRole('menuitem',{name:'student-teacher-b',exact:true});
+      await option.click();
+      await expect(option).toBeHidden();
     }
     if (slot) await enterCustodyText(dialog, 'Charging slot', slot);
     await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
