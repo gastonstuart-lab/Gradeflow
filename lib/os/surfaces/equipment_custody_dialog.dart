@@ -140,7 +140,6 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                 controller: device,
                 decoration: const InputDecoration(
                   labelText: 'Device code',
-                  hintText: 'e.g. IPAD-01 or GF-EQ:IPAD-01',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -180,7 +179,6 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                   controller: slot,
                   decoration: const InputDecoration(
                     labelText: 'Charging slot',
-                    hintText: 'Verified rack / cart slot',
                     border: OutlineInputBorder(),
                   ),
                 ),
