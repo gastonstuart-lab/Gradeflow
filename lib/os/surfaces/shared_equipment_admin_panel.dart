@@ -1,21 +1,30 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'shared_equipment_admin_overview.dart';
+import 'package:gradeflow/os/os_palette.dart';
+import 'package:gradeflow/os/surfaces/shared_equipment_theme.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-import 'package:printing/printing.dart';
 import 'package:gradeflow/services/shared_equipment_labels.dart';
+import 'package:printing/printing.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:uuid/uuid.dart';
 
-/// Only mounted by the dedicated, authenticated loopback pilot.
+import 'shared_equipment_admin_overview.dart';
+
+/// Only mounted by the dedicated, authenticated loopback or staging pilot.
 class SharedEquipmentAdminPanel extends StatefulWidget {
-  const SharedEquipmentAdminPanel({super.key, required this.gateway, required this.initialDate});
+  const SharedEquipmentAdminPanel({
+    super.key,
+    required this.gateway,
+    required this.initialDate,
+  });
+
   final IsolatedEquipmentBookingAdapter gateway;
   final String initialDate;
 
   @override
-  State<SharedEquipmentAdminPanel> createState() => _SharedEquipmentAdminPanelState();
+  State<SharedEquipmentAdminPanel> createState() =>
+      _SharedEquipmentAdminPanelState();
 }
 
 class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
@@ -51,12 +60,20 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Future<void> refresh() async {
     if (busy) return;
-    setState(() { busy = true; feedback = null; });
+    setState(() {
+      busy = true;
+      feedback = null;
+    });
     try {
       final result = await widget.gateway.loadInventory();
       if (mounted) setState(() => inventory = result);
     } on SharedEquipmentFailure catch (e) {
-      if (mounted) setState(() { inventory = null; feedback = e.message; });
+      if (mounted) {
+        setState(() {
+          inventory = null;
+          feedback = e.message;
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -64,9 +81,15 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Future<void> submit() async {
     if (busy || pending == null || operationId == null) return;
-    setState(() { busy = true; feedback = null; });
+    setState(() {
+      busy = true;
+      feedback = null;
+    });
     try {
-      final result = await widget.gateway.changeInventory(pending!, operationId: operationId!);
+      final result = await widget.gateway.changeInventory(
+        pending!,
+        operationId: operationId!,
+      );
       if (!mounted) return;
       setState(() {
         inventory = result;
@@ -94,8 +117,11 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   Future<void> edit(String action, [SharedEquipmentInventoryItem? item]) async {
     final command = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _InventoryChangeDialog(action: action, item: item,
-        categories: inventory!.categories),
+      builder: (_) => _InventoryChangeDialog(
+        action: action,
+        item: item,
+        categories: inventory!.categories,
+      ),
     );
     if (!mounted || command == null) return;
     setState(() {
@@ -107,7 +133,9 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Future<void> editCategory([SharedEquipmentCategory? category]) async {
     final command = await showDialog<Map<String, dynamic>>(
-      context: context, builder: (_) => _CategoryDialog(category: category));
+      context: context,
+      builder: (_) => _CategoryDialog(category: category),
+    );
     if (!mounted || command == null) return;
     setState(() {
       pending = command;
@@ -118,57 +146,84 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Future<void> openOverview() async {
     if (busy || pending != null) return;
-    await Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) => SharedEquipmentAdminOverview(gateway: widget.gateway,
-        initialDate: widget.initialDate),
-    ));
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => SharedEquipmentAdminOverview(
+          gateway: widget.gateway,
+          initialDate: widget.initialDate,
+        ),
+      ),
+    );
     if (mounted) await refresh();
   }
 
   Future<void> viewHistory(SharedEquipmentInventoryItem item) async {
     if (busy || pending != null) return;
-    setState(() { busy = true; feedback = null; });
+    setState(() {
+      busy = true;
+      feedback = null;
+    });
     SharedEquipmentItemHistory? history;
     try {
       history = await widget.gateway.loadItemHistory(item.id);
     } on SharedEquipmentFailure catch (e) {
-      if (mounted) setState(() {
-        feedback = e.message;
-        if (e.code == 'denied') inventory = null;
-      });
+      if (mounted) {
+        setState(() {
+          feedback = e.message;
+          if (e.code == 'denied') inventory = null;
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
     if (!mounted || history == null) return;
     final current = history;
-    await showDialog<void>(context: context,
-      builder: (_) => _ItemHistoryDialog(history: current));
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ItemHistoryDialog(history: current),
+    );
   }
 
   Future<void> printLabels({String? itemId, String? categoryId}) async {
     if (busy || pending != null) return;
-    setState(() { busy = true; feedback = null; });
+    setState(() {
+      busy = true;
+      feedback = null;
+    });
     try {
       // Always authorize and read the current shared inventory before exporting.
       final snapshot = await widget.gateway.loadInventory();
       if (!mounted) return;
       setState(() => inventory = snapshot);
-      final items = selectSharedEquipmentLabels(snapshot, itemId: itemId, categoryId: categoryId);
+      final items = selectSharedEquipmentLabels(
+        snapshot,
+        itemId: itemId,
+        categoryId: categoryId,
+      );
       final bytes = await buildSharedEquipmentLabelPdf(items);
       if (!mounted) return;
       final submitted = await Printing.layoutPdf(
-        name: 'GradeFlow equipment labels', onLayout: (_) async => bytes,
+        name: 'GradeFlow equipment labels',
+        onLayout: (_) async => bytes,
       );
-      if (mounted) setState(() => feedback = submitted
-          ? 'Label print request submitted.'
-          : 'Printing closed or cancelled.');
+      if (mounted) {
+        setState(
+          () => feedback = submitted
+              ? 'Label print request submitted.'
+              : 'Printing closed or cancelled.',
+        );
+      }
     } on SharedEquipmentFailure catch (e) {
-      if (mounted) setState(() {
-        feedback = e.message;
-        if (e.code == 'denied') inventory = null;
-      });
+      if (mounted) {
+        setState(() {
+          feedback = e.message;
+          if (e.code == 'denied') inventory = null;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => feedback = 'Unable to prepare or print labels.');
+      if (mounted) {
+        setState(() => feedback = 'Unable to prepare or print labels.');
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -176,7 +231,10 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Future<void> label(SharedEquipmentInventoryItem item) async {
     if (busy || pending != null) return;
-    setState(() { busy = true; feedback = null; });
+    setState(() {
+      busy = true;
+      feedback = null;
+    });
     SharedEquipmentInventoryItem? verified;
     try {
       final snapshot = await widget.gateway.loadInventory();
@@ -184,46 +242,78 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       setState(() => inventory = snapshot);
       verified = selectSharedEquipmentLabels(snapshot, itemId: item.id).single;
     } on SharedEquipmentFailure catch (e) {
-      if (mounted) setState(() {
-        feedback = e.message;
-        if (e.code == 'denied') inventory = null;
-      });
+      if (mounted) {
+        setState(() {
+          feedback = e.message;
+          if (e.code == 'denied') inventory = null;
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
     if (!mounted || verified == null) return;
     final current = verified;
-    final print = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text(current.id),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(color: Colors.white, padding: const EdgeInsets.all(12),
-            child: QrImageView(data: current.qrPayload, size: 160)),
-        const SizedBox(height: 12),
-        Text(current.slot ?? 'Storage slot not configured'),
-        SelectableText(current.qrPayload),
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Close')),
-        FilledButton.icon(onPressed: () => Navigator.pop(context, true),
-            icon: const Icon(Icons.print_outlined), label: const Text('Print this label')),
-      ],
-    ));
+    final print = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(current.id),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                padding: const EdgeInsets.all(14),
+                child: QrImageView(data: current.qrPayload, size: 168),
+              ),
+              const SizedBox(height: 12),
+              Text(current.slot ?? 'Storage slot not configured'),
+              const SizedBox(height: 4),
+              SelectableText(current.qrPayload),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Print this label'),
+          ),
+        ],
+      ),
+    );
     if (mounted && print == true) await printLabels(itemId: current.id);
   }
 
   Future<void> chooseLabelBatch(SharedEquipmentInventory snapshot) async {
     final scope = await showDialog<String>(
       context: context,
-      builder: (context) => SimpleDialog(title: const Text('Print equipment labels'),
+      builder: (context) => SimpleDialog(
+        title: const Text('Print equipment labels'),
         children: [
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, '*'),
-            child: Text('All equipment (${snapshot.items.length})')),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, '*'),
+            child: Text('All equipment (${snapshot.items.length})'),
+          ),
           for (final category in snapshot.categories)
             if (snapshot.items.any((i) => i.type == category.id))
-              SimpleDialogOption(onPressed: () => Navigator.pop(context, category.id),
-                child: Text('${category.label} (${snapshot.items.where((i) => i.type == category.id).length})')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, category.id),
+                child: Text(
+                  '${category.label} (${snapshot.items.where((i) => i.type == category.id).length})',
+                ),
+              ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
         ],
       ),
     );
@@ -233,16 +323,23 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   }
 
   Future<void> chooseCategoryFilter(SharedEquipmentInventory snapshot) async {
-    final result = await showDialog<String>(context: context,
-      builder: (context) => SimpleDialog(title: const Text('Filter inventory by category'),
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Filter inventory by category'),
         children: [
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, '*'),
-            child: const Text('Show all categories')),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, '*'),
+            child: const Text('Show all categories'),
+          ),
           for (final category in snapshot.categories)
-            SimpleDialogOption(onPressed: () => Navigator.pop(context, category.id),
-              child: Text('Show ${category.label}')),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, category.id),
+              child: Text('Show ${category.label}'),
+            ),
         ],
-      ));
+      ),
+    );
     if (!mounted || result == null) return;
     inventorySearchDebounce?.cancel();
     inventorySearchController.clear();
@@ -254,111 +351,420 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final current = inventory;
     final editable = !busy && pending == null && current != null;
     final items = current?.items ?? const <SharedEquipmentInventoryItem>[];
     final held = current?.heldDeviceIds ?? const <String>{};
+    final readyCount =
+        items.where((i) => i.status == 'ready' && !held.contains(i.id)).length;
+    final unavailableCount = items.where((i) => i.status != 'ready').length;
     final query = inventorySearch.trim().toLowerCase();
     final visibleItems = items.where((item) {
-      final category = current?.categories.firstWhere((c) => c.id == item.type).label ?? '';
+      final category =
+          current?.categories.firstWhere((c) => c.id == item.type).label ?? '';
       if (categoryFilter != null && item.type != categoryFilter) return false;
-      return query.isEmpty || [item.id, item.slot ?? '', item.type, category]
-          .any((value) => value.toLowerCase().contains(query));
+      return query.isEmpty ||
+          [item.id, item.slot ?? '', item.type, category]
+              .any((value) => value.toLowerCase().contains(query));
     }).toList();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Inventory & repairs', style: Theme.of(context).textTheme.headlineSmall),
-      const Text('Shared administrator pilot · verified school inventory'),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(onPressed: editable ? openOverview : null,
-          icon: const Icon(Icons.calendar_view_day), label: const Text('Booking calendar & exceptions')),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        FilledButton.icon(onPressed: editable ? () => edit('adminAddItem') : null,
-            icon: const Icon(Icons.add), label: const Text('Add equipment')),
-        OutlinedButton.icon(onPressed: editable ? () => editCategory() : null,
-            icon: const Icon(Icons.category_outlined), label: const Text('Add category')),
-        OutlinedButton.icon(onPressed: editable && items.isNotEmpty ? () => chooseLabelBatch(current) : null,
-            icon: const Icon(Icons.print_outlined), label: const Text('Print labels')),
-        OutlinedButton.icon(onPressed: busy || pending != null ? null : refresh,
-            icon: const Icon(Icons.refresh), label: const Text('Refresh inventory')),
-        if (pending != null)
-          OutlinedButton(onPressed: busy ? null : submit, child: const Text('Retry inventory request')),
-      ]),
-      if (busy) const LinearProgressIndicator(),
-      if (feedback != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(feedback!)),
-      if (current != null) ...[
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          Chip(label: Text('${items.length} items')),
-          Chip(label: Text('${items.where((i) => i.status == 'ready' && !held.contains(i.id)).length} ready (not held)')),
-          Chip(label: Text('${held.length} in custody')),
-          Chip(label: Text('${items.where((i) => i.status != 'ready').length} unavailable')),
-        ]),
-        const SizedBox(height: 12),
-        Text('Resource categories', style: Theme.of(context).textTheme.titleMedium),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final category in current.categories)
-            ActionChip(label: Text(category.label), avatar: const Icon(Icons.edit_outlined, size: 16),
-              onPressed: editable ? () => editCategory(category) : null),
-        ]),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: editable ? () => chooseCategoryFilter(current) : null,
-          icon: const Icon(Icons.filter_list),
-          label: Text(categoryFilter == null ? 'Filter by category' :
-            'Filter: ${current.categories.firstWhere((c) => c.id == categoryFilter).label}')),
-        const SizedBox(height: 8),
-        TextField(
-          key: const ValueKey('shared-inventory-search'),
-          controller: inventorySearchController,
-          autocorrect: false,
-          enableSuggestions: false,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(labelText: 'Search inventory',
-            hintText: 'Hardware ID, slot or category', prefixIcon: const Icon(Icons.search),
-            suffixIcon: query.isEmpty ? null : IconButton(tooltip: 'Clear inventory search',
-              icon: const Icon(Icons.clear), onPressed: () {
-                inventorySearchDebounce?.cancel();
-                inventorySearchController.clear();
-                setState(() => inventorySearch = '');
-              })),
-          onChanged: scheduleInventorySearch,
-          onSubmitted: (value) {
-            inventorySearchDebounce?.cancel();
-            setState(() => inventorySearch = value);
-          },
-        ),
-        const SizedBox(height: 8),
-        if (query.isNotEmpty || categoryFilter != null) Text('${visibleItems.length} matching items'),
-        if (visibleItems.isEmpty) const Text('No matching equipment'),
-        for (final item in visibleItems)
-          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(item.id, style: Theme.of(context).textTheme.titleMedium),
-              Text('${current.categories.firstWhere((c)=>c.id==item.type).label} · ${item.slot ?? 'No slot'} · '
-                  '${held.contains(item.id) ? 'In custody' : item.status}'),
-              Wrap(spacing: 8, children: [
-                TextButton.icon(onPressed: editable ? () => label(item) : null,
-                    icon: const Icon(Icons.qr_code), label: const Text('QR label')),
-                TextButton.icon(onPressed: editable ? () => viewHistory(item) : null,
-                    icon: const Icon(Icons.history), label: Text('History · ${item.id}')),
-                if (item.status == 'ready' && !held.contains(item.id))
-                  OutlinedButton(onPressed: editable ? () => edit('adminSetUnavailable', item) : null,
-                      child: Text('Maintenance · ${item.id}')),
-                if (item.status != 'ready' && !held.contains(item.id) && item.slot != null)
-                  FilledButton.tonal(onPressed: editable ? () => edit('adminRepair', item) : null,
-                      child: Text('Mark repaired · ${item.id}')),
-                if (item.status != 'ready' && item.slot == null)
-                  const Text('Verified storage slot required before release.'),
-              ]),
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        equipmentCard(
+          dark: dark,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: OSColors.cyan.withValues(alpha: dark ? 0.18 : 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.inventory_2_outlined,
+                          color: OSColors.cyan,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Inventory & repairs',
+                              style: TextStyle(
+                                color: OSColors.text(dark),
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Shared administrator pilot · verified school inventory',
+                              style: TextStyle(
+                                color: OSColors.textSecondary(dark),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: editable ? openOverview : null,
+                    icon: const Icon(Icons.calendar_view_day_outlined, size: 18),
+                    label: const Text('Booking calendar & exceptions'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: editable ? () => edit('adminAddItem') : null,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add equipment'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: editable ? () => editCategory() : null,
+                    icon: const Icon(Icons.category_outlined, size: 18),
+                    label: const Text('Add category'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: editable && items.isNotEmpty
+                        ? () => chooseLabelBatch(current)
+                        : null,
+                    icon: const Icon(Icons.print_outlined, size: 18),
+                    label: const Text('Print labels'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: busy || pending != null ? null : refresh,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Refresh inventory'),
+                  ),
+                  if (pending != null)
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : submit,
+                      icon: const Icon(Icons.replay_rounded, size: 18),
+                      label: const Text('Retry inventory request'),
+                    ),
+                ],
+              ),
             ],
-          ))),
+          ),
+        ),
+        if (busy) ...[
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: const LinearProgressIndicator(minHeight: 3),
+          ),
+        ],
+        if (feedback != null) ...[
+          const SizedBox(height: 10),
+          equipmentCard(
+            dark: dark,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            borderColor: OSColors.cyan.withValues(alpha: 0.45),
+            backgroundColor: OSColors.cyan.withValues(alpha: dark ? 0.12 : 0.08),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline, color: OSColors.cyan, size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    feedback!,
+                    style: TextStyle(
+                      color: OSColors.text(dark),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (current != null) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              equipmentMetricTile(
+                label: '${items.length} items',
+                icon: Icons.devices_other_rounded,
+                accent: OSColors.cyan,
+                dark: dark,
+              ),
+              equipmentMetricTile(
+                label: '$readyCount ready (not held)',
+                icon: Icons.check_circle_outline_rounded,
+                accent: OSColors.green,
+                dark: dark,
+              ),
+              equipmentMetricTile(
+                label: '${held.length} in custody',
+                icon: Icons.assignment_ind_outlined,
+                accent: OSColors.amber,
+                dark: dark,
+                highlight: held.isNotEmpty,
+              ),
+              equipmentMetricTile(
+                label: '$unavailableCount unavailable',
+                icon: Icons.build_circle_outlined,
+                accent: OSColors.urgent,
+                dark: dark,
+                highlight: unavailableCount > 0,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          equipmentCard(
+            dark: dark,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                equipmentSectionHeader(
+                  title: 'Resource categories',
+                  subtitle: 'Tap any category to rename its school label',
+                  icon: Icons.category_outlined,
+                  accent: OSColors.blueSoft,
+                  dark: dark,
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final category in current.categories)
+                      ActionChip(
+                        avatar: Icon(
+                          equipmentCategoryIcon(category.id),
+                          size: 16,
+                        ),
+                        label: Text(category.label),
+                        onPressed:
+                            editable ? () => editCategory(category) : null,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed:
+                          editable ? () => chooseCategoryFilter(current) : null,
+                      icon: const Icon(Icons.filter_list, size: 18),
+                      label: Text(
+                        categoryFilter == null
+                            ? 'Filter by category'
+                            : 'Filter: ${current.categories.firstWhere((c) => c.id == categoryFilter).label}',
+                      ),
+                    ),
+                    if (query.isNotEmpty || categoryFilter != null)
+                      equipmentStatusPill(
+                        '${visibleItems.length} matching items',
+                        OSColors.cyan,
+                        dark: dark,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('shared-inventory-search'),
+                  controller: inventorySearchController,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    labelText: 'Search inventory',
+                    hintText: 'Hardware ID, slot or category',
+                    prefixIcon: const Icon(Icons.search),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear inventory search',
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              inventorySearchDebounce?.cancel();
+                              inventorySearchController.clear();
+                              setState(() => inventorySearch = '');
+                            },
+                          ),
+                  ),
+                  onChanged: scheduleInventorySearch,
+                  onSubmitted: (value) {
+                    inventorySearchDebounce?.cancel();
+                    setState(() => inventorySearch = value);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (visibleItems.isEmpty)
+            equipmentCard(
+              dark: dark,
+              child: const Center(child: Text('No matching equipment')),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, box) {
+                final cols = box.maxWidth >= 820 ? 2 : 1;
+                final width = (box.maxWidth - (cols - 1) * 12) / cols;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final item in visibleItems)
+                      SizedBox(
+                        width: width,
+                        child: _buildItemCard(
+                          dark: dark,
+                          current: current,
+                          item: item,
+                          isHeld: held.contains(item.id),
+                          editable: editable,
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+        ],
       ],
-    ]);
+    );
+  }
+
+  Widget _buildItemCard({
+    required bool dark,
+    required SharedEquipmentInventory current,
+    required SharedEquipmentInventoryItem item,
+    required bool isHeld,
+    required bool editable,
+  }) {
+    final categoryLabel =
+        current.categories.firstWhere((c) => c.id == item.type).label;
+    final statusText = isHeld ? 'In custody' : item.status;
+    final accent = isHeld
+        ? OSColors.amber
+        : item.status == 'ready'
+            ? OSColors.green
+            : OSColors.urgent;
+
+    return equipmentCard(
+      dark: dark,
+      padding: const EdgeInsets.all(14),
+      borderColor: accent.withValues(alpha: dark ? 0.38 : 0.28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: dark ? 0.18 : 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  equipmentCategoryIcon(item.type),
+                  size: 18,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.id,
+                      style: TextStyle(
+                        color: OSColors.text(dark),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '$categoryLabel · ${item.slot ?? 'No slot'} · $statusText',
+                      style: TextStyle(
+                        color: OSColors.textSecondary(dark),
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              equipmentStatusPill(statusText, accent, dark: dark),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              TextButton.icon(
+                onPressed: editable ? () => label(item) : null,
+                icon: const Icon(Icons.qr_code, size: 17),
+                label: const Text('QR label'),
+              ),
+              TextButton.icon(
+                onPressed: editable ? () => viewHistory(item) : null,
+                icon: const Icon(Icons.history, size: 17),
+                label: Text('History · ${item.id}'),
+              ),
+              if (item.status == 'ready' && !isHeld)
+                OutlinedButton(
+                  onPressed:
+                      editable ? () => edit('adminSetUnavailable', item) : null,
+                  child: Text('Maintenance · ${item.id}'),
+                ),
+              if (item.status != 'ready' && !isHeld && item.slot != null)
+                FilledButton.tonal(
+                  onPressed: editable ? () => edit('adminRepair', item) : null,
+                  child: Text('Mark repaired · ${item.id}'),
+                ),
+              if (item.status != 'ready' && item.slot == null)
+                const Text('Verified storage slot required before release.'),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
 class _InventoryChangeDialog extends StatefulWidget {
-  const _InventoryChangeDialog({required this.action, required this.categories, this.item});
+  const _InventoryChangeDialog({
+    required this.action,
+    required this.categories,
+    this.item,
+  });
+
   final List<SharedEquipmentCategory> categories;
   final String action;
   final SharedEquipmentInventoryItem? item;
@@ -374,6 +780,7 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
   String type = 'ipad', status = 'maintenance';
   bool verified = false;
   String? error;
+
   bool get adding => widget.action == 'adminAddItem';
   bool get repairing => widget.action == 'adminRepair';
 
@@ -389,13 +796,20 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
     final id = adding ? device.text.trim().toUpperCase() : widget.item!.id;
     final storage = slot.text.trim().toUpperCase();
     final valid = RegExp(r'^[A-Za-z0-9_-]{1,100}$');
-    if (!valid.hasMatch(id) || ((adding || repairing) && (!valid.hasMatch(storage) || !verified)) ||
-        reason.text.trim().isEmpty || reason.text.trim().length > 300) {
-      setState(() => error = 'Enter valid codes, a reason, and verify condition/placement where required.');
+    if (!valid.hasMatch(id) ||
+        ((adding || repairing) && (!valid.hasMatch(storage) || !verified)) ||
+        reason.text.trim().isEmpty ||
+        reason.text.trim().length > 300) {
+      setState(
+        () => error =
+            'Enter valid codes, a reason, and verify condition/placement where required.',
+      );
       return;
     }
     Navigator.pop(context, <String, dynamic>{
-      'action': widget.action, 'deviceId': id, 'reason': reason.text.trim(),
+      'action': widget.action,
+      'deviceId': id,
+      'reason': reason.text.trim(),
       if (adding) 'type': type,
       if (adding || repairing) 'slot': storage,
       if (adding || repairing) 'condition': 'good',
@@ -405,36 +819,117 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(adding ? 'Add equipment' : repairing ? 'Verify repair · ${widget.item!.id}' : 'Set unavailable · ${widget.item!.id}'),
-    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      if (adding) ...[
-        TextField(controller: device, decoration: const InputDecoration(labelText: 'Hardware ID')),
-        DropdownButtonFormField<String>(
-          initialValue: type, decoration: const InputDecoration(labelText: 'Resource type'),
-          items: [for (final category in widget.categories)
-            DropdownMenuItem(value: category.id, child: Text(category.label))],
-          onChanged: (value) => setState(() => type = value!)),
-      ],
-      if (repairing) Text('Expected storage slot: ${widget.item!.slot}'),
-      if (adding || repairing) ...[
-        TextField(controller: slot, decoration: const InputDecoration(labelText: 'Storage slot')),
-        CheckboxListTile(contentPadding: EdgeInsets.zero, value: verified,
-          title: const Text('I checked the condition and placed the item in this slot'),
-          onChanged: (value) => setState(() => verified = value ?? false)),
-      ] else
-        DropdownButtonFormField<String>(
-          initialValue: status, decoration: const InputDecoration(labelText: 'Status'),
-          items: const [DropdownMenuItem(value: 'maintenance', child: Text('Maintenance')),
-            DropdownMenuItem(value: 'quarantined', child: Text('Quarantine'))],
-          onChanged: (value) => setState(() => status = value!)),
-      TextField(controller: reason, maxLength: 300, decoration: const InputDecoration(labelText: 'Reason', helperText: 'Do not include student details.')),
-      if (error != null) Text(error!),
-    ])),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-      FilledButton(onPressed: confirm, child: const Text('Confirm inventory change')),
-    ],
-  );
+        title: Text(
+          adding
+              ? 'Add equipment'
+              : repairing
+                  ? 'Verify repair · ${widget.item!.id}'
+                  : 'Set unavailable · ${widget.item!.id}',
+        ),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (adding) ...[
+                  TextField(
+                    controller: device,
+                    decoration: const InputDecoration(
+                      labelText: 'Hardware ID',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: type,
+                    decoration: const InputDecoration(
+                      labelText: 'Resource type',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final category in widget.categories)
+                        DropdownMenuItem(
+                          value: category.id,
+                          child: Text(category.label),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() => type = value!),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (repairing) ...[
+                  Text('Expected storage slot: ${widget.item!.slot}'),
+                  const SizedBox(height: 10),
+                ],
+                if (adding || repairing) ...[
+                  TextField(
+                    controller: slot,
+                    decoration: const InputDecoration(
+                      labelText: 'Storage slot',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: verified,
+                    title: const Text(
+                      'I checked the condition and placed the item in this slot',
+                    ),
+                    onChanged: (value) =>
+                        setState(() => verified = value ?? false),
+                  ),
+                ] else ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: status,
+                    decoration: const InputDecoration(
+                      labelText: 'Status',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'maintenance',
+                        child: Text('Maintenance'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'quarantined',
+                        child: Text('Quarantine'),
+                      ),
+                    ],
+                    onChanged: (value) => setState(() => status = value!),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextField(
+                  controller: reason,
+                  maxLength: 300,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason',
+                    helperText: 'Do not include student details.',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(color: OSColors.coral)),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: confirm,
+            child: const Text('Confirm inventory change'),
+          ),
+        ],
+      );
 }
 
 class _CategoryDialog extends StatefulWidget {
@@ -453,7 +948,9 @@ class _CategoryDialogState extends State<_CategoryDialog> {
 
   @override
   void dispose() {
-    id.dispose(); label.dispose(); reason.dispose();
+    id.dispose();
+    label.dispose();
+    reason.dispose();
     super.dispose();
   }
 
@@ -461,31 +958,82 @@ class _CategoryDialogState extends State<_CategoryDialog> {
     final key = id.text.trim().toLowerCase();
     final name = label.text.trim();
     if (!RegExp(r'^[a-z][a-z0-9_-]{0,39}$').hasMatch(key) ||
-        ['constructor','prototype','__proto__'].contains(key) ||
-        name.isEmpty || name.length > 60 || reason.text.trim().isEmpty) {
+        ['constructor', 'prototype', '__proto__'].contains(key) ||
+        name.isEmpty ||
+        name.length > 60 ||
+        reason.text.trim().isEmpty) {
       setState(() => error = 'Enter a stable category ID, name and reason.');
       return;
     }
-    Navigator.pop(context, <String,dynamic>{'action':'adminSaveCategory',
-      'categoryId':key,'label':name,'reason':reason.text.trim()});
+    Navigator.pop(context, <String, dynamic>{
+      'action': 'adminSaveCategory',
+      'categoryId': key,
+      'label': name,
+      'reason': reason.text.trim(),
+    });
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.category == null ? 'Add resource category' : 'Rename resource category'),
-    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Text('Category IDs stay fixed so existing reservations remain valid.'),
-      TextField(controller:id, readOnly:widget.category != null, maxLength:40,
-          decoration:const InputDecoration(labelText:'Category ID')),
-      TextField(controller:label,maxLength:60,decoration:const InputDecoration(labelText:'Category name')),
-      TextField(controller:reason,maxLength:300,decoration:const InputDecoration(labelText:'Reason')),
-      if(error != null) Text(error!),
-    ])),
-    actions:[
-      TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close')),
-      FilledButton(onPressed:save,child:const Text('Save category')),
-    ],
-  );
+        title: Text(
+          widget.category == null
+              ? 'Add resource category'
+              : 'Rename resource category',
+        ),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Category IDs stay fixed so existing reservations remain valid.',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: id,
+                  readOnly: widget.category != null,
+                  maxLength: 40,
+                  decoration: const InputDecoration(
+                    labelText: 'Category ID',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: label,
+                  maxLength: 60,
+                  decoration: const InputDecoration(
+                    labelText: 'Category name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: reason,
+                  maxLength: 300,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(color: OSColors.coral)),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          FilledButton(onPressed: save, child: const Text('Save category')),
+        ],
+      );
 }
 
 class _ItemHistoryDialog extends StatelessWidget {
@@ -493,48 +1041,125 @@ class _ItemHistoryDialog extends StatelessWidget {
   final SharedEquipmentItemHistory history;
 
   String _time(DateTime date) =>
-      '${date.toUtc().toIso8601String().substring(0,16).replaceFirst('T',' ')} UTC';
+      '${date.toUtc().toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC';
 
-  String _action(String action) => const {
-    'pickup':'Collected', 'assign':'Assigned in class', 'return':'Returned',
-    'adminAddItem':'Added to inventory', 'adminSetUnavailable':'Marked unavailable',
-    'adminRepair':'Repair verified',
-  }[action] ?? action;
+  String _action(String action) =>
+      const {
+        'pickup': 'Collected',
+        'assign': 'Assigned in class',
+        'return': 'Returned',
+        'adminAddItem': 'Added to inventory',
+        'adminSetUnavailable': 'Marked unavailable',
+        'adminRepair': 'Repair verified',
+      }[action] ??
+      action;
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final hold = history.currentCustody;
-    return AlertDialog(title: Text('Equipment history · ${history.deviceId}'),
-      content: SizedBox(width: 480, child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Current custody', style: Theme.of(context).textTheme.titleMedium),
-          if (hold == null) const Text('No outstanding custody')
-          else ...[
-            Text('Teacher: ${hold.teacherId}'),
-            Text('Class: ${hold.classId} · ${hold.date} · P${hold.periods.join(', ')}'),
-            Text('Collected: ${_time(hold.collectedAt)}'),
-            Text('Due: ${_time(hold.dueAt)}'),
-            if (hold.overdue) const Text('Overdue'),
-          ],
-          const Divider(height: 24),
-          Text('Recent activity', style: Theme.of(context).textTheme.titleMedium),
-          if (history.events.isEmpty) const Text('No recorded events'),
-          for (final event in history.events)
-            Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_action(event.action), style: Theme.of(context).textTheme.titleSmall),
-                Text('${event.actorRole == 'teacher' ? 'Teacher' : 'Administrator'}: ${event.actorId}'),
-                Text(_time(event.at)),
-                if (event.classId != null)
-                  Text('Class: ${event.classId} · ${event.date} · P${event.periods.join(', ')}'),
-                if (event.condition != null) Text('Condition: ${event.condition}'),
-                if (event.status != null) Text('Status: ${event.status}'),
-                if (event.reason != null) Text('Reason: ${event.reason}'),
-              ])),
-          if (history.truncated) const Text('Showing the latest 25 events; earlier records are retained.'),
-        ]),
-      )),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))]);
+    return AlertDialog(
+      title: Text('Equipment history · ${history.deviceId}'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Current custody',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              if (hold == null)
+                const Text('No outstanding custody')
+              else
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: (hold.overdue ? OSColors.urgent : OSColors.amber)
+                        .withValues(alpha: dark ? 0.16 : 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (hold.overdue ? OSColors.urgent : OSColors.amber)
+                          .withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Teacher: ${hold.teacherId}'),
+                      Text(
+                        'Class: ${hold.classId} · ${hold.date} · P${hold.periods.join(', ')}',
+                      ),
+                      Text('Collected: ${_time(hold.collectedAt)}'),
+                      Text('Due: ${_time(hold.dueAt)}'),
+                      if (hold.overdue)
+                        const Text(
+                          'Overdue',
+                          style: TextStyle(
+                            color: OSColors.urgent,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              const Divider(height: 24),
+              Text(
+                'Recent activity',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              if (history.events.isEmpty) const Text('No recorded events'),
+              for (final event in history.events)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: OSColors.panelSurface(dark),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: OSColors.border(dark)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _action(event.action),
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(
+                        '${event.actorRole == 'teacher' ? 'Teacher' : 'Administrator'}: ${event.actorId}',
+                      ),
+                      Text(_time(event.at)),
+                      if (event.classId != null)
+                        Text(
+                          'Class: ${event.classId} · ${event.date} · P${event.periods.join(', ')}',
+                        ),
+                      if (event.condition != null)
+                        Text('Condition: ${event.condition}'),
+                      if (event.status != null) Text('Status: ${event.status}'),
+                      if (event.reason != null) Text('Reason: ${event.reason}'),
+                    ],
+                  ),
+                ),
+              if (history.truncated)
+                const Text(
+                  'Showing the latest 25 events; earlier records are retained.',
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
   }
 }

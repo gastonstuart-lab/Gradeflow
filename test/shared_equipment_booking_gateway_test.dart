@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/os/surfaces/shared_equipment_admin_overview.dart';
 import 'package:gradeflow/os/surfaces/shared_equipment_admin_panel.dart';
+import 'package:gradeflow/os/surfaces/shared_equipment_pilot.dart';
 import 'package:gradeflow/services/shared_equipment_labels.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
 
@@ -347,5 +349,142 @@ void main() {
       gateway.loadDay(date: '2026-12-10'),
       throwsA(isA<SharedEquipmentFailure>()),
     );
+  });
+
+  testWidgets(
+      'teacher equipment view renders cleanly at desktop and phone and keeps returns active when bookings close',
+      (tester) async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (_) async => {
+        'date': '2026-12-10',
+        'bookingOpen': false,
+        'categories': [
+          {'id': 'ipad', 'label': 'iPad'},
+          {'id': 'laptop', 'label': 'Laptop'},
+        ],
+        'lessons': [
+          {'period': 1, 'classId': 'class-a', 'label': 'Science A · Science'},
+        ],
+        'slots': [
+          for (var p = 1; p <= 8; p++)
+            {'period': p, 'remaining': {'ipad': 5, 'laptop': 3}},
+        ],
+        'bookings': [
+          {
+            'id': 'booking-closed-day',
+            'date': '2026-12-10',
+            'periods': [1],
+            'classId': 'class-a',
+            'quantities': {'ipad': 2, 'laptop': 0},
+            'status': 'collected',
+            'roster': [
+              {'id': 'stu-1', 'label': 'Alex'},
+            ],
+            'items': [
+              {'deviceId': 'IPAD-01', 'state': 'collected', 'overdue': true},
+            ],
+          },
+        ],
+      },
+    );
+
+    for (final size in [const Size(1440, 900), const Size(390, 844)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey(size),
+          theme: ThemeData.dark(),
+          home: SharedEquipmentPilot(
+            date: '2026-12-10',
+            period: 1,
+            authenticatedGateway: gateway,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bookings closed'), findsOneWidget);
+      expect(find.text('IPAD-01 · collected · overdue'), findsOneWidget);
+      final manage = find.ancestor(
+        of: find.text('Manage devices'),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+      );
+      expect(manage, findsOneWidget);
+      expect(tester.widget<ButtonStyleButton>(manage).enabled, isTrue);
+      final reserve = find.ancestor(
+        of: find.text('Reserve devices'),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+      );
+      expect(reserve, findsOneWidget);
+      expect(tester.widget<ButtonStyleButton>(reserve).enabled, isFalse);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets(
+      'administrator overview renders overdue custody and 8 periods cleanly at desktop and phone',
+      (tester) async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (_) async => {
+        'date': '2026-12-10',
+        'schoolToday': '2026-12-10',
+        'timeZone': 'Asia/Taipei',
+        'bookingOpen': true,
+        'categories': [
+          {'id': 'ipad', 'label': 'iPad'},
+          {'id': 'laptop', 'label': 'Laptop'},
+        ],
+        'slots': [
+          for (var p = 1; p <= 8; p++)
+            {'period': p, 'remaining': {'ipad': 4, 'laptop': 2}},
+        ],
+        'bookings': [
+          {
+            'id': 'booking-a',
+            'teacherId': 'teacher-a',
+            'classId': 'class-a',
+            'status': 'reserved',
+            'periods': [2],
+            'quantities': {'ipad': 2, 'laptop': 0},
+          },
+        ],
+        'outstanding': [
+          {
+            'deviceId': 'IPAD-01',
+            'teacherId': 'teacher-b',
+            'classId': 'class-b',
+            'date': '2026-12-09',
+            'dueAt': '2026-12-09T08:50:00.000Z',
+            'overdue': true,
+          },
+        ],
+      },
+    );
+
+    for (final size in [const Size(1280, 800), const Size(390, 844)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey(size),
+          theme: ThemeData.dark(),
+          home: SharedEquipmentAdminOverview(
+            gateway: gateway,
+            initialDate: '2026-12-10',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 overdue'), findsOneWidget);
+      expect(find.text('IPAD-01 · Overdue'), findsOneWidget);
+      expect(find.text('Period 8'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 }
