@@ -23,12 +23,14 @@ class AuthenticatedEquipmentStaging extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final ambient = equipmentShowsWorkspaceWallpaper(context);
     if (!AuthenticatedEquipmentGateway.available) {
       return Scaffold(
-        backgroundColor: OSColors.bg(dark),
+        backgroundColor: equipmentScaffoldColor(context, dark),
         body: Center(
           child: equipmentCard(
             dark: dark,
+            frosted: ambient,
             child: const Text('Equipment Centre is unavailable.'),
           ),
         ),
@@ -40,10 +42,11 @@ class AuthenticatedEquipmentStaging extends StatelessWidget {
         final user = snapshot.data;
         if (user == null) {
           return Scaffold(
-            backgroundColor: OSColors.bg(dark),
+            backgroundColor: equipmentScaffoldColor(context, dark),
             body: Center(
               child: equipmentCard(
                 dark: dark,
+                frosted: ambient,
                 child: Text(
                   snapshot.connectionState == ConnectionState.waiting
                       ? 'Checking signed-in account…'
@@ -90,24 +93,26 @@ class _EquipmentSessionViewState extends State<_EquipmentSessionView> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final ambient = equipmentShowsWorkspaceWallpaper(context);
     return FutureBuilder<EquipmentStagingSession>(
       future: session,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return Scaffold(
-            backgroundColor: OSColors.bg(dark),
+            backgroundColor: equipmentScaffoldColor(context, dark),
             body: const Center(child: CircularProgressIndicator()),
           );
         }
         final value = snapshot.data;
         if (value == null || snapshot.hasError) {
           return Scaffold(
-            backgroundColor: OSColors.bg(dark),
+            backgroundColor: equipmentScaffoldColor(context, dark),
             body: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: equipmentCard(
                   dark: dark,
+                  frosted: ambient,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -148,9 +153,13 @@ class _EquipmentSessionViewState extends State<_EquipmentSessionView> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
-                  color: OSColors.surface(dark),
+                  color: equipmentChromeColor(context, dark),
                   border: Border(
-                    bottom: BorderSide(color: OSColors.border(dark)),
+                    bottom: BorderSide(
+                      color: ambient
+                          ? Colors.white.withValues(alpha: dark ? 0.12 : 0.25)
+                          : OSColors.border(dark),
+                    ),
                   ),
                 ),
                 child: Center(

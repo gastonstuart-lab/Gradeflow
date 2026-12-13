@@ -352,6 +352,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final ambient = equipmentShowsWorkspaceWallpaper(context);
     final current = inventory;
     final editable = !busy && pending == null && current != null;
     final items = current?.items ?? const <SharedEquipmentInventoryItem>[];
@@ -374,6 +375,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       children: [
         equipmentCard(
           dark: dark,
+          frosted: ambient,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -480,6 +482,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
           const SizedBox(height: 10),
           equipmentCard(
             dark: dark,
+            frosted: ambient,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             borderColor: OSColors.cyan.withValues(alpha: 0.45),
             backgroundColor: OSColors.cyan.withValues(alpha: dark ? 0.12 : 0.08),
@@ -537,6 +540,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
           const SizedBox(height: 12),
           equipmentCard(
             dark: dark,
+            frosted: ambient,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -626,6 +630,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
           if (visibleItems.isEmpty)
             equipmentCard(
               dark: dark,
+              frosted: ambient,
               child: const Center(child: Text('No matching equipment')),
             )
           else
@@ -642,6 +647,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
                         width: width,
                         child: _buildItemCard(
                           dark: dark,
+                          ambient: ambient,
                           current: current,
                           item: item,
                           isHeld: held.contains(item.id),
@@ -659,6 +665,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Widget _buildItemCard({
     required bool dark,
+    required bool ambient,
     required SharedEquipmentInventory current,
     required SharedEquipmentInventoryItem item,
     required bool isHeld,
@@ -675,6 +682,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
     return equipmentCard(
       dark: dark,
+      frosted: ambient,
       padding: const EdgeInsets.all(14),
       borderColor: accent.withValues(alpha: dark ? 0.38 : 0.28),
       child: Column(

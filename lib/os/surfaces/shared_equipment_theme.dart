@@ -1,8 +1,29 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:gradeflow/os/os_palette.dart';
+import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
+import 'package:provider/provider.dart';
 
 /// Shared visual building blocks for the Equipment Centre booking, custody,
 /// and administrator panels. Safe to use standalone without Provider ancestors.
+bool equipmentShowsWorkspaceWallpaper(BuildContext context) {
+  try {
+    return TeacherAppearanceOverlay.showsWorkspaceWallpaper(context);
+  } on ProviderNotFoundException {
+    return false;
+  }
+}
+
+Color equipmentScaffoldColor(BuildContext context, bool dark) =>
+    equipmentShowsWorkspaceWallpaper(context)
+        ? Colors.transparent
+        : OSColors.bg(dark);
+
+Color equipmentChromeColor(BuildContext context, bool dark) {
+  if (!equipmentShowsWorkspaceWallpaper(context)) return OSColors.surface(dark);
+  return OSColors.surface(dark).withValues(alpha: dark ? 0.70 : 0.80);
+}
 IconData equipmentCategoryIcon(String categoryId) {
   final id = categoryId.toLowerCase();
   if (id.contains('ipad') || id.contains('tablet')) {
@@ -31,24 +52,46 @@ Widget equipmentCard({
   Color? backgroundColor,
   Gradient? gradient,
   double radius = OSRadius.lg,
-}) =>
-    Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: gradient == null ? (backgroundColor ?? OSColors.surface(dark)) : null,
-        gradient: gradient,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor ?? OSColors.border(dark)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.22 : 0.05),
-            blurRadius: dark ? 14 : 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: child,
-    );
+  bool frosted = false,
+}) {
+  final effectiveFill = gradient == null
+      ? (backgroundColor ??
+          (frosted
+              ? OSColors.surface(dark).withValues(alpha: dark ? 0.78 : 0.86)
+              : OSColors.surface(dark)))
+      : null;
+  final effectiveBorder = borderColor ??
+      (frosted
+          ? (dark
+              ? Colors.white.withValues(alpha: 0.14)
+              : Colors.black.withValues(alpha: 0.10))
+          : OSColors.border(dark));
+  final content = Container(
+    padding: padding,
+    decoration: BoxDecoration(
+      color: effectiveFill,
+      gradient: gradient,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: effectiveBorder),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: dark ? 0.22 : 0.05),
+          blurRadius: dark ? 14 : 10,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    ),
+    child: child,
+  );
+  if (!frosted) return content;
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(radius),
+    child: BackdropFilter(
+      filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      child: content,
+    ),
+  );
+}
 
 Widget equipmentStatusPill(
   String label,
@@ -183,6 +226,7 @@ Widget equipmentSectionHeader({
 Widget equipmentWorkflowStrip({
   required int activeStep,
   required bool dark,
+  bool frosted = false,
 }) {
   const steps = [
     (1, 'Book by timetable', Icons.calendar_today_rounded),
@@ -193,8 +237,9 @@ Widget equipmentWorkflowStrip({
 
   return equipmentCard(
     dark: dark,
+    frosted: frosted,
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    backgroundColor: OSColors.panelSurface(dark),
+    backgroundColor: frosted ? null : OSColors.panelSurface(dark),
     radius: OSRadius.md,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -55,6 +55,7 @@ class _SharedEquipmentAdminOverviewState
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final ambient = equipmentShowsWorkspaceWallpaper(context);
     final current = snapshot;
     final reservedCount = current == null
         ? 0
@@ -64,10 +65,11 @@ class _SharedEquipmentAdminOverviewState
         : current.outstanding.where((h) => h.overdue).length;
 
     return Scaffold(
-      backgroundColor: OSColors.bg(dark),
+      backgroundColor: equipmentScaffoldColor(context, dark),
       appBar: AppBar(
         toolbarHeight: 52,
-        backgroundColor: OSColors.surface(dark),
+        backgroundColor: equipmentChromeColor(context, dark),
+        surfaceTintColor: Colors.transparent,
         foregroundColor: OSColors.text(dark),
         elevation: 0,
         title: const Text(
@@ -76,7 +78,7 @@ class _SharedEquipmentAdminOverviewState
         ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1120),
@@ -85,6 +87,7 @@ class _SharedEquipmentAdminOverviewState
               children: [
               equipmentCard(
                 dark: dark,
+                frosted: ambient,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Wrap(
                   alignment: WrapAlignment.spaceBetween,
@@ -156,6 +159,7 @@ class _SharedEquipmentAdminOverviewState
                 const SizedBox(height: 10),
                 equipmentCard(
                   dark: dark,
+                  frosted: ambient,
                   borderColor: OSColors.coral,
                   child: Text(error!),
                 ),
@@ -191,6 +195,7 @@ class _SharedEquipmentAdminOverviewState
                 const SizedBox(height: 14),
                 equipmentCard(
                   dark: dark,
+                  frosted: ambient,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -249,6 +254,7 @@ class _SharedEquipmentAdminOverviewState
                 const SizedBox(height: 14),
                 equipmentCard(
                   dark: dark,
+                  frosted: ambient,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

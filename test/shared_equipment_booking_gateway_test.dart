@@ -8,6 +8,8 @@ import 'package:gradeflow/os/surfaces/shared_equipment_admin_panel.dart';
 import 'package:gradeflow/os/surfaces/shared_equipment_pilot.dart';
 import 'package:gradeflow/services/shared_equipment_labels.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   test('equipment staging requires an exact isolated HTTPS project and mode', () {
@@ -647,5 +649,39 @@ void main() {
       'condition': 'good',
     });
     expect(submitted!.containsKey('slot'), isFalse);
+  });
+
+  testWidgets('SharedEquipmentPilot exposes workspace wallpaper when ambient background is active',
+      (tester) async {
+    final appearance = TeacherAppearanceController()..setBackground('aurora');
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async => {
+        'date': '2026-12-10',
+        'bookingOpen': true,
+        'slots': [slot],
+        'bookings': [],
+        'ownClasses': [
+          {'classId': 'cls-1', 'label': '7A · Science'}
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider<TeacherAppearanceController>.value(
+        value: appearance,
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          home: SharedEquipmentPilot(
+            date: '2026-12-10',
+            period: 1,
+            authenticatedGateway: gateway,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, Colors.transparent);
   });
 }

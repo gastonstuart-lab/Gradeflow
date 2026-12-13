@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gradeflow/config/equipment_live_safety.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_palette.dart';
@@ -300,15 +301,17 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final ambient = equipmentShowsWorkspaceWallpaper(context);
     final editable = !busy && pending == null;
     final lesson = selectedLesson;
     final currentDay = day;
 
     return Scaffold(
-      backgroundColor: OSColors.bg(dark),
+      backgroundColor: equipmentScaffoldColor(context, dark),
       appBar: AppBar(
         toolbarHeight: 46,
-        backgroundColor: OSColors.surface(dark),
+        backgroundColor: equipmentChromeColor(context, dark),
+        surfaceTintColor: Colors.transparent,
         foregroundColor: OSColors.text(dark),
         elevation: 0,
         title: const Text(
@@ -333,7 +336,12 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
           final wide = constraints.maxWidth >= 920;
           final compact = constraints.maxWidth < 520;
           return SingleChildScrollView(
-            padding: EdgeInsets.all(compact ? 12 : 16),
+            padding: EdgeInsets.fromLTRB(
+              compact ? 12 : 16,
+              compact ? 12 : 16,
+              compact ? 12 : 16,
+              104,
+            ),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1240),
@@ -343,18 +351,19 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                   if (teacher == null &&
                       localEquipmentPilot &&
                       widget.authenticatedGateway == null)
-                    _buildSignInCard(dark),
+                    _buildSignInCard(dark, ambient),
                   if (teacher == 'equipment-admin' && gateway != null)
                     SharedEquipmentAdminPanel(
                       gateway: gateway!,
                       initialDate: date,
                     ),
                   if (teacher != null && teacher != 'equipment-admin') ...[
-                    _buildTeacherTopBar(dark, editable),
+                    _buildTeacherTopBar(dark, editable, ambient),
                     const SizedBox(height: 8),
                     equipmentWorkflowStrip(
                       activeStep: _activeStep(currentDay),
                       dark: dark,
+                      frosted: ambient,
                     ),
                     if (busy) ...[
                       const SizedBox(height: 8),
@@ -365,7 +374,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                     ],
                     if (message != null) ...[
                       const SizedBox(height: 8),
-                      _buildMessageBanner(dark, message!),
+                      _buildMessageBanner(dark, message!, ambient),
                     ],
                     if (pending != null && !busy) ...[
                       const SizedBox(height: 8),
@@ -381,7 +390,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                     if (currentDay != null) ...[
                       if (!currentDay.bookingOpen) ...[
                         const SizedBox(height: 8),
-                        _buildClosedBanner(dark),
+                        _buildClosedBanner(dark, ambient),
                       ],
                       const SizedBox(height: 10),
                       if (wide)
@@ -392,6 +401,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                               flex: 11,
                               child: _buildBookingColumn(
                                 dark: dark,
+                                ambient: ambient,
                                 currentDay: currentDay,
                                 lesson: lesson,
                                 editable: editable,
@@ -402,6 +412,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                               flex: 9,
                               child: _buildBookingsAndCustodyColumn(
                                 dark: dark,
+                                ambient: ambient,
                                 currentDay: currentDay,
                                 editable: editable,
                               ),
@@ -411,6 +422,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                       else ...[
                         _buildBookingColumn(
                           dark: dark,
+                          ambient: ambient,
                           currentDay: currentDay,
                           lesson: lesson,
                           editable: editable,
@@ -418,6 +430,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                         const SizedBox(height: 14),
                         _buildBookingsAndCustodyColumn(
                           dark: dark,
+                          ambient: ambient,
                           currentDay: currentDay,
                           editable: editable,
                         ),
@@ -432,7 +445,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                   if ((teacher == null || teacher == 'equipment-admin') &&
                       message != null) ...[
                     const SizedBox(height: 10),
-                    _buildMessageBanner(dark, message!),
+                    _buildMessageBanner(dark, message!, ambient),
                   ],
                   ],
                 ),
@@ -444,8 +457,9 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     );
   }
 
-  Widget _buildSignInCard(bool dark) => equipmentCard(
+  Widget _buildSignInCard(bool dark, bool ambient) => equipmentCard(
         dark: dark,
+        frosted: ambient,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -478,8 +492,10 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         ),
       );
 
-  Widget _buildTeacherTopBar(bool dark, bool editable) => equipmentCard(
+  Widget _buildTeacherTopBar(bool dark, bool editable, bool ambient) =>
+      equipmentCard(
         dark: dark,
+        frosted: ambient,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Wrap(
           alignment: WrapAlignment.spaceBetween,
@@ -511,7 +527,9 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                       Text(
                         widget.authenticatedGateway == null
                             ? 'Lesson booking · $teacher'
-                            : 'Lesson booking · staging',
+                            : EquipmentLiveSafety.routeAvailable
+                                ? 'Lesson booking'
+                                : 'Lesson booking · staging',
                         style: TextStyle(
                           color: OSColors.text(dark),
                           fontSize: 15,
@@ -567,8 +585,9 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         ),
       );
 
-  Widget _buildClosedBanner(bool dark) => equipmentCard(
+  Widget _buildClosedBanner(bool dark, bool ambient) => equipmentCard(
         dark: dark,
+        frosted: ambient,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         borderColor: OSColors.amber.withValues(alpha: 0.65),
         backgroundColor: OSColors.amber.withValues(alpha: dark ? 0.12 : 0.08),
@@ -601,7 +620,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         ),
       );
 
-  Widget _buildMessageBanner(bool dark, String text) {
+  Widget _buildMessageBanner(bool dark, String text, bool ambient) {
     final lower = text.toLowerCase();
     final isIssue = lower.contains('unable') ||
         lower.contains('changed') ||
@@ -612,6 +631,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     final accent = isIssue ? OSColors.coral : OSColors.green;
     return equipmentCard(
       dark: dark,
+      frosted: ambient,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       borderColor: accent.withValues(alpha: 0.55),
       backgroundColor: accent.withValues(alpha: dark ? 0.12 : 0.08),
@@ -639,6 +659,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
 
   Widget _buildBookingColumn({
     required bool dark,
+    required bool ambient,
     required SharedEquipmentDay currentDay,
     required SharedEquipmentLesson? lesson,
     required bool editable,
@@ -648,6 +669,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         children: [
           equipmentCard(
             dark: dark,
+            frosted: ambient,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -784,6 +806,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
           const SizedBox(height: 10),
           equipmentCard(
             dark: dark,
+            frosted: ambient,
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -917,11 +940,13 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
 
   Widget _buildBookingsAndCustodyColumn({
     required bool dark,
+    required bool ambient,
     required SharedEquipmentDay currentDay,
     required bool editable,
   }) =>
       equipmentCard(
         dark: dark,
+        frosted: ambient,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
