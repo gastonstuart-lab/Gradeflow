@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_session.dart';
@@ -19,11 +20,18 @@ import 'package:gradeflow/os/activities/presentation_stage.dart';
 
 const _darkAccent = Color(0xff56d9e9);
 const _darkBg = Color(0xff0a1422);
+
 /// Projector-safe activities. Only names or seat numbers are shown.
 class ActivitiesCentre extends StatefulWidget {
-  const ActivitiesCentre({super.key, required this.session, this.workspaceWallpaper = false});
+  const ActivitiesCentre({
+    super.key,
+    required this.session,
+    this.workspaceWallpaper = false,
+  });
+
   final ActivitySession session;
   final bool workspaceWallpaper;
+
   @override
   State<ActivitiesCentre> createState() => _ActivitiesCentreState();
 }
@@ -52,9 +60,12 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   final _random = math.Random();
   final _revealed = <int>{};
   int? _die;
+  int _dieRollCount = 0;
   String? _coin;
+  int _coinFlipCount = 0;
   bool _teamRace = false;
   List<double> _raceOffsets = [];
+
   static const _challenges = [
     'Describe something in three sentences.',
     'Ask your partner an interesting question.',
@@ -63,32 +74,47 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     'Act out a word without speaking.',
     'Make a sentence using a new word.',
   ];
+
   ActivitySession get s => widget.session;
+
   bool get _dark => switch (s.appearance) {
-    ActivityAppearance.followApp => Theme.of(context).brightness == Brightness.dark,
-    ActivityAppearance.light => false,
-    ActivityAppearance.dark => true,
-  };
-  Color get _ink => _dark ? const Color(0xffeef6ff) : const Color(0xff19334d);
-  Color get _muted => _dark ? const Color(0xffa9bed1) : const Color(0xff4c637a);
+        ActivityAppearance.followApp =>
+          Theme.of(context).brightness == Brightness.dark,
+        ActivityAppearance.light => false,
+        ActivityAppearance.dark => true,
+      };
+
+  Color get _ink => _dark ? const Color(0xfff4f7fc) : const Color(0xff142b44);
+  Color get _muted => _dark ? const Color(0xffa9bed1) : const Color(0xff465e75);
   Color get _accent => _dark ? _darkAccent : const Color(0xff086e85);
-  Color get _panel => _dark ? const Color(0xff152638) : Colors.white;
+  Color get _panel => _dark ? const Color(0xff132438) : Colors.white;
   Color get _bg => _dark ? _darkBg : const Color(0xffedf3f8);
-  Color get _outline => _dark ? const Color(0xff476279) : const Color(0xff8ea5b8);
-  Color get _border => _dark ? const Color(0xff294156) : const Color(0xffcbd9e5);
+  Color get _outline =>
+      _dark ? const Color(0xff476279) : const Color(0xff8ea5b8);
+  Color get _border =>
+      _dark ? const Color(0x387aa3c7) : const Color(0xffcbd9e5);
+
   ThemeData get _theme => ThemeData(
-    brightness: _dark ? Brightness.dark : Brightness.light,
-    useMaterial3: true, fontFamily: appFontFamily,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: _accent, brightness: _dark ? Brightness.dark : Brightness.light,
-    ).copyWith(primary: _accent, onPrimary: _dark ? _darkBg : Colors.white,
-      surface: _panel, onSurface: _ink, outline: _outline),
-  );
+        brightness: _dark ? Brightness.dark : Brightness.light,
+        useMaterial3: true,
+        fontFamily: appFontFamily,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _accent,
+          brightness: _dark ? Brightness.dark : Brightness.light,
+        ).copyWith(
+          primary: _accent,
+          onPrimary: _dark ? _darkBg : Colors.white,
+          surface: _panel,
+          onSurface: _ink,
+          outline: _outline,
+        ),
+      );
+
   String get _appearanceLabel => switch (s.appearance) {
-    ActivityAppearance.followApp => 'Follow app',
-    ActivityAppearance.light => 'Light',
-    ActivityAppearance.dark => 'Dark',
-  };
+        ActivityAppearance.followApp => 'Follow app',
+        ActivityAppearance.light => 'Light',
+        ActivityAppearance.dark => 'Dark',
+      };
 
   @override
   void initState() {
@@ -112,8 +138,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     _animation.addListener(() {
       if (!mounted) return;
       setState(() {
-        _rotation = _fromAngle + (_toAngle - _fromAngle) *
-            Curves.easeOutCubic.transform(_animation.value);
+        _rotation = _fromAngle +
+            (_toAngle - _fromAngle) *
+                Curves.easeOutCubic.transform(_animation.value);
       });
       _playFrameCue();
     });
@@ -131,15 +158,23 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       }
     });
   }
+
   @override
   void dispose() {
     // Leaving a tool cancels any unfinished selection; a random result is
     // committed only by the existing completion callback. Completed results,
     // settings and revealed challenges survive a round trip to another tool.
     s.viewState = ActivityViewState(
-      activity: _activity, raceTheme: _raceTheme, arenaView: _arenaView,
-      byCount: _byCount, size: _size, seconds: _seconds, teamRace: _teamRace,
-      revealed: Set.unmodifiable(_revealed), die: _die, coin: _coin,
+      activity: _activity,
+      raceTheme: _raceTheme,
+      arenaView: _arenaView,
+      byCount: _byCount,
+      size: _size,
+      seconds: _seconds,
+      teamRace: _teamRace,
+      revealed: Set.unmodifiable(_revealed),
+      die: _die,
+      coin: _coin,
       winner: _busy ? null : _winner,
       entrants: _busy ? const [] : List.unmodifiable(_entrants),
       raceOffsets: _busy ? const [] : List.unmodifiable(_raceOffsets),
@@ -161,20 +196,47 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   }
 
   Future<void> _volumeDialog() async {
-    await showDialog<void>(context: context, builder: (context) =>
-      Theme(data: _theme, child: AlertDialog(
-        title: const Text('Classroom sound'),
-        content: ListenableBuilder(listenable: s, builder: (_, __) => Column(
-          mainAxisSize: MainAxisSize.min, children: [
-            Text('Volume: ${(s.soundVolume * 100).round()}%'),
-            Slider(value: s.soundVolume, divisions: 10,
-              label: '${(s.soundVolume * 100).round()}%',
-              onChanged: (v) { s.setSoundVolume(v); _audio.setVolume(v); }),
-            TextButton.icon(onPressed: () => _audio.previewFromGesture(enabled: s.soundEnabled, volume: s.soundVolume), icon: const Icon(Icons.play_arrow),
-              label: const Text('Test sound')),
-          ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
-      )));
+    await showDialog<void>(
+      context: context,
+      builder: (context) => Theme(
+        data: _theme,
+        child: AlertDialog(
+          title: const Text('Classroom sound'),
+          content: ListenableBuilder(
+            listenable: s,
+            builder: (_, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Volume: ${(s.soundVolume * 100).round()}%'),
+                Slider(
+                  value: s.soundVolume,
+                  divisions: 10,
+                  label: '${(s.soundVolume * 100).round()}%',
+                  onChanged: (v) {
+                    s.setSoundVolume(v);
+                    _audio.setVolume(v);
+                  },
+                ),
+                TextButton.icon(
+                  onPressed: () => _audio.previewFromGesture(
+                    enabled: s.soundEnabled,
+                    volume: s.soundVolume,
+                  ),
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Test sound'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _playFrameCue() {
@@ -182,7 +244,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     if (_activity == ActivityKind.race) {
       _audio.countdownFrame(_raceCountdown);
     } else if (_activity == ActivityKind.wheel) {
-      _audio.wheelFrame(angle: _rotation, entrants: _entrants.length, elapsed: _animation.value * 4);
+      _audio.wheelFrame(
+        angle: _rotation,
+        entrants: _entrants.length,
+        elapsed: _animation.value * 4,
+      );
     }
   }
 
@@ -194,55 +260,93 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     if (!_busy) return;
     _animation.stop();
     setState(() {
-      _busy = false; _winner = null; _entrants = []; _rotation = 0;
+      _busy = false;
+      _winner = null;
+      _entrants = [];
+      _rotation = 0;
     });
   }
 
-  double get _raceProgress => _winner == null ? 0 :
-    ((_animation.value * (_seconds + _countdownSeconds) - _countdownSeconds) / _seconds)
-      .clamp(0.0, 1.0).toDouble();
-  int get _raceCountdown => math.max(0,
-    (_countdownSeconds - _animation.value * (_seconds + _countdownSeconds)).ceil());
+  double get _raceProgress => _winner == null
+      ? 0
+      : ((_animation.value * (_seconds + _countdownSeconds) -
+                  _countdownSeconds) /
+              _seconds)
+          .clamp(0.0, 1.0)
+          .toDouble();
+
+  int get _raceCountdown => math.max(
+        0,
+        (_countdownSeconds - _animation.value * (_seconds + _countdownSeconds))
+            .ceil(),
+      );
+
   String get _raceTitle => switch (_raceTheme) {
-    ActivityRaceTheme.ducks => 'Duck derby',
-    ActivityRaceTheme.cars => 'Grand prix',
-    ActivityRaceTheme.space => 'Space sprint',
-  };
+        ActivityRaceTheme.ducks => 'Duck derby',
+        ActivityRaceTheme.cars => 'Grand prix',
+        ActivityRaceTheme.space => 'Space sprint',
+      };
 
   void _open(ActivityKind activity) {
     if (_busy) return;
     if (_project) _leaveStage();
     setState(() {
-      _activity = activity; _winner = null;
-      _entrants = []; _rotation = 0; _fromAngle = 0; _toAngle = 0;
+      _activity = activity;
+      _winner = null;
+      _entrants = [];
+      _rotation = 0;
+      _fromAngle = 0;
+      _toAngle = 0;
     });
   }
 
   bool get _customWheel => _activity == ActivityKind.wheel && s.customWheel;
   bool get _teamSelection => _activity == ActivityKind.race && _teamRace;
-  List<String> get _selectionCandidates => _customWheel ? s.customCandidates :
-    _teamSelection ? List.generate(s.teams.length, (i) => 'Team ${i + 1}') : s.candidates;
+
+  List<String> get _selectionCandidates => _customWheel
+      ? s.customCandidates
+      : _teamSelection
+          ? List.generate(s.teams.length, (i) => 'Team ${i + 1}')
+          : s.candidates;
+
   String _entryLabel(String id) {
     if (_customWheel) return id;
     if (_teamSelection) {
       final index = int.tryParse(id.substring(5));
-      if(index!=null&&index>0&&index<=s.teams.length)return s.teamName(index-1);
+      if (index != null && index > 0 && index <= s.teams.length) {
+        return s.teamName(index - 1);
+      }
       return id;
     }
     return s.label(id);
   }
-  int get _selectionCount => _customWheel ? s.customPicked.length : s.picked.length;
+
+  int get _selectionCount =>
+      _customWheel ? s.customPicked.length : s.picked.length;
+
   String get _selectionSummary =>
-    '${_selectionCandidates.length} remaining · $_selectionCount selected${_customWheel ? '' : ' this lesson'}';
+      '${_selectionCandidates.length} remaining · $_selectionCount selected${_customWheel ? '' : ' this lesson'}';
 
   void _clearSelectionVisual() {
-    setState(() { _winner = null; _entrants = []; _rotation = 0; });
+    setState(() {
+      _winner = null;
+      _entrants = [];
+      _rotation = 0;
+    });
   }
 
   Future<void> _openLibrary({List<String> initialEntries = const []}) async {
     if (_busy || _project) return;
-    final selected = await showDialog<ActivityLibrarySelection>(context: context,
-      builder: (_) => Theme(data: _theme, child: ActivityLibraryDialog(library: s.library, initialEntries: initialEntries)));
+    final selected = await showDialog<ActivityLibrarySelection>(
+      context: context,
+      builder: (_) => Theme(
+        data: _theme,
+        child: ActivityLibraryDialog(
+          library: s.library,
+          initialEntries: initialEntries,
+        ),
+      ),
+    );
     if (!mounted || selected == null) return;
     final entries = selected.content.entries;
     if (selected.target == ActivityLibraryTarget.wheel) {
@@ -260,44 +364,104 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     var draft = s.customEntries.join('\n');
     var revision = 0;
     String? error;
-    final accepted = await showDialog<String>(context: context, builder: (context) =>
-      StatefulBuilder(builder: (context, update) => Theme(data: _theme, child: AlertDialog(
-        title: const Text('Custom wheel entries'),
-        content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            const Text('Enter 2–24 distinct items, one per line (80 characters per item). Blank lines and exact duplicates are ignored.'),
-            const SizedBox(height: 12),
-            const Text('Quick-start examples'),
-            const SizedBox(height: 6),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final preset in const [
-                ('Speaking prompts', 'Describe a picture\nTell a short story\nAsk a question\nGive an opinion\nExplain a word\nMake a sentence'),
-                ('Lesson topics', 'People\nPlaces\nAnimals\nFood\nScience\nSports'),
-                ('Classroom rewards', 'Choose the next game\nPick a team name\nChoose a song title\nChoose a speaking topic'),
-              ]) ActionChip(label: Text(preset.$1), onPressed: () => update(() {
-                draft = preset.$2; revision++; error = null;
-              })),
-            ]),
-            const SizedBox(height: 12),
-            TextFormField(key: ValueKey('custom-entry-input-$revision'), initialValue: draft,
-              minLines: 5, maxLines: 8, onChanged: (value) { draft = value; },
-              decoration: InputDecoration(labelText: 'Wheel entries', alignLabelWithHint: true,
-                hintText: 'One item per line', border: const OutlineInputBorder(), errorText: error)),
-          ],
-        ))),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () {
-            final items = ActivitySession.parseWheelEntries(draft);
-            if (items.length < 2 || items.length > ActivitySession.maxCustomEntries ||
-                items.any((item) => item.length > ActivitySession.maxCustomEntryLength)) {
-              update(() => error = 'Use 2–24 distinct entries, at most 80 characters each.');
-              return;
-            }
-            Navigator.pop(context, draft);
-          }, child: const Text('Save entries')),
-        ],
-      ))));
+    final accepted = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => Theme(
+          data: _theme,
+          child: AlertDialog(
+            title: const Text('Custom wheel entries'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Enter 2–24 distinct items, one per line (80 characters per item). Blank lines and exact duplicates are ignored.',
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Quick-start examples'),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final preset in const [
+                          (
+                            'Speaking prompts',
+                            'Describe a picture\nTell a short story\nAsk a question\nGive an opinion\nExplain a word\nMake a sentence',
+                          ),
+                          (
+                            'Lesson topics',
+                            'People\nPlaces\nAnimals\nFood\nScience\nSports',
+                          ),
+                          (
+                            'Classroom rewards',
+                            'Choose the next game\nPick a team name\nChoose a song title\nChoose a speaking topic',
+                          ),
+                        ])
+                          ActionChip(
+                            label: Text(preset.$1),
+                            onPressed: () => update(() {
+                              draft = preset.$2;
+                              revision++;
+                              error = null;
+                            }),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: ValueKey('custom-entry-input-$revision'),
+                      initialValue: draft,
+                      minLines: 5,
+                      maxLines: 8,
+                      onChanged: (value) {
+                        draft = value;
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Wheel entries',
+                        alignLabelWithHint: true,
+                        hintText: 'One item per line',
+                        border: const OutlineInputBorder(),
+                        errorText: error,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final items = ActivitySession.parseWheelEntries(draft);
+                  if (items.length < 2 ||
+                      items.length > ActivitySession.maxCustomEntries ||
+                      items.any(
+                        (item) =>
+                            item.length > ActivitySession.maxCustomEntryLength,
+                      )) {
+                    update(
+                      () => error =
+                          'Use 2–24 distinct entries, at most 80 characters each.',
+                    );
+                    return;
+                  }
+                  Navigator.pop(context, draft);
+                },
+                child: const Text('Save entries'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     if (!mounted || accepted == null) return;
     if (s.setCustomEntries(accepted)) _clearSelectionVisual();
   }
@@ -308,13 +472,16 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     final pool = _selectionCandidates;
     if (pool.isEmpty) return;
     // Team races draw from the teams; student draws share the no-repeat pool.
-    final winner = _customWheel ? s.chooseCustomEntry() :
-      teamMode ? pool[_random.nextInt(pool.length)] : s.chooseCandidate();
+    final winner = _customWheel
+        ? s.chooseCustomEntry()
+        : teamMode
+            ? pool[_random.nextInt(pool.length)]
+            : s.chooseCandidate();
     if (winner == null) return;
     final index = pool.indexOf(winner);
     final slice = 2 * math.pi / pool.length;
     // Pointer at -pi/2; segment midpoint lands exactly under it.
-    final target = -math.pi / 2 - (index + .5) * slice;
+    final target = -math.pi / 2 - (index + 0.5) * slice;
     final positive = (target - _rotation) % (2 * math.pi);
     setState(() {
       _entrants = List.of(pool);
@@ -326,7 +493,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     });
     _audio.begin(enabled: s.soundEnabled, volume: s.soundVolume);
     if (_busy) {
-      _animation.duration = Duration(seconds: _activity == ActivityKind.race ? _seconds + _countdownSeconds : 4);
+      _animation.duration = Duration(
+        seconds:
+            _activity == ActivityKind.race ? _seconds + _countdownSeconds : 4,
+      );
       _animation.forward(from: 0);
     } else if (!teamMode) {
       s.recordPick(winner);
@@ -334,410 +504,1165 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     }
   }
 
-  Widget _button(String label, VoidCallback? action, {IconData? icon, bool primary = false, Key? key,
-      String? semanticLabel}) {
-    final child = Row(mainAxisSize: MainAxisSize.min, children: [
-      if (icon != null) ...[Icon(icon, size: 19), const SizedBox(width: 8)],
-      Flexible(child: Text(label, textAlign: TextAlign.center)),
-    ]);
-    return Semantics(button: true, label: semanticLabel ?? label,
-      enabled: action != null, excludeSemantics: true, onTap: action,
-      child: primary ? FilledButton(key: key, onPressed: action, child: child)
-        : OutlinedButton(key: key, onPressed: action, child: child));
+  Widget _button(
+    String label,
+    VoidCallback? action, {
+    IconData? icon,
+    bool primary = false,
+    Key? key,
+    String? semanticLabel,
+    bool compact = false,
+  }) {
+    final style = compact
+        ? ButtonStyle(
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            ),
+            minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          )
+        : null;
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: compact ? 16 : 19),
+          const SizedBox(width: 6),
+        ],
+        Flexible(child: Text(label, textAlign: TextAlign.center)),
+      ],
+    );
+    return Semantics(
+      button: true,
+      label: semanticLabel ?? label,
+      enabled: action != null,
+      excludeSemantics: true,
+      onTap: action,
+      child: primary
+          ? FilledButton(
+              key: key,
+              style: style,
+              onPressed: action,
+              child: child,
+            )
+          : OutlinedButton(
+              key: key,
+              style: style,
+              onPressed: action,
+              child: child,
+            ),
+    );
   }
-  Widget _card(Widget child, {Color? border, Color? color}) => Container(
-    padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(color: color ?? _panel, borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: border ?? _border)),
-    child: child,
-  );
+
+  Widget _glassSurface({
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(18),
+    double radius = 20,
+    Color? border,
+    Color? color,
+    bool frosted = true,
+  }) {
+    final useBlur = frosted && widget.workspaceWallpaper && !_project;
+    final fill = color ??
+        (useBlur
+            ? (_dark
+                ? const Color(0xb8132438)
+                : Colors.white.withValues(alpha: 0.80))
+            : _panel);
+    final stroke = border ??
+        (useBlur
+            ? (_dark ? const Color(0x38ffffff) : const Color(0xaaffffff))
+            : _border);
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: stroke),
+        boxShadow: useBlur
+            ? const [
+                BoxShadow(
+                  color: Color(0x1f050d18),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ]
+            : null,
+      ),
+      child: child,
+    );
+    if (!useBlur) return box;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: box,
+      ),
+    );
+  }
+
+  Widget _card(Widget child, {Color? border, Color? color}) => _glassSurface(
+        child: child,
+        border: border,
+        color: color,
+      );
+
   Widget _heading(String title, String subtitle) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(title, style: TextStyle(color: _ink, fontSize: 27, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 5),
-      Text(subtitle, style: TextStyle(color: _muted, fontSize: 14)),
-    ],
-  );
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: _ink,
+              fontSize: 27,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(subtitle, style: TextStyle(color: _muted, fontSize: 14)),
+        ],
+      );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: s,
-    builder: (context, _) => PresentationStage(
-      controller: _stage,
-      background: _bg,
-      onExit: _leaveStage,
-      stageBuilder: (_) => _workspace(stage: true),
-      child: _project ? ColoredBox(color: _bg, child: Center(
-        child: _button('Return to teacher controls', _leaveStage, icon: Icons.fullscreen_exit),
-      )) : _workspace(stage: false),
-    ),
-  );
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) => PresentationStage(
+        controller: _stage,
+        background: _bg,
+        onExit: _leaveStage,
+        stageBuilder: (_) => _workspace(stage: true),
+        child: _project
+            ? ColoredBox(
+                color: _bg,
+                child: Center(
+                  child: _button(
+                    'Return to teacher controls',
+                    _leaveStage,
+                    icon: Icons.fullscreen_exit,
+                  ),
+                ),
+              )
+            : _workspace(stage: false),
+      ),
+    );
+  }
 
-  Widget _workspace({required bool stage}) => Theme(
-    data: _theme,
-    child: ColoredBox(key: const ValueKey('activities-background'),
-      color: !stage && widget.workspaceWallpaper ? _bg.withValues(alpha: .76) : _bg,
-      child: LayoutBuilder(builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 700;
-        return Column(children: [
-          Padding(padding: EdgeInsets.fromLTRB(stage ? 20 : 14, 8, stage ? 20 : 14, 8),
-            child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (stage)
-                _button('Exit stage', _leaveStage, icon: Icons.fullscreen_exit)
-              else if (_activity != ActivityKind.hub) ...[
-                _button('Activities', _busy ? null : () => _open(ActivityKind.hub), icon: Icons.arrow_back),
-                _button('Projector view', _enterStage, icon: Icons.fullscreen),
-              ],
-              if (stage && !narrow && _activity == ActivityKind.race)
-                _button(_arenaView ? 'Lane view' : 'Arena view',
-                  () => setState(() => _arenaView = !_arenaView),
-                  icon: _arenaView ? Icons.view_list_rounded : Icons.landscape_outlined),
-              if (stage && _stage.fullscreenAvailable)
-                _button('Browser fullscreen', _stage.toggleFullscreen,
-                  icon: Icons.open_in_full),
-              _button('Appearance: $_appearanceLabel',
-                () => s.setAppearance(ActivityAppearance.values[
-                  (s.appearance.index + 1) % ActivityAppearance.values.length]),
-                icon: _dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-                key: const ValueKey('activity-appearance-toggle')),
-              if (_audio.available) _button(s.soundEnabled ? 'Sound on' : 'Sound off',
-                _toggleSound, icon: s.soundEnabled ? Icons.volume_up_outlined : Icons.volume_off_outlined),
-              if (_audio.available && !stage && s.soundEnabled)
-                _button('Volume: ${(s.soundVolume * 100).round()}%', _volumeDialog,
-                  icon: Icons.tune),
-              if (!stage) ...[
-                DropdownButton<ActivityNames>(
-                  key: const ValueKey('activity-name-format'),
-                  value: s.names, onChanged: _busy ? null : (v) { if (v != null) s.setNames(v); },
-                  items: const [
-                    DropdownMenuItem(value: ActivityNames.english, child: Text('English names')),
-                    DropdownMenuItem(value: ActivityNames.chinese, child: Text('繁體中文')),
-                    DropdownMenuItem(value: ActivityNames.both, child: Text('Both names')),
-                    DropdownMenuItem(value: ActivityNames.numbers, child: Text('Student numbers')),
-                  ]),
-                _button('${s.eligible.length}/${s.students.length} participants',
-                    _busy ? null : _participants, icon: Icons.people_outline),
-              ],
-            ],
-          )),
-          if (stage && !narrow && (_activity == ActivityKind.race || _activity == ActivityKind.wheel))
-            Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: _stageGame()))
-          else Expanded(child: LayoutBuilder(builder: (context, viewport) {
-            final controller = stage ? _stageScroll : _workspaceScroll;
-            final inset = narrow ? 14.0 : stage ? 16.0 : 28.0;
-            return Scrollbar(
-              controller: controller,
-              thumbVisibility: !narrow,
-              child: SingleChildScrollView(
-                key: ValueKey('activity-scroll-${_activity.name}'),
-                controller: controller,
-                primary: false,
-                padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
-                child: Center(child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: stage ? double.infinity : 1320),
-                  child: _body(narrow, viewport.maxHeight),
-                )),
+  Widget _workspace({required bool stage}) {
+    final useWallpaper = !stage && widget.workspaceWallpaper;
+    final bgColor = useWallpaper
+        ? _bg.withValues(alpha: _dark ? 0.38 : 0.46)
+        : _bg;
+
+    return Theme(
+      data: _theme,
+      child: ColoredBox(
+        key: const ValueKey('activities-background'),
+        color: bgColor,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 700;
+            final compactBar = !narrow && constraints.maxHeight < 700;
+            final toolbar = Padding(
+              padding: EdgeInsets.fromLTRB(
+                stage ? 20 : (narrow ? 12 : 24),
+                compactBar ? 4 : 6,
+                stage ? 20 : (narrow ? 12 : 24),
+                compactBar ? 4 : 6,
               ),
+              child: _controlBar(stage: stage, narrow: narrow),
             );
-          })),
-        ]);
-      }),
-    ),
-  );
+
+            return Column(
+              children: [
+                toolbar,
+                if (stage &&
+                    !narrow &&
+                    (_activity == ActivityKind.race ||
+                        _activity == ActivityKind.wheel))
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+                      child: _stageGame(),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, viewport) {
+                        final controller =
+                            stage ? _stageScroll : _workspaceScroll;
+                        final inset = narrow ? 14.0 : stage ? 16.0 : 28.0;
+                        final bottomPad = (narrow ? 28.0 : 20.0) +
+                            MediaQuery.paddingOf(context).bottom;
+                        return Scrollbar(
+                          controller: controller,
+                          thumbVisibility: !narrow,
+                          child: SingleChildScrollView(
+                            key: ValueKey('activity-scroll-${_activity.name}'),
+                            controller: controller,
+                            primary: false,
+                            padding: EdgeInsets.fromLTRB(
+                              inset,
+                              compactBar ? 4 : 6,
+                              inset,
+                              bottomPad,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: stage ? double.infinity : 1320,
+                                ),
+                                child: _body(narrow, viewport.maxHeight),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _controlBar({required bool stage, required bool narrow}) {
+    final pillContent = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (stage)
+          _button(
+            'Exit stage',
+            _leaveStage,
+            icon: Icons.fullscreen_exit,
+            compact: true,
+          )
+        else if (_activity != ActivityKind.hub) ...[
+          _button(
+            'Activities',
+            _busy ? null : () => _open(ActivityKind.hub),
+            icon: Icons.arrow_back,
+            compact: true,
+          ),
+          _button(
+            'Projector view',
+            _enterStage,
+            icon: Icons.fullscreen,
+            primary: true,
+            compact: true,
+          ),
+        ],
+        if (stage && !narrow && _activity == ActivityKind.race)
+          _button(
+            _arenaView ? 'Lane view' : 'Arena view',
+            () => setState(() => _arenaView = !_arenaView),
+            icon: _arenaView
+                ? Icons.view_list_rounded
+                : Icons.landscape_outlined,
+            compact: true,
+          ),
+        if (stage && _stage.fullscreenAvailable)
+          _button(
+            'Browser fullscreen',
+            _stage.toggleFullscreen,
+            icon: Icons.open_in_full,
+            compact: true,
+          ),
+        _button(
+          'Appearance: $_appearanceLabel',
+          () => s.setAppearance(
+            ActivityAppearance.values[
+                (s.appearance.index + 1) % ActivityAppearance.values.length],
+          ),
+          icon: _dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+          key: const ValueKey('activity-appearance-toggle'),
+          compact: true,
+        ),
+        if (_audio.available)
+          _button(
+            s.soundEnabled ? 'Sound on' : 'Sound off',
+            _toggleSound,
+            icon: s.soundEnabled
+                ? Icons.volume_up_outlined
+                : Icons.volume_off_outlined,
+            compact: true,
+          ),
+        if (_audio.available && !stage && s.soundEnabled)
+          _button(
+            'Volume: ${(s.soundVolume * 100).round()}%',
+            _volumeDialog,
+            icon: Icons.tune,
+            compact: true,
+          ),
+        if (!stage) ...[
+          SizedBox(
+            height: 34,
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<ActivityNames>(
+                key: const ValueKey('activity-name-format'),
+                isDense: true,
+                value: s.names,
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        if (v != null) s.setNames(v);
+                      },
+                items: const [
+                  DropdownMenuItem(
+                    value: ActivityNames.english,
+                    child: Text('English names'),
+                  ),
+                  DropdownMenuItem(
+                    value: ActivityNames.chinese,
+                    child: Text('繁體中文'),
+                  ),
+                  DropdownMenuItem(
+                    value: ActivityNames.both,
+                    child: Text('Both names'),
+                  ),
+                  DropdownMenuItem(
+                    value: ActivityNames.numbers,
+                    child: Text('Student numbers'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _button(
+            '${s.eligible.length}/${s.students.length} participants',
+            _busy ? null : _participants,
+            icon: Icons.people_outline,
+            compact: true,
+          ),
+        ],
+      ],
+    );
+
+    if (!widget.workspaceWallpaper || stage) return pillContent;
+    return _glassSurface(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      radius: 14,
+      child: pillContent,
+    );
+  }
 
   Future<void> _participants() async {
-    await showDialog<void>(context: context, builder: (context) => Theme(data: _theme, child: AlertDialog(
-      title: const Text('Participants for this lesson'),
-      content: SizedBox(width: 440, child: ListenableBuilder(listenable: s,
-        builder: (context, _) => ListView(shrinkWrap: true, children: [
-          const Text('Uncheck absent students. Changing participants resets teams and scores. No attendance records are changed.'),
-          for (final student in s.students)
-            CheckboxListTile(value: !s.excluded.contains(student.studentId),
-              title: Text(s.label(student.studentId)),
-              onChanged: (_) {
-                s.toggleIncluded(student.studentId);
-                if (mounted) setState(() { _winner = null; _entrants = []; _rotation = 0; });
-              }),
-        ]))),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
-    )));
+    await showDialog<void>(
+      context: context,
+      builder: (context) => Theme(
+        data: _theme,
+        child: AlertDialog(
+          title: const Text('Participants for this lesson'),
+          content: SizedBox(
+            width: 440,
+            child: ListenableBuilder(
+              listenable: s,
+              builder: (context, _) => ListView(
+                shrinkWrap: true,
+                children: [
+                  const Text(
+                    'Uncheck absent students. Changing participants resets teams and scores. No attendance records are changed.',
+                  ),
+                  for (final student in s.students)
+                    CheckboxListTile(
+                      value: !s.excluded.contains(student.studentId),
+                      title: Text(s.label(student.studentId)),
+                      onChanged: (_) {
+                        s.toggleIncluded(student.studentId);
+                        if (mounted) {
+                          setState(() {
+                            _winner = null;
+                            _entrants = [];
+                            _rotation = 0;
+                          });
+                        }
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _body(bool narrow, double viewportHeight) => switch (_activity) {
-    ActivityKind.hub => _hub(narrow, viewportHeight),
-    ActivityKind.teams || ActivityKind.pairs => _teams(narrow),
-    ActivityKind.wheel || ActivityKind.race || ActivityKind.draw => _selection(narrow, viewportHeight),
-    ActivityKind.order => _order(),
-    ActivityKind.scores => _scores(narrow),
-    ActivityKind.mystery => _mystery(narrow),
-    ActivityKind.chance => _chance(),
-    ActivityKind.quiz => QuizArena(session:s,audio:_audio,stage:_project),
-  };
+        ActivityKind.hub => _hub(narrow, viewportHeight),
+        ActivityKind.teams || ActivityKind.pairs => _teams(narrow),
+        ActivityKind.wheel ||
+        ActivityKind.race ||
+        ActivityKind.draw =>
+          _selection(narrow, viewportHeight),
+        ActivityKind.order => _order(),
+        ActivityKind.scores => _scores(narrow),
+        ActivityKind.mystery => _mystery(narrow),
+        ActivityKind.chance => _chance(),
+        ActivityKind.quiz => QuizArena(
+            session: s,
+            audio: _audio,
+            stage: _project,
+          ),
+      };
 
   Widget _hub(bool narrow, double viewportHeight) {
-    // Fit the three catalogue rows after both Presenter and activity toolbars.
-    // 900px browser windows have substantially less usable workspace height.
-    final compact = !narrow && viewportHeight < 860;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Container(
-      padding: EdgeInsets.all(compact ? 12 : 16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xff163654), Color(0xff195866), Color(0xff173b63)],
-          begin: Alignment.topLeft, end: Alignment.bottomRight),
-        borderRadius: BorderRadius.circular(22),
+    // Keep Option C's vertical diorama cards across desktop viewports while
+    // scaling art height proportionally so all 10 cards fit comfortably at both
+    // 1440x900 and 1280x720 (even with Presenter chrome above).
+    final short = !narrow && viewportHeight < 700;
+    final veryShort = !narrow && viewportHeight < 610;
+    final artHeight = narrow
+        ? 100.0
+        : veryShort
+            ? 56.0
+            : short
+                ? 68.0
+                : 88.0;
+    final sectionGap = veryShort ? 7.0 : short ? 9.0 : 12.0;
+
+    final heroBody = Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: short ? 16 : 20,
+        vertical: veryShort ? 9 : short ? 11 : 15,
       ),
-      child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('INSTRUCTOS  /  CLASSROOM LIVE', style: TextStyle(
-            color: Color(0xff9bdfe9), fontWeight: FontWeight.w800, letterSpacing: 1.4, fontSize: 11)),
-          const SizedBox(height: 8),
-          Text('Activities Centre', style: TextStyle(color: Colors.white,
-            fontSize: narrow ? 25 : 29, fontWeight: FontWeight.w900)),
-          if (!compact) ...[
-            const SizedBox(height: 5),
-            const Text('Choose a game, organise your class or start a friendly competition.',
-              style: TextStyle(color: Color(0xffd8edf7), fontSize: 14)),
-          ],
-          SizedBox(height: compact ? 4 : 8),
-          Wrap(spacing: 12, runSpacing: 6, children: [
-            Text('${s.eligible.length} ready to play', style: const TextStyle(
-              color: Color(0xffffe291), fontWeight: FontWeight.bold)),
-            Text('${s.teams.length} teams · ${s.picked.length} selected', style: const TextStyle(color: Colors.white)),
-          ]),
-        ])),
-        if (!narrow && !compact) const SizedBox(width: 180, height: 86,
-          child: ClipRRect(borderRadius: BorderRadius.all(Radius.circular(14)),
-            child: CustomPaint(painter: ActivityArtwork(ActivityKind.race)))),
-      ]),
-    ),
-    const SizedBox(height: 12),
-    _button('Activity library', () => _openLibrary(), icon: Icons.library_books_outlined),
-    const SizedBox(height: 12),
-    for (final category in const ['SELECT', 'ORGANISE', 'PLAY']) ...[
-      Text(category, style: TextStyle(color: _muted, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
-      const SizedBox(height: 7),
-      LayoutBuilder(builder: (context, box) {
-        final tools = activityCatalog.where((t) => t.$5 == category).toList();
-        final columns = narrow ? (box.maxWidth < 380 ? 1 : 2)
-          : (box.maxWidth >= 930 ? tools.length : 2);
-        final width = (box.maxWidth - (columns - 1) * 12) / columns;
-        return Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final tool in tools)
-            SizedBox(width: width, child: Semantics(button: true, label: tool.$3,
-              excludeSemantics: true, onTap: () => _open(tool.$1),
-              child: Material(color: _panel, borderRadius: BorderRadius.circular(18),
-                child: InkWell(key: ValueKey('activity-${tool.$1.name}'),
-                  borderRadius: BorderRadius.circular(18), onTap: () => _open(tool.$1),
-                  child: Container(
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: _border)),
-                    padding: EdgeInsets.all(compact ? 8 : 10),
-                    child: compact ? Row(children: [
-                      ClipRRect(borderRadius: BorderRadius.circular(10),
-                        child: SizedBox(width: math.min(112.0, width*.40), height: 64,
-                          child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
-                      const SizedBox(width: 10),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 16)),
-                        Text(tool.$4, maxLines: 2, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: _muted, fontSize: 12)),
-                      ])),
-                    ]) : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      ClipRRect(borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(height: narrow ? 104 : 88, width: double.infinity,
-                          child: CustomPaint(painter: ActivityArtwork(tool.$1)))),
-                      const SizedBox(height: 7),
-                      Row(children: [
-                        Expanded(child: Text(tool.$3, style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 18))),
-                        Icon(Icons.arrow_forward_rounded, size: 18, color: _accent),
-                      ]),
-                      const SizedBox(height: 4),
-                      Text(tool.$4, style: TextStyle(color: _muted, fontSize: 13)),
-                    ]),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: widget.workspaceWallpaper
+              ? const [
+                  Color(0xd9122e4a),
+                  Color(0xd9174d5c),
+                  Color(0xd9133356),
+                ]
+              : const [
+                  Color(0xff143350),
+                  Color(0xff175361),
+                  Color(0xff153960),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0x4d5ec7e6)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x24050e1c),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!veryShort)
+                const Text(
+                  'INSTRUCTOS  /  CLASSROOM LIVE',
+                  style: TextStyle(
+                    color: Color(0xff9bdfe9),
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4,
+                    fontSize: 10,
                   ),
                 ),
+              Text(
+                'Activities Centre',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: narrow ? 23 : (veryShort ? 21 : 25),
+                  fontWeight: FontWeight.w900,
+                ),
               ),
-            )),
-        ]);
-      }),
-      const SizedBox(height: 12),
-    ],
-  ]);
+              const SizedBox(height: 2),
+              Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    '${s.eligible.length} ready to play',
+                    style: const TextStyle(
+                      color: Color(0xffffe291),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  Text(
+                    '${s.teams.length} teams · ${s.picked.length} selected',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0x335ec7e6),
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Color(0x555ec7e6)),
+            ),
+            onPressed: () => _openLibrary(),
+            icon: const Icon(Icons.library_books_outlined, size: 18),
+            label: const Text('Activity library'),
+          ),
+        ],
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.workspaceWallpaper)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: heroBody,
+            ),
+          )
+        else
+          heroBody,
+        SizedBox(height: sectionGap),
+        for (final category in const ['SELECT', 'ORGANISE', 'PLAY']) ...[
+          Text(
+            category,
+            style: TextStyle(
+              color: _muted,
+              fontWeight: FontWeight.w800,
+              fontSize: veryShort ? 11 : 12,
+              letterSpacing: 1.5,
+            ),
+          ),
+          SizedBox(height: veryShort ? 4 : 6),
+          LayoutBuilder(
+            builder: (context, box) {
+              final tools =
+                  activityCatalog.where((t) => t.$5 == category).toList();
+              final columns = narrow
+                  ? (box.maxWidth < 380 ? 1 : 2)
+                  : (box.maxWidth >= 930 ? tools.length : 2);
+              final width = (box.maxWidth - (columns - 1) * 12) / columns;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  for (final tool in tools)
+                    SizedBox(
+                      width: width,
+                      child: _hubTile(
+                        tool: tool,
+                        artHeight: artHeight,
+                        compact: veryShort,
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          SizedBox(height: sectionGap),
+        ],
+      ],
+    );
+  }
+
+  Widget _hubTile({
+    required (ActivityKind, IconData, String, String, String) tool,
+    required double artHeight,
+    required bool compact,
+  }) {
+    final useBlur = widget.workspaceWallpaper && !_project;
+    final tileFill = useBlur
+        ? (_dark ? const Color(0xc4132438) : Colors.white.withValues(alpha: 0.84))
+        : _panel;
+    final tileBorder = useBlur
+        ? (_dark ? const Color(0x38ffffff) : const Color(0xb8ffffff))
+        : _border;
+
+    final cardContent = Material(
+      color: tileFill,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        key: ValueKey('activity-${tool.$1.name}'),
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _open(tool.$1),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: tileBorder),
+          ),
+          padding: EdgeInsets.all(compact ? 7 : 9),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: SizedBox(
+                  height: artHeight,
+                  width: double.infinity,
+                  child: ActivityCoverArt(activity: tool.$1),
+                ),
+              ),
+              SizedBox(height: compact ? 5 : 7),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tool.$3,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _ink,
+                        fontWeight: FontWeight.w800,
+                        fontSize: compact ? 15 : 17,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.arrow_forward_rounded, size: 17, color: _accent),
+                ],
+              ),
+              if (!compact) ...[
+                const SizedBox(height: 2),
+                Text(
+                  tool.$4,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: _muted, fontSize: 12.5),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return Semantics(
+      button: true,
+      label: tool.$3,
+      excludeSemantics: true,
+      onTap: () => _open(tool.$1),
+      child: useBlur
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: cardContent,
+              ),
+            )
+          : cardContent,
+    );
   }
 
   Future<void> _editTeam(int index) async {
-    final generation=s.teamGeneration;
-    final value=await showDialog<TeamIdentity>(context:context,builder:(_)=>Theme(data:_theme,
-      child:TeamIdentityDialog(identity:s.teamIdentity(index),
-        otherNames:[for(var i=0;i<s.teams.length;i++)if(i!=index)s.teamName(i)])));
-    if(mounted&&value!=null&&generation==s.teamGeneration)s.updateTeamIdentity(index,value);
+    final generation = s.teamGeneration;
+    final value = await showDialog<TeamIdentity>(
+      context: context,
+      builder: (_) => Theme(
+        data: _theme,
+        child: TeamIdentityDialog(
+          identity: s.teamIdentity(index),
+          otherNames: [
+            for (var i = 0; i < s.teams.length; i++)
+              if (i != index) s.teamName(i),
+          ],
+        ),
+      ),
+    );
+    if (mounted && value != null && generation == s.teamGeneration) {
+      s.updateTeamIdentity(index, value);
+    }
   }
 
   Future<void> _regenerateTeams(bool pairs) async {
-    if(s.scores.any((points)=>points>0)){
-      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-        title:const Text('Replace current teams?'),
-        content:const Text('Creating new teams or pairs will reset the current team identities and competition scores.'),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Replace teams'))]));
-      if(!mounted||confirmed!=true)return;
+    if (s.scores.any((points) => points > 0)) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Replace current teams?'),
+          content: const Text(
+            'Creating new teams or pairs will reset the current team identities and competition scores.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Replace teams'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
     }
-    if(pairs){s.makePairs();}else{s.makeTeams(_size,byCount:_byCount);}
+    if (pairs) {
+      s.makePairs();
+    } else {
+      s.makeTeams(_size, byCount: _byCount);
+    }
   }
 
   Future<void> _resetCompetitionScores() async {
-    if(!s.scores.any((points)=>points>0))return;
-    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Reset competition scores?'),
-      content:const Text('All current team points will be reset to zero. Teams and names will remain.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Reset points'))]));
-    if(mounted&&confirmed==true)s.resetScores();
+    if (!s.scores.any((points) => points > 0)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset competition scores?'),
+        content: const Text(
+          'All current team points will be reset to zero. Teams and names will remain.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset points'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) s.resetScores();
   }
 
   Widget _teams(bool narrow) {
     final pairs = _activity == ActivityKind.pairs;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _heading(pairs ? 'Partner match' : 'Team builder', 'Every included student appears exactly once.'),
-      if (!_project) ...[
-        const SizedBox(height: 14),
-        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (!pairs) ...[
-            ChoiceChip(label: const Text('Group size'), selected: !_byCount,
-              onSelected: (_) => setState(() => _byCount = false)),
-            ChoiceChip(label: const Text('Number of groups'), selected: _byCount,
-              onSelected: (_) => setState(() => _byCount = true)),
-            for (final n in [2,3,4,5,6,8]) ChoiceChip(label: Text('$n'), selected: _size == n,
-              onSelected: (_) => setState(() => _size = n)),
-          ],
-          _button(pairs ? 'Create pairs' : 'Randomise', s.eligible.isEmpty ? null :
-            () => _regenerateTeams(pairs),
-            key: const ValueKey('activity-generate-teams'), primary: true, icon: Icons.shuffle),
-          if (s.teams.isNotEmpty)
-            _button('Scoreboard', () => _open(ActivityKind.scores), icon: Icons.emoji_events_outlined),
-        ]),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _heading(
+          pairs ? 'Partner match' : 'Team builder',
+          'Every included student appears exactly once.',
+        ),
+        if (!_project) ...[
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (!pairs) ...[
+                ChoiceChip(
+                  label: const Text('Group size'),
+                  selected: !_byCount,
+                  onSelected: (_) => setState(() => _byCount = false),
+                ),
+                ChoiceChip(
+                  label: const Text('Number of groups'),
+                  selected: _byCount,
+                  onSelected: (_) => setState(() => _byCount = true),
+                ),
+                for (final n in [2, 3, 4, 5, 6, 8])
+                  ChoiceChip(
+                    label: Text('$n'),
+                    selected: _size == n,
+                    onSelected: (_) => setState(() => _size = n),
+                  ),
+              ],
+              _button(
+                pairs ? 'Create pairs' : 'Randomise',
+                s.eligible.isEmpty ? null : () => _regenerateTeams(pairs),
+                key: const ValueKey('activity-generate-teams'),
+                primary: true,
+                icon: Icons.shuffle,
+              ),
+              if (s.teams.isNotEmpty)
+                _button(
+                  'Scoreboard',
+                  () => _open(ActivityKind.scores),
+                  icon: Icons.emoji_events_outlined,
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 20),
+        if (s.teams.isEmpty)
+          _card(
+            Text(
+              'Generate teams to begin.',
+              style: TextStyle(color: _muted, fontSize: 22),
+            ),
+          ),
+        LayoutBuilder(
+          builder: (context, box) {
+            final cols = narrow
+                ? 1
+                : s.teams.length <= 2
+                    ? 2
+                    : s.teams.length <= 4
+                        ? 2
+                        : 3;
+            final width = (box.maxWidth - (cols - 1) * 14) / cols;
+            return Wrap(
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                for (var i = 0; i < s.teams.length; i++)
+                  SizedBox(
+                    width: width,
+                    child: _card(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (pairs)
+                                Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    color: s.teamIdentity(i).color,
+                                    borderRadius: BorderRadius.circular(13),
+                                  ),
+                                  child: const Icon(
+                                    Icons.handshake_outlined,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              else
+                                TeamBadge(
+                                  identity: s.teamIdentity(i),
+                                  size: 48,
+                                ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '${pairs ? 'Pair ${i + 1}' : s.teamName(i)} · ${s.teams[i].length}',
+                                  style: TextStyle(
+                                    color: _ink,
+                                    fontSize: _project ? 28 : 22,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              if (!_project && !pairs)
+                                IconButton(
+                                  tooltip: 'Edit team ${i + 1}',
+                                  onPressed: () => _editTeam(i),
+                                  icon: Icon(Icons.edit_outlined, color: _muted),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          for (final id in s.teams[i])
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 5),
+                              child: Text(
+                                s.label(id),
+                                style: TextStyle(
+                                  color: _ink,
+                                  fontSize: _project ? 27 : 22,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      border: activityPalette[i % activityPalette.length],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ],
-      const SizedBox(height: 20),
-      if (s.teams.isEmpty) _card(Text('Generate teams to begin.', style: TextStyle(color: _muted, fontSize: 22))),
-      LayoutBuilder(builder: (context, box) {
-        final cols = narrow ? 1 : s.teams.length <= 2 ? 2 : s.teams.length <= 4 ? 2 : 3;
-        final width = (box.maxWidth - (cols - 1) * 14) / cols;
-        return Wrap(spacing: 14, runSpacing: 14, children: [
-          for (var i = 0; i < s.teams.length; i++) SizedBox(width: width,
-            child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                if (pairs) Container(width: 42, height: 42, decoration: BoxDecoration(
-                  color: s.teamIdentity(i).color, borderRadius: BorderRadius.circular(13)),
-                  child: const Icon(Icons.handshake_outlined, color: Colors.white))
-                else TeamBadge(identity:s.teamIdentity(i),size:48),
-                const SizedBox(width: 12),
-                Expanded(child: Text('${pairs ? 'Pair ${i+1}' : s.teamName(i)} · ${s.teams[i].length}',
-                  style: TextStyle(color: _ink, fontSize: _project ? 28 : 22, fontWeight: FontWeight.bold))),
-                if (!_project && !pairs) IconButton(tooltip:'Edit team ${i+1}',onPressed:()=>_editTeam(i),icon:Icon(Icons.edit_outlined,color:_muted)),
-              ]),
-              const SizedBox(height: 10),
-              for (final id in s.teams[i]) Padding(padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Text(s.label(id), style: TextStyle(color: _ink, fontSize: _project ? 27 : 22))),
-            ]), border: activityPalette[i % activityPalette.length])),
-        ]);
-      }),
-    ]);
+    );
   }
 
   Widget _selection(bool narrow, double viewportHeight) {
     final race = _activity == ActivityKind.race;
     final wheel = _activity == ActivityKind.wheel;
-    final title = race ? _raceTitle : wheel ? (_customWheel ? 'Custom wheel' : 'Name wheel') : 'Lucky draw';
+    final title = race
+        ? _raceTitle
+        : wheel
+            ? (_customWheel ? 'Custom wheel' : 'Name wheel')
+            : 'Lucky draw';
     final pool = _entrants.isNotEmpty ? _entrants : _selectionCandidates;
     String label(String id) => _entryLabel(id);
     final canStart = !_busy && _selectionCandidates.isNotEmpty;
     final compactRace = pool.length > 10;
-    final laneHeight = compactRace ? (_project ? 34.0 : 32.0) : (_project ? 62.0 : 48.0);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _heading(title, race && _teamRace ? 'Race between your existing teams' : _selectionSummary),
-      if (!_project) ...[
-        const SizedBox(height: 12),
-        Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (wheel) ...[
-            ChoiceChip(label: const Text('Student names'), selected: !_customWheel,
-              onSelected: _busy ? null : (_) { s.setCustomWheel(false); _clearSelectionVisual(); }),
-            ChoiceChip(label: const Text('Custom entries'), selected: _customWheel,
-              onSelected: _busy ? null : (_) { s.setCustomWheel(true); _clearSelectionVisual(); }),
-            if (_customWheel) ...[
-              _button('Edit entries', _busy ? null : _editWheelEntries, icon: Icons.edit_outlined),
-              _button('Saved activities', _busy ? null : () => _openLibrary(initialEntries: s.customEntries), icon: Icons.library_books_outlined),
-            ],
-          ],
-          if (race) ...[
-            DropdownButton<ActivityRaceTheme>(value: _raceTheme,
-              onChanged: _busy ? null : (v) { if (v != null) setState(() => _raceTheme = v); },
-              items: const [DropdownMenuItem(value: ActivityRaceTheme.ducks, child: Text('Duck derby')),
-                DropdownMenuItem(value: ActivityRaceTheme.cars, child: Text('Grand prix')),
-                DropdownMenuItem(value: ActivityRaceTheme.space, child: Text('Space sprint'))]),
-            ChoiceChip(label: const Text('Students'), selected: !_teamRace,
-              onSelected: _busy ? null : (_) => setState(() { _teamRace = false; _entrants = []; _winner = null; })),
-            ChoiceChip(label: const Text('Teams'), selected: _teamRace,
-              onSelected: _busy ? null : (_) => setState(() { _teamRace = true; _entrants = []; _winner = null; })),
-            DropdownButton<int>(value: _seconds, onChanged: _busy ? null : (v) => setState(() => _seconds = v ?? 5),
-              items: [5,10,15,20,30].map((n) => DropdownMenuItem(value: n, child: Text('${n}s'))).toList()),
-          ],
-          FilterChip(label: const Text('No repeats'), selected: _customWheel ? s.customAvoidRepeats : s.avoidRepeats,
-            onSelected: _busy ? null : (_customWheel ? s.setCustomAvoidRepeats : s.setAvoidRepeats)),
-          _button(narrow ? 'Reset picks' : 'Reset selection history', _busy ? null : () {
-            if (_customWheel) { s.resetCustomPicks(); } else { s.resetPicks(); }
-            _clearSelectionVisual();
-          }, icon: Icons.refresh, semanticLabel: 'Reset selection history'),
-        ]),
-      ],
-      const SizedBox(height: 16),
-      Center(child: _button(_busy ? 'In progress…' : race ? 'Start race' : wheel ? 'Spin' : 'Draw a name',
-        canStart ? _start : null, primary: true, icon: Icons.play_arrow_rounded,
-        key: const ValueKey('activity-start-selection'))),
-      if (_busy) Center(child: _button('Cancel', _cancelSelection, icon: Icons.stop_circle_outlined)),
-      if (!canStart && !_busy) Center(child: Text(_customWheel ?
-        'Add entries or reset the custom selection history.' : 'No eligible entrants. Reset selections or change participants.')),
-      const SizedBox(height: 14),
-      if (wheel && pool.isNotEmpty && !narrow)
-        LayoutBuilder(builder: (context, box) {
-          final hasResult = _winner != null && !_busy;
-          final diameter = math.min(520.0, math.max(180.0, viewportHeight - 245));
-          final wheelView = Center(child: SizedBox.square(
-            key: const ValueKey('activity-wheel-canvas'),
-            dimension: math.min(diameter, hasResult ? (box.maxWidth-16)*.55 : box.maxWidth),
-            child: CustomPaint(painter: ActivityWheelPainter(
-              pool.map(label).toList(), _rotation, _accent, _bg, _ink))));
-          return hasResult ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Expanded(flex: 11, child: wheelView),
-            const SizedBox(width: 16),
-            Expanded(flex: 9, child: _winnerBanner(label(_winner!), narrow: false)),
-          ]) : wheelView;
-        })
-      else ...[
-        if (_winner != null && !_busy) ...[
-          _winnerBanner(label(_winner!), narrow: narrow),
-          const SizedBox(height: 12),
-        ],
-        if (wheel && pool.isNotEmpty)
-          Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 340),
-            child: AspectRatio(aspectRatio: 1, child: CustomPaint(
-              key: const ValueKey('activity-wheel-canvas'),
-              painter: ActivityWheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink),
-            )))),
-      ],
-      if (race) _raceTrack(pool, label, narrow, laneHeight),
-      if (_activity == ActivityKind.draw && (_winner == null || _busy))
-        _card(Center(child: ClipRRect(borderRadius: BorderRadius.circular(20),
-          child: const SizedBox(width: 380, height: 180,
-            child: CustomPaint(painter: ActivityArtwork(ActivityKind.draw)))))),
+    final laneHeight =
+        compactRace ? (_project ? 34.0 : 32.0) : (_project ? 62.0 : 48.0);
+    final spinning = _busy && wheel;
 
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _heading(
+          title,
+          race && _teamRace
+              ? 'Race between your existing teams'
+              : _selectionSummary,
+        ),
+        if (!_project) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (wheel) ...[
+                ChoiceChip(
+                  label: const Text('Student names'),
+                  selected: !_customWheel,
+                  onSelected: _busy
+                      ? null
+                      : (_) {
+                          s.setCustomWheel(false);
+                          _clearSelectionVisual();
+                        },
+                ),
+                ChoiceChip(
+                  label: const Text('Custom entries'),
+                  selected: _customWheel,
+                  onSelected: _busy
+                      ? null
+                      : (_) {
+                          s.setCustomWheel(true);
+                          _clearSelectionVisual();
+                        },
+                ),
+                if (_customWheel) ...[
+                  _button(
+                    'Edit entries',
+                    _busy ? null : _editWheelEntries,
+                    icon: Icons.edit_outlined,
+                  ),
+                  _button(
+                    'Saved activities',
+                    _busy
+                        ? null
+                        : () => _openLibrary(initialEntries: s.customEntries),
+                    icon: Icons.library_books_outlined,
+                  ),
+                ],
+              ],
+              if (race) ...[
+                DropdownButton<ActivityRaceTheme>(
+                  value: _raceTheme,
+                  onChanged: _busy
+                      ? null
+                      : (v) {
+                          if (v != null) setState(() => _raceTheme = v);
+                        },
+                  items: const [
+                    DropdownMenuItem(
+                      value: ActivityRaceTheme.ducks,
+                      child: Text('Duck derby'),
+                    ),
+                    DropdownMenuItem(
+                      value: ActivityRaceTheme.cars,
+                      child: Text('Grand prix'),
+                    ),
+                    DropdownMenuItem(
+                      value: ActivityRaceTheme.space,
+                      child: Text('Space sprint'),
+                    ),
+                  ],
+                ),
+                ChoiceChip(
+                  label: const Text('Students'),
+                  selected: !_teamRace,
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() {
+                            _teamRace = false;
+                            _entrants = [];
+                            _winner = null;
+                          }),
+                ),
+                ChoiceChip(
+                  label: const Text('Teams'),
+                  selected: _teamRace,
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() {
+                            _teamRace = true;
+                            _entrants = [];
+                            _winner = null;
+                          }),
+                ),
+                DropdownButton<int>(
+                  value: _seconds,
+                  onChanged: _busy
+                      ? null
+                      : (v) => setState(() => _seconds = v ?? 5),
+                  items: [5, 10, 15, 20, 30]
+                      .map((n) => DropdownMenuItem(value: n, child: Text('${n}s')))
+                      .toList(),
+                ),
+              ],
+              FilterChip(
+                label: const Text('No repeats'),
+                selected:
+                    _customWheel ? s.customAvoidRepeats : s.avoidRepeats,
+                onSelected: _busy
+                    ? null
+                    : (_customWheel
+                        ? s.setCustomAvoidRepeats
+                        : s.setAvoidRepeats),
+              ),
+              _button(
+                narrow ? 'Reset picks' : 'Reset selection history',
+                _busy
+                    ? null
+                    : () {
+                        if (_customWheel) {
+                          s.resetCustomPicks();
+                        } else {
+                          s.resetPicks();
+                        }
+                        _clearSelectionVisual();
+                      },
+                icon: Icons.refresh,
+                semanticLabel: 'Reset selection history',
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 16),
+        Center(
+          child: _button(
+            _busy
+                ? 'In progress…'
+                : race
+                    ? 'Start race'
+                    : wheel
+                        ? 'Spin'
+                        : 'Draw a name',
+            canStart ? _start : null,
+            primary: true,
+            icon: Icons.play_arrow_rounded,
+            key: const ValueKey('activity-start-selection'),
+          ),
+        ),
+        if (_busy)
+          Center(
+            child: _button(
+              'Cancel',
+              _cancelSelection,
+              icon: Icons.stop_circle_outlined,
+            ),
+          ),
+        if (!canStart && !_busy)
+          Center(
+            child: Text(
+              _customWheel
+                  ? 'Add entries or reset the custom selection history.'
+                  : 'No eligible entrants. Reset selections or change participants.',
+            ),
+          ),
+        const SizedBox(height: 14),
+        if (wheel && pool.isNotEmpty && !narrow)
+          LayoutBuilder(
+            builder: (context, box) {
+              final hasResult = _winner != null && !_busy;
+              final diameter =
+                  math.min(520.0, math.max(180.0, viewportHeight - 245));
+              final wheelView = Center(
+                child: SizedBox.square(
+                  key: const ValueKey('activity-wheel-canvas'),
+                  dimension: math.min(
+                    diameter,
+                    hasResult ? (box.maxWidth - 16) * 0.55 : box.maxWidth,
+                  ),
+                  child: CustomPaint(
+                    painter: ActivityWheelPainter(
+                      pool.map(label).toList(),
+                      _rotation,
+                      _accent,
+                      _bg,
+                      _ink,
+                      spinning: spinning,
+                    ),
+                  ),
+                ),
+              );
+              return hasResult
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(flex: 11, child: wheelView),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 9,
+                          child: _winnerBanner(label(_winner!), narrow: false),
+                        ),
+                      ],
+                    )
+                  : wheelView;
+            },
+          )
+        else ...[
+          if (_winner != null && !_busy) ...[
+            _winnerBanner(label(_winner!), narrow: narrow),
+            const SizedBox(height: 12),
+          ],
+          if (wheel && pool.isNotEmpty)
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 340),
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: CustomPaint(
+                    key: const ValueKey('activity-wheel-canvas'),
+                    painter: ActivityWheelPainter(
+                      pool.map(label).toList(),
+                      _rotation,
+                      _accent,
+                      _bg,
+                      _ink,
+                      spinning: spinning,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+        if (race) _raceTrack(pool, label, narrow, laneHeight),
+        if (_activity == ActivityKind.draw && (_winner == null || _busy))
+          _card(
+            Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: const SizedBox(
+                  width: 380,
+                  height: 210,
+                  child: ActivityCoverArt(activity: ActivityKind.draw),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
-  Widget _winnerBanner(String name, {required bool narrow, bool compact = false}) =>
-    PresentationResult(name: name, narrow: narrow, compact: compact);
+  Widget _winnerBanner(
+    String name, {
+    required bool narrow,
+    bool compact = false,
+  }) =>
+      PresentationResult(name: name, narrow: narrow, compact: compact);
 
   Widget _stageGame() {
     final race = _activity == ActivityKind.race;
@@ -746,94 +1671,256 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     final canStart = !_busy && _selectionCandidates.isNotEmpty;
     final finished = _winner != null && !_busy;
     final standings = [...pool];
-    if (race && finished) standings.sort((a,b) {
-      double position(String id) {
-        final i = pool.indexOf(id);
-        return racePosition(1, i < _raceOffsets.length ? _raceOffsets[i] : .5, id == _winner);
-      }
-      return position(b).compareTo(position(a));
-    });
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Expanded(child: _heading(race ? _raceTitle : _customWheel ? 'Custom wheel' : 'Name wheel',
-          '${pool.length} entrants · ${race ? '$_seconds second race' : 'Fair random selection'}')),
-        if (_busy && race && _raceCountdown > 0) Text('$_raceCountdown',
-          style: TextStyle(color: _accent, fontSize: 46, fontWeight: FontWeight.w900)),
-      ]),
-      const SizedBox(height: 10),
-      Expanded(child: race
-        ? Column(children: [
-            if (finished) ...[
-              Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                Expanded(flex: 2, child: _winnerBanner(label(_winner!), narrow: false, compact: true)),
-                if (standings.length > 1) ...[
-                  const SizedBox(width: 12),
-                  Expanded(child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('RACE STANDINGS', style: TextStyle(color: _muted, fontWeight: FontWeight.bold)),
-                    for (var i = 1; i < math.min(standings.length, 3); i++)
-                      Text('${i + 1}. ${label(standings[i])}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: _ink, fontSize: 22, fontWeight: FontWeight.w700)),
-                  ]))),
-                ],
-              ]),
-              const SizedBox(height: 10),
+    if (race && finished) {
+      standings.sort((a, b) {
+        double position(String id) {
+          final i = pool.indexOf(id);
+          return racePosition(
+            1,
+            i < _raceOffsets.length ? _raceOffsets[i] : 0.5,
+            id == _winner,
+          );
+        }
+
+        return position(b).compareTo(position(a));
+      });
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _heading(
+                race
+                    ? _raceTitle
+                    : _customWheel
+                        ? 'Custom wheel'
+                        : 'Name wheel',
+                '${pool.length} entrants · ${race ? '$_seconds second race' : 'Fair random selection'}',
+              ),
+            ),
+            if (_busy && race && _raceCountdown > 0)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xcc12263f),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: _accent, width: 1.5),
+                ),
+                child: Text(
+                  '$_raceCountdown',
+                  style: TextStyle(
+                    color: _accent,
+                    fontSize: 42,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: race
+              ? Column(
+                  children: [
+                    if (finished) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: _winnerBanner(
+                              label(_winner!),
+                              narrow: false,
+                              compact: true,
+                            ),
+                          ),
+                          if (standings.length > 1) ...[
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _card(
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'RACE STANDINGS',
+                                      style: TextStyle(
+                                        color: _muted,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    for (var i = 1;
+                                        i < math.min(standings.length, 3);
+                                        i++)
+                                      Text(
+                                        '${i + 1}. ${label(standings[i])}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: _ink,
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final gap = pool.length > 10 ? 3.0 : 6.0;
+                          final lane = ((box.maxHeight - 105) /
+                                      math.max(1, pool.length) -
+                                  gap)
+                              .clamp(22.0, 68.0)
+                              .toDouble();
+                          if (_arenaView &&
+                              pool.isNotEmpty &&
+                              box.maxHeight >= 180 &&
+                              pool.length <= 24) {
+                            return _sharedCourse(pool, label);
+                          }
+                          return SingleChildScrollView(
+                            child: _raceTrack(pool, label, false, lane),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                )
+              : LayoutBuilder(
+                  builder: (context, box) {
+                    final wide = box.maxWidth > 850;
+                    final wheel = Center(
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: CustomPaint(
+                          painter: ActivityWheelPainter(
+                            pool.map(label).toList(),
+                            _rotation,
+                            _accent,
+                            _bg,
+                            _ink,
+                            spinning: _busy,
+                          ),
+                        ),
+                      ),
+                    );
+                    final result = finished
+                        ? _winnerBanner(label(_winner!), narrow: false)
+                        : _card(
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.donut_large_rounded,
+                                  size: 66,
+                                  color: _accent,
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  _busy ? 'WHO WILL IT BE?' : 'READY TO SPIN',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: _ink,
+                                    fontSize: 25,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  _selectionSummary,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: _muted, fontSize: 17),
+                                ),
+                              ],
+                            ),
+                          );
+                    return wide
+                        ? Row(
+                            children: [
+                              Expanded(flex: 3, child: wheel),
+                              const SizedBox(width: 18),
+                              Expanded(flex: 2, child: Center(child: result)),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              Expanded(child: wheel),
+                              const SizedBox(height: 8),
+                              result,
+                            ],
+                          );
+                  },
+                ),
+        ),
+        const SizedBox(height: 10),
+        Center(
+          child: Wrap(
+            spacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _button(
+                _busy
+                    ? 'In progress…'
+                    : race
+                        ? 'Start race'
+                        : 'Spin',
+                canStart ? _start : null,
+                primary: true,
+                icon: Icons.play_arrow_rounded,
+                key: const ValueKey('activity-start-selection'),
+              ),
+              if (_busy)
+                _button(
+                  'Cancel',
+                  _cancelSelection,
+                  icon: Icons.stop_circle_outlined,
+                ),
+              if (!canStart && !_busy)
+                Text(
+                  'No eligible entrants. Exit stage to reset picks.',
+                  style: TextStyle(color: _muted),
+                ),
             ],
-            Expanded(child: LayoutBuilder(builder: (context, box) {
-              final gap = pool.length > 10 ? 3.0 : 6.0;
-              final lane = ((box.maxHeight - 105) / math.max(1, pool.length) - gap)
-                .clamp(22.0, 68.0).toDouble();
-              if (_arenaView && pool.isNotEmpty && box.maxHeight >= 180 && pool.length <= 24) {
-                return _sharedCourse(pool, label);
-              }
-              return SingleChildScrollView(child: _raceTrack(pool, label, false, lane));
-            })),
-          ])
-        : LayoutBuilder(builder: (context, box) {
-            final wide = box.maxWidth > 850;
-            final wheel = Center(child: AspectRatio(aspectRatio: 1, child: CustomPaint(
-              painter: ActivityWheelPainter(pool.map(label).toList(), _rotation, _accent, _bg, _ink))));
-            final result = finished ? _winnerBanner(label(_winner!), narrow: false)
-              : _card(Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.donut_large_rounded, size: 66, color: _accent),
-                  const SizedBox(height: 14),
-                  Text(_busy ? 'WHO WILL IT BE?' : 'READY TO SPIN',
-                    textAlign: TextAlign.center, style: TextStyle(color: _ink, fontSize: 25,
-                      fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 8),
-                  Text(_selectionSummary,
-                    textAlign: TextAlign.center, style: TextStyle(color: _muted, fontSize: 17)),
-                ]));
-            return wide ? Row(children: [
-              Expanded(flex: 3, child: wheel),
-              const SizedBox(width: 18),
-              Expanded(flex: 2, child: Center(child: result)),
-            ]) : Column(children: [
-              Expanded(child: wheel), const SizedBox(height: 8), result,
-            ]);
-          })),
-      const SizedBox(height: 10),
-      Center(child: Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        _button(_busy ? 'In progress…' : race ? 'Start race' : 'Spin', canStart ? _start : null,
-          primary: true, icon: Icons.play_arrow_rounded, key: const ValueKey('activity-start-selection')),
-        if (_busy) _button('Cancel', _cancelSelection, icon: Icons.stop_circle_outlined),
-        if (!canStart && !_busy) Text('No eligible entrants. Exit stage to reset picks.',
-          style: TextStyle(color: _muted)),
-      ])),
-    ]);
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _sharedCourse(List<String> pool, String Function(String) label) {
     final progress = _raceProgress;
-    final positions = List.generate(pool.length, (i) => racePosition(progress,
-      i < _raceOffsets.length ? _raceOffsets[i] : .5, pool[i] == _winner));
+    final positions = List.generate(
+      pool.length,
+      (i) => racePosition(
+        progress,
+        i < _raceOffsets.length ? _raceOffsets[i] : 0.5,
+        pool[i] == _winner,
+      ),
+    );
     var leader = 0;
     for (var i = 1; i < positions.length; i++) {
       if (positions[i] > positions[leader]) leader = i;
     }
     final inRace = _busy && progress > 0;
     final finished = _winner != null && !_busy;
-    final status = finished ? 'FINISH' : !_busy ? 'READY' :
-      _raceCountdown > 0 ? 'GET SET · $_raceCountdown' : 'LIVE RACE';
+    final status = finished
+        ? 'FINISH'
+        : !_busy
+            ? 'READY'
+            : _raceCountdown > 0
+                ? 'GET SET · $_raceCountdown'
+                : 'LIVE RACE';
+
     return Container(
       key: const ValueKey('race-track'),
       decoration: BoxDecoration(
@@ -842,204 +1929,730 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         border: Border.all(color: const Color(0xff6289a6)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(children: [
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), child: Row(children: [
-          Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(color: inRace ? const Color(0xffc43f57) : const Color(0xff28465b),
-              borderRadius: BorderRadius.circular(8)),
-            child: Text(status, style: const TextStyle(color: Colors.white, fontSize: 15,
-              fontWeight: FontWeight.w900, letterSpacing: 1.2))),
-          const SizedBox(width: 12),
-          if (inRace || finished) ...[
-            SizedBox(width: 52, height: 35, child: CustomPaint(
-              painter: ActivityRacerPainter(_raceTheme, activityPalette[leader % activityPalette.length]))),
-            const SizedBox(width: 8),
-          ],
-          Expanded(child: Text(inRace || finished ? 'LEADER · ${label(pool[leader])}' : '${pool.length} racers at the starting line',
-            overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white,
-              fontSize: 20, fontWeight: FontWeight.w800))),
-          Text('${(progress*100).round()}%', style: const TextStyle(color: Color(0xffffe291),
-            fontWeight: FontWeight.w900, fontSize: 22)),
-        ])),
-        LinearProgressIndicator(value: progress, color: const Color(0xffffd86b),
-          backgroundColor: const Color(0xff29435d), minHeight: 4),
-        Expanded(child: Semantics(image: true,
-          label: 'Shared racecourse. ${pool.length} racers. $status.',
-          child: SizedBox.expand(child: CustomPaint(
-            painter: ActivityCoursePainter(_raceTheme, pool.map(label).toList(), positions,
-              progress, inRace || finished ? leader : -1, _busy),
-          )))),
-      ]),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: inRace
+                        ? const Color(0xffc43f57)
+                        : const Color(0xff28465b),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    status,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                if (inRace || finished) ...[
+                  SizedBox(
+                    width: 52,
+                    height: 35,
+                    child: CustomPaint(
+                      painter: ActivityRacerPainter(
+                        _raceTheme,
+                        activityPalette[leader % activityPalette.length],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(
+                    inRace || finished
+                        ? 'LEADER · ${label(pool[leader])}'
+                        : '${pool.length} racers at the starting line',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${(progress * 100).round()}%',
+                  style: const TextStyle(
+                    color: Color(0xffffe291),
+                    fontWeight: FontWeight.w900,
+                    fontSize: 22,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          LinearProgressIndicator(
+            value: progress,
+            color: const Color(0xffffd86b),
+            backgroundColor: const Color(0xff29435d),
+            minHeight: 4,
+          ),
+          Expanded(
+            child: Semantics(
+              image: true,
+              label: 'Shared racecourse. ${pool.length} racers. $status.',
+              child: SizedBox.expand(
+                child: CustomPaint(
+                  painter: ActivityCoursePainter(
+                    _raceTheme,
+                    pool.map(label).toList(),
+                    positions,
+                    progress,
+                    inRace || finished ? leader : -1,
+                    _busy,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _raceTrack(List<String> pool, String Function(String) label, bool narrow, double laneHeight) {
+  Widget _raceTrack(
+    List<String> pool,
+    String Function(String) label,
+    bool narrow,
+    double laneHeight,
+  ) {
     final progress = _raceProgress;
-    final positions = List.generate(pool.length, (i) => racePosition(progress,
-      i < _raceOffsets.length ? _raceOffsets[i] : .5, pool[i] == _winner));
-    int leader = 0;
+    final positions = List.generate(
+      pool.length,
+      (i) => racePosition(
+        progress,
+        i < _raceOffsets.length ? _raceOffsets[i] : 0.5,
+        pool[i] == _winner,
+      ),
+    );
+    var leader = 0;
     for (var i = 1; i < positions.length; i++) {
       if (positions[i] > positions[leader]) leader = i;
     }
     final colors = switch (_raceTheme) {
-      ActivityRaceTheme.ducks => const [Color(0xff17486a), Color(0xff126985), Color(0xff154e74)],
-      ActivityRaceTheme.cars => const [Color(0xff28323e), Color(0xff455260), Color(0xff28323e)],
-      ActivityRaceTheme.space => const [Color(0xff181b40), Color(0xff343366), Color(0xff171b3b)],
+      ActivityRaceTheme.ducks => const [
+          Color(0xff17486a),
+          Color(0xff126985),
+          Color(0xff154e74),
+        ],
+      ActivityRaceTheme.cars => const [
+          Color(0xff28323e),
+          Color(0xff455260),
+          Color(0xff28323e),
+        ],
+      ActivityRaceTheme.space => const [
+          Color(0xff181b40),
+          Color(0xff343366),
+          Color(0xff171b3b),
+        ],
     };
-    final status = !_busy ? (_winner == null ? 'READY TO RACE' : 'RACE COMPLETE')
-      : _raceCountdown > 0 ? 'STARTING IN $_raceCountdown'
-      : progress < .08 ? 'GO!' : 'LEADER · ${label(pool[leader])}';
+    final status = !_busy
+        ? (_winner == null ? 'READY TO RACE' : 'RACE COMPLETE')
+        : _raceCountdown > 0
+            ? 'STARTING IN $_raceCountdown'
+            : progress < 0.08
+                ? 'GO!'
+                : 'LEADER · ${label(pool[leader])}';
     final compact = pool.length > 10;
+
     return Container(
       key: const ValueKey('race-track'),
       padding: EdgeInsets.all(narrow ? 10 : 18),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [colors.first, const Color(0xff101e32)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        gradient: LinearGradient(
+          colors: [colors.first, const Color(0xff101e32)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xff6b9aba).withValues(alpha: .65)),
+        border: Border.all(
+          color: const Color(0xff6b9aba).withValues(alpha: 0.65),
+        ),
       ),
-      child: Column(children: [
-        Row(children: [
-          Icon(_raceTheme == ActivityRaceTheme.space ? Icons.rocket_launch : _raceTheme == ActivityRaceTheme.cars ?
-            Icons.sports_motorsports : Icons.water_rounded, color: const Color(0xffffd86b), size: 28),
-          const SizedBox(width: 10),
-          Expanded(child: Text(status, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.white, fontSize: narrow ? 17 : 24, fontWeight: FontWeight.w900,
-              letterSpacing: .8))),
-          Text('${(progress * 100).round()}%', style: const TextStyle(color: Color(0xffb6e9f9), fontSize: 20, fontWeight: FontWeight.bold)),
-        ]),
-        const SizedBox(height: 8),
-        LinearProgressIndicator(value: progress, color: const Color(0xffffd86b), backgroundColor: const Color(0xff324760), minHeight: 5),
-        const SizedBox(height: 12),
-        if (pool.isEmpty) const Text('No eligible entrants. Reset picks or generate teams first.',
-          style: TextStyle(color: Colors.white)),
-        for (var i = 0; i < pool.length; i++) ...[
-          Row(children: [
-            SizedBox(width: narrow ? 94 : 180, child: Row(children: [
-              Container(width: narrow ? 16 : 24, alignment: Alignment.center,
-                child: Text('${i + 1}', style: const TextStyle(color: Color(0xffb6e9f9), fontWeight: FontWeight.bold))),
-              const SizedBox(width: 5),
-              Expanded(child: Text(label(pool[i]), maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700,
-                  fontSize: narrow ? 13 : _project ? math.min(20.0, laneHeight * .56) : 16))),
-            ])),
-            Expanded(child: LayoutBuilder(builder: (context, box) {
-              final racerWidth = math.min(box.maxWidth * .24, laneHeight * 1.48);
-              final travel = math.max(0.0, box.maxWidth - racerWidth - 16);
-              final bob = _busy && progress > 0 ? math.sin(progress * 70 + i * .8) * 1.4 : 0.0;
-              return Container(height: laneHeight, decoration: BoxDecoration(
-                gradient: LinearGradient(colors: colors), borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: progress > 0 && i == leader ?
-                  const Color(0xffffd86b) : Colors.white.withValues(alpha: .12))),
-                child: ClipRRect(borderRadius: BorderRadius.circular(7), child: Stack(children: [
-                  Positioned.fill(child: CustomPaint(painter: ActivityTrackPainter(_raceTheme, progress, i))),
-                  Positioned(right: 0, top: 0, bottom: 0, width: 16, child: CustomPaint(painter: ActivityFinishPainter())),
-                  Positioned(left: travel * positions[i], top: 1 + bob, bottom: 1 - bob, width: racerWidth,
-                    child: CustomPaint(painter: ActivityRacerPainter(_raceTheme, activityPalette[i % activityPalette.length]))),
-                ])),
-              );
-            })),
-          ]),
-          SizedBox(height: compact ? 3 : 6),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(
+                _raceTheme == ActivityRaceTheme.space
+                    ? Icons.rocket_launch
+                    : _raceTheme == ActivityRaceTheme.cars
+                        ? Icons.sports_motorsports
+                        : Icons.water_rounded,
+                color: const Color(0xffffd86b),
+                size: 28,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  status,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: narrow ? 17 : 24,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              Text(
+                '${(progress * 100).round()}%',
+                style: const TextStyle(
+                  color: Color(0xffb6e9f9),
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: progress,
+            color: const Color(0xffffd86b),
+            backgroundColor: const Color(0xff324760),
+            minHeight: 5,
+          ),
+          const SizedBox(height: 12),
+          if (pool.isEmpty)
+            const Text(
+              'No eligible entrants. Reset picks or generate teams first.',
+              style: TextStyle(color: Colors.white),
+            ),
+          for (var i = 0; i < pool.length; i++) ...[
+            Row(
+              children: [
+                SizedBox(
+                  width: narrow ? 94 : 180,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: narrow ? 16 : 24,
+                        alignment: Alignment.center,
+                        child: Text(
+                          '${i + 1}',
+                          style: const TextStyle(
+                            color: Color(0xffb6e9f9),
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          label(pool[i]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: narrow
+                                ? 13
+                                : _project
+                                    ? math.min(20.0, laneHeight * 0.56)
+                                    : 16,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final racerWidth =
+                          math.min(box.maxWidth * 0.24, laneHeight * 1.48);
+                      final travel =
+                          math.max(0.0, box.maxWidth - racerWidth - 16);
+                      final bob = _busy && progress > 0
+                          ? math.sin(progress * 70 + i * 0.8) * 1.4
+                          : 0.0;
+                      return Container(
+                        height: laneHeight,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(colors: colors),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: progress > 0 && i == leader
+                                ? const Color(0xffffd86b)
+                                : Colors.white.withValues(alpha: 0.12),
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(7),
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: CustomPaint(
+                                  painter: ActivityTrackPainter(
+                                    _raceTheme,
+                                    progress,
+                                    i,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: 16,
+                                child: CustomPaint(
+                                  painter: ActivityFinishPainter(),
+                                ),
+                              ),
+                              Positioned(
+                                left: travel * positions[i],
+                                top: 1 + bob,
+                                bottom: 1 - bob,
+                                width: racerWidth,
+                                child: CustomPaint(
+                                  painter: ActivityRacerPainter(
+                                    _raceTheme,
+                                    activityPalette[i % activityPalette.length],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: compact ? 3 : 6),
+          ],
         ],
-      ]),
+      ),
     );
   }
 
-  Widget _order() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    _heading('Speaking order', 'Randomise a queue for presentations and classroom discussion.'),
-    const SizedBox(height: 16),
-    if (!_project) Wrap(spacing: 8, runSpacing: 8, children: [
-      _button('Generate order', s.eligible.isEmpty ? null : s.makeOrder, primary: true, icon: Icons.shuffle),
-      _button('Next speaker', s.order.isEmpty ? null : s.nextSpeaker, icon: Icons.skip_next),
-    ]),
-    const SizedBox(height: 16),
-    for (var i = 0; i < s.order.length; i++) Padding(padding: const EdgeInsets.only(bottom: 8),
-      child: _card(Row(children: [
-        Text('${i + 1}'.padLeft(2, '0'), style: TextStyle(color: _accent, fontSize: 27, fontWeight: FontWeight.bold)),
-        const SizedBox(width: 12), Icon(Icons.record_voice_over_rounded, color: activityPalette[i % activityPalette.length], size: 24),
-        const SizedBox(width: 12), Expanded(child: Text(s.label(s.order[i]), style: TextStyle(color: _ink, fontSize: 26))),
-        if (i == 0) Text('NOW', style: TextStyle(color: _accent, fontWeight: FontWeight.bold)),
-      ]))),
-  ]);
+  Widget _order() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _heading(
+            'Speaking order',
+            'Randomise a queue for presentations and classroom discussion.',
+          ),
+          const SizedBox(height: 16),
+          if (!_project)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _button(
+                  'Generate order',
+                  s.eligible.isEmpty ? null : s.makeOrder,
+                  primary: true,
+                  icon: Icons.shuffle,
+                ),
+                _button(
+                  'Next speaker',
+                  s.order.isEmpty ? null : s.nextSpeaker,
+                  icon: Icons.skip_next,
+                ),
+              ],
+            ),
+          const SizedBox(height: 16),
+          for (var i = 0; i < s.order.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _card(
+                Row(
+                  children: [
+                    Text(
+                      '${i + 1}'.padLeft(2, '0'),
+                      style: TextStyle(
+                        color: _accent,
+                        fontSize: 27,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Icon(
+                      Icons.record_voice_over_rounded,
+                      color: activityPalette[i % activityPalette.length],
+                      size: 24,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        s.label(s.order[i]),
+                        style: TextStyle(color: _ink, fontSize: 26),
+                      ),
+                    ),
+                    if (i == 0)
+                      Text(
+                        'NOW',
+                        style: TextStyle(
+                          color: _accent,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
 
   Widget _scores(bool narrow) => _project && s.teams.isNotEmpty
-    ? CompetitionLeaderboard(session:s)
-    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    _heading('Team scoreboard', 'Lesson-local points, separate from grades and participation.'),
-    const SizedBox(height: 16),
-    if (s.teams.isEmpty) _button('Create teams first', () => _open(ActivityKind.teams), primary: true),
-    if (!_project && s.teams.isNotEmpty) _button('Reset scores', _resetCompetitionScores, icon: Icons.refresh),
-    const SizedBox(height: 16),
-    for (final i in (_project ? s.rankedTeams : List.generate(s.teams.length,(i)=>i))) Padding(padding: const EdgeInsets.only(bottom: 12),
-      child: _card(Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        SizedBox(width: narrow ? 125 : 240, child: Row(children: [
-          TeamBadge(identity:s.teamIdentity(i),size:_project?58:44,
-            leading:s.teamRank(i)==1&&s.scores[i]>0),
-          const SizedBox(width: 9), Expanded(child: Text(_project ? '#${s.teamRank(i)} · ${s.teamName(i)}' : s.teamName(i), style: TextStyle(color: _ink,
-            fontSize: narrow ? 19 : 28, fontWeight: FontWeight.bold))),
-        ])),
-        Semantics(container: true, label: '${s.teamName(i)} score: ${s.scores[i]}', excludeSemantics: true,
-          child: Container(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
-            decoration: BoxDecoration(color: s.teamIdentity(i).color.withValues(alpha: .13),
-              borderRadius: BorderRadius.circular(13)),
-            child: Text('${s.scores[i]}', style: TextStyle(color: _ink, fontSize: 46, fontWeight: FontWeight.w900)))),
-        if (!_project) ...[
-          _button('Edit team', () => _editTeam(i), icon:Icons.edit_outlined),
-          _button('−1', () => s.score(i, -1)),
-          _button('+1', () => s.score(i, 1), primary: true, semanticLabel: 'Add one point to team ${i + 1}'),
-          _button('+5', () => s.score(i, 5)),
-        ],
-      ]), border: s.teamIdentity(i).color)),
-  ]);
+      ? CompetitionLeaderboard(session: s)
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Team scoreboard',
+              'Lesson-local points, separate from grades and participation.',
+            ),
+            const SizedBox(height: 16),
+            if (s.teams.isEmpty)
+              _button(
+                'Create teams first',
+                () => _open(ActivityKind.teams),
+                primary: true,
+              ),
+            if (!_project && s.teams.isNotEmpty)
+              _button(
+                'Reset scores',
+                _resetCompetitionScores,
+                icon: Icons.refresh,
+              ),
+            const SizedBox(height: 16),
+            for (final i in (_project
+                ? s.rankedTeams
+                : List.generate(s.teams.length, (i) => i)))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _card(
+                  Wrap(
+                    spacing: 20,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: narrow ? 125 : 240,
+                        child: Row(
+                          children: [
+                            TeamBadge(
+                              identity: s.teamIdentity(i),
+                              size: _project ? 58 : 44,
+                              leading: s.teamRank(i) == 1 && s.scores[i] > 0,
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                _project
+                                    ? '#${s.teamRank(i)} · ${s.teamName(i)}'
+                                    : s.teamName(i),
+                                style: TextStyle(
+                                  color: _ink,
+                                  fontSize: narrow ? 19 : 28,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Semantics(
+                        container: true,
+                        label: '${s.teamName(i)} score: ${s.scores[i]}',
+                        excludeSemantics: true,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                s.teamIdentity(i).color.withValues(alpha: 0.13),
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: Text(
+                            '${s.scores[i]}',
+                            style: TextStyle(
+                              color: _ink,
+                              fontSize: 46,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!_project) ...[
+                        _button(
+                          'Edit team',
+                          () => _editTeam(i),
+                          icon: Icons.edit_outlined,
+                        ),
+                        _button('−1', () => s.score(i, -1)),
+                        _button(
+                          '+1',
+                          () => s.score(i, 1),
+                          primary: true,
+                          semanticLabel: 'Add one point to team ${i + 1}',
+                        ),
+                        _button('+5', () => s.score(i, 5)),
+                      ],
+                    ],
+                  ),
+                  border: s.teamIdentity(i).color,
+                ),
+              ),
+          ],
+        );
 
-  Widget _mystery(bool narrow) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    _heading('Mystery challenges', 'Choose a number to reveal a speaking task.'),
-    const SizedBox(height: 14),
-    if (!_project) Wrap(spacing:8,runSpacing:8,children:[
-      _button('Reset boxes', () => setState(_revealed.clear), icon: Icons.refresh),
-      _button('Saved activities', () => _openLibrary(initialEntries:s.mysteryEntries??_challenges), icon:Icons.library_books_outlined),
-      if (s.mysteryEntries!=null) _button('Default challenges', () => setState((){s.mysteryEntries=null;_revealed.clear();})),
-    ]),
-    const SizedBox(height: 14),
-    LayoutBuilder(builder: (context, box) {
-      final cols = narrow ? 2 : 3;
-      final width = (box.maxWidth - (cols - 1) * 12) / cols;
-      return Wrap(spacing: 12, runSpacing: 12, children: [
-        for (var i = 0; i < (s.mysteryEntries??_challenges).length; i++) SizedBox(width: width, child: InkWell(
-          onTap: () => setState(() => _revealed.add(i)),
-          child: _card(SizedBox(height: narrow ? 150 : 180, child: Center(child:
-            _revealed.contains(i) ? Text((s.mysteryEntries??_challenges)[i], textAlign: TextAlign.center,
-              style: TextStyle(color: _ink, fontSize: narrow ? 18 : 24, fontWeight: FontWeight.bold))
-              : Column(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(width: 110, height: 72, child: ClipRRect(borderRadius: BorderRadius.circular(14),
-                  child: CustomPaint(painter: ActivityArtwork(ActivityKind.mystery)))),
+  Widget _mystery(bool narrow) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final entries = s.mysteryEntries ?? _challenges;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _heading(
+          'Mystery challenges',
+          'Choose a number to reveal a speaking task.',
+        ),
+        const SizedBox(height: 14),
+        if (!_project)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _button(
+                'Reset boxes',
+                () => setState(_revealed.clear),
+                icon: Icons.refresh,
+              ),
+              _button(
+                'Saved activities',
+                () => _openLibrary(initialEntries: entries),
+                icon: Icons.library_books_outlined,
+              ),
+              if (s.mysteryEntries != null)
+                _button(
+                  'Default challenges',
+                  () => setState(() {
+                    s.mysteryEntries = null;
+                    _revealed.clear();
+                  }),
+                ),
+            ],
+          ),
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, box) {
+            final cols = narrow ? 2 : 3;
+            final width = (box.maxWidth - (cols - 1) * 12) / cols;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (var i = 0; i < entries.length; i++)
+                  SizedBox(
+                    width: width,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => setState(() => _revealed.add(i)),
+                      child: _card(
+                        SizedBox(
+                          height: narrow ? 150 : 180,
+                          child: AnimatedSwitcher(
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 280),
+                            transitionBuilder: (child, anim) => FadeTransition(
+                              opacity: anim,
+                              child: ScaleTransition(
+                                scale: Tween<double>(begin: 0.92, end: 1.0)
+                                    .animate(anim),
+                                child: child,
+                              ),
+                            ),
+                            child: _revealed.contains(i)
+                                ? Center(
+                                    key: ValueKey('mystery-open-$i'),
+                                    child: Text(
+                                      entries[i],
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: _ink,
+                                        fontSize: narrow ? 18 : 24,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  )
+                                : Center(
+                                    key: ValueKey('mystery-closed-$i'),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        SizedBox(
+                                          width: 128,
+                                          height: 76,
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            child: const ActivityCoverArt(
+                                              activity: ActivityKind.mystery,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          'Box ${i + 1}',
+                                          style: TextStyle(
+                                            color: _ink,
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        border: activityPalette[i % activityPalette.length],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _chance() {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _heading(
+          'Chance tools',
+          'Roll a die or flip a coin to make a quick decision.',
+        ),
+        const SizedBox(height: 24),
+        _card(
+          Center(
+            child: Column(
+              children: [
+                TweenAnimationBuilder<double>(
+                  key: ValueKey('die-anim-$_dieRollCount'),
+                  tween: Tween(begin: 0, end: 1),
+                  duration: reduceMotion || _dieRollCount == 0
+                      ? Duration.zero
+                      : const Duration(milliseconds: 380),
+                  curve: Curves.easeOutBack,
+                  builder: (_, t, child) {
+                    final angle = (1 - t) * 0.45;
+                    final scale = 0.88 + 0.12 * t;
+                    return Transform.rotate(
+                      angle: angle,
+                      child: Transform.scale(scale: scale, child: child),
+                    );
+                  },
+                  child: SizedBox(
+                    width: 124,
+                    height: 124,
+                    child: CustomPaint(
+                      painter: ActivityDiceFacePainter(_die ?? 6),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 8),
-                Text('Box ${i + 1}', style: TextStyle(color: _ink, fontSize: 24, fontWeight: FontWeight.w800)),
-              ]))), border: activityPalette[i % activityPalette.length]),
-        )),
-      ]);
-    }),
-  ]);
-
-  Widget _chance() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    _heading('Chance tools', 'Roll a die or flip a coin to make a quick decision.'),
-    const SizedBox(height: 24),
-    _card(Center(child: Column(children: [
-      SizedBox(width: 124, height: 124, child: CustomPaint(painter: ActivityDiceFacePainter(_die ?? 6))),
-      const SizedBox(height: 8),
-      Text(_die == null ? 'Ready to roll' : '$_die', style: TextStyle(color: _ink, fontSize: 28, fontWeight: FontWeight.bold)),
-      _button('Roll dice', () => setState(() => _die = _random.nextInt(6) + 1), primary: true),
-      const SizedBox(height: 28),
-      Container(width: 100, height: 100, decoration: BoxDecoration(shape: BoxShape.circle,
-        gradient: const RadialGradient(colors: [Color(0xffffefab), Color(0xffd7a238)]),
-        border: Border.all(color: const Color(0xffa97022), width: 4)),
-        child: Icon(_coin == 'Tails' ? Icons.star_rounded : Icons.account_balance_rounded,
-          size: 48, color: const Color(0xff845c23))),
-      const SizedBox(height: 8),
-      Text(_coin ?? 'Ready to flip', style: TextStyle(color: _accent, fontSize: 30, fontWeight: FontWeight.bold)),
-      _button('Flip coin', () => setState(() => _coin = _random.nextBool() ? 'Heads' : 'Tails'), primary: true),
-    ]))),
-  ]);
+                Text(
+                  _die == null ? 'Ready to roll' : '$_die',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                _button(
+                  'Roll dice',
+                  () => setState(() {
+                    _die = _random.nextInt(6) + 1;
+                    _dieRollCount++;
+                  }),
+                  primary: true,
+                ),
+                const SizedBox(height: 28),
+                TweenAnimationBuilder<double>(
+                  key: ValueKey('coin-anim-$_coinFlipCount'),
+                  tween: Tween(begin: 0, end: 1),
+                  duration: reduceMotion || _coinFlipCount == 0
+                      ? Duration.zero
+                      : const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, t, child) {
+                    final flip = (1 - t) * math.pi * 2;
+                    return Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.002)
+                        ..rotateY(flip),
+                      child: child,
+                    );
+                  },
+                  child: Container(
+                    width: 100,
+                    height: 100,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const RadialGradient(
+                        colors: [Color(0xffffefab), Color(0xffd7a238)],
+                      ),
+                      border: Border.all(
+                        color: const Color(0xffa97022),
+                        width: 4,
+                      ),
+                    ),
+                    child: Icon(
+                      _coin == 'Tails'
+                          ? Icons.star_rounded
+                          : Icons.account_balance_rounded,
+                      size: 48,
+                      color: const Color(0xff845c23),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _coin ?? 'Ready to flip',
+                  style: TextStyle(
+                    color: _accent,
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                _button(
+                  'Flip coin',
+                  () => setState(() {
+                    _coin = _random.nextBool() ? 'Heads' : 'Tails';
+                    _coinFlipCount++;
+                  }),
+                  primary: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
-

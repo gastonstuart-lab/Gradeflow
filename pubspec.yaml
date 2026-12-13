@@ -56,6 +56,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/images/activities/
   # Bundle Roboto for Flutter web canvases that cannot fetch fallback fonts.
   fonts:
     - family: RobotoLocal

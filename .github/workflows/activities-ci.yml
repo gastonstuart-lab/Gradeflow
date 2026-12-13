@@ -7,6 +7,8 @@ on:
       - 'lib/os/surfaces/teach_surface.dart'
       - 'lib/main_classroom_preview.dart'
       - 'lib/activities_review_main.dart'
+      - 'assets/images/activities/**'
+      - 'pubspec.yaml'
       - 'scripts/build-activities-review.sh'
       - 'e2e/activities_native_preview.spec.ts'
       - 'test/activity*'

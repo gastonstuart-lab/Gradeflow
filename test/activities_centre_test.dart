@@ -561,4 +561,35 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('workspaceWallpaper uses frosted translucency and Quiz Arena renders shape icons on answer tiles', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = ActivitySession([]);
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData.dark(),
+      home: Scaffold(body: ActivitiesCentre(session: s, workspaceWallpaper: true)),
+    ));
+    await tester.pumpAndSettle();
+    final bg = tester.widget<ColoredBox>(find.byKey(const ValueKey('activities-background')));
+    expect(bg.color.a, lessThan(0.5));
+    expect(find.byType(BackdropFilter), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('activity-quiz')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try sample quiz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start quiz'));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.change_history_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.diamond_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.circle_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.crop_square_rounded), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
 }
