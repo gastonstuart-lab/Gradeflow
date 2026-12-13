@@ -188,7 +188,7 @@ Widget equipmentWorkflowStrip({
     (1, 'Book by timetable', Icons.calendar_today_rounded),
     (2, 'Collect at cart', Icons.qr_code_scanner_rounded),
     (3, 'Assign in class', Icons.school_outlined),
-    (4, 'Scan back to slot', Icons.assignment_turned_in_outlined),
+    (4, 'Scan & return', Icons.assignment_turned_in_outlined),
   ];
 
   return equipmentCard(

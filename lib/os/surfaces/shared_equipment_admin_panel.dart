@@ -1141,6 +1141,9 @@ class _ItemHistoryDialog extends StatelessWidget {
                         ),
                       if (event.condition != null)
                         Text('Condition: ${event.condition}'),
+                      if (event.action == 'return' &&
+                          event.placementVerified == false)
+                        const Text('Slot placement: not verified'),
                       if (event.status != null) Text('Status: ${event.status}'),
                       if (event.reason != null) Text('Reason: ${event.reason}'),
                     ],

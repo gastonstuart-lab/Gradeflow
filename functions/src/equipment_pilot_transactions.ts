@@ -63,11 +63,11 @@ function command(raw: unknown): Command {
   const x = record(raw);
   const schoolKey = id(x.schoolKey);
   if (x.action === "pickup" || x.action === "assign" || x.action === "return") {
-    const extra = x.action === "assign" ? ["studentId"] : x.action === "return" ? ["slot","condition"] : [];
+    const extra = x.action === "assign" ? ["studentId"] : x.action === "return" ? ["condition"] : [];
     assertKeys(x,["action","schoolKey","operationId","bookingId","deviceId",...extra]);
     return {action:x.action,schoolKey,operationId:id(x.operationId),bookingId:id(x.bookingId),
       deviceId:id(x.deviceId),...(x.action === "assign" ? {studentId:id(x.studentId)} : {}),
-      ...(x.action === "return" ? {slot:id(x.slot),condition:id(x.condition)} : {})};
+      ...(x.action === "return" ? {condition:id(x.condition)} : {})};
   }
   if (x.action === "reserve") {
     assertKeys(x, ["action","operationId","schoolKey","date","periods","classId","quantities"]);
@@ -342,8 +342,12 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
           return {id:b.id,teacherId:b.teacherId,classId:b.classId,date:b.date,roster:await rosterFor(b.classId),
             periods:b.periods,quantities:b.quantities,status:b.status,items:(b.items ?? []).map(raw=>{
               const item=raw as DocumentData;
-              return {...item,overdue:item.state!=="returned"&&typeof item.dueAt?.toMillis==="function"&&
-                item.dueAt.toMillis()<clock().getTime()};
+              const asset=config!.inventory.find((a:DocumentData)=>a.id===item.deviceId);
+              const assignedSlot=typeof asset?.slot==="string"?asset.slot:item.assignedSlot;
+              return {...item,
+                ...(typeof assignedSlot==="string"?{assignedSlot}:{}),
+                overdue:item.state!=="returned"&&typeof item.dueAt?.toMillis==="function"&&
+                  item.dueAt.toMillis()<clock().getTime()};
             })};
         }))).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
         const teacherRoot=db.collection("users").doc(uid);

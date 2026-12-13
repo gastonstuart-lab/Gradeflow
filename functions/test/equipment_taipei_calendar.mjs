@@ -46,7 +46,7 @@ export async function checkTaipeiCalendar(app,users) {
   const view=await command('teacher-a',{action:'day',date:'2026-12-10'});
   assert.equal(view.bookings.find(b=>b.id===booked.id).items[0].overdue,true);
   await command('teacher-a',{action:'return',operationId:'taipei-return',
-    bookingId:booked.id,deviceId:'TAIPEI-IPAD-01',slot:'TA01',condition:'good'});
+    bookingId:booked.id,deviceId:'TAIPEI-IPAD-01',condition:'good'});
   assert.equal((await root.collection('equipmentPilotCustody').get()).size,0);
   const peer=await command('teacher-b',{action:'availability',date:'2026-12-10',periods:[2]});
   assert.equal(peer.slots[0].remaining.ipad,1);

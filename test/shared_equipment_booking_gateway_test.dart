@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradeflow/os/surfaces/equipment_custody_dialog.dart';
 import 'package:gradeflow/os/surfaces/shared_equipment_admin_overview.dart';
 import 'package:gradeflow/os/surfaces/shared_equipment_admin_panel.dart';
 import 'package:gradeflow/os/surfaces/shared_equipment_pilot.dart';
@@ -486,5 +487,124 @@ void main() {
       expect(find.text('Period 8'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets(
+      'return flow shows assigned slot reminder without slot input and confirms in one tap',
+      (tester) async {
+    Map<String, dynamic>? submitted;
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (body) async {
+        if (body['action'] == 'day') {
+          return {
+            'date': '2026-12-10',
+            'schoolToday': '2026-12-10',
+            'timeZone': 'Asia/Taipei',
+            'bookingOpen': true,
+            'categories': [
+              {'id': 'ipad', 'label': 'iPad'},
+              {'id': 'laptop', 'label': 'Laptop'},
+            ],
+            'slots': [
+              for (var p = 1; p <= 8; p++)
+                {'period': p, 'remaining': {'ipad': 1, 'laptop': 1}},
+            ],
+            'bookings': [
+              {
+                'id': 'b-return-1',
+                'date': '2026-12-10',
+                'periods': [1],
+                'classId': 'class-a',
+                'quantities': {'ipad': 1, 'laptop': 0},
+                'status': 'collected',
+                'items': [
+                  {
+                    'deviceId': 'IPAD-01',
+                    'type': 'ipad',
+                    'state': 'assigned',
+                    'studentId': 'stu-1',
+                    'assignedSlot': 'A01',
+                  },
+                ],
+              },
+            ],
+          };
+        }
+        if (body['action'] == 'adminItemHistory') {
+          return {
+            'deviceId': 'IPAD-01',
+            'currentCustody': null,
+            'events': [
+              {
+                'action': 'return',
+                'actorRole': 'teacher',
+                'actorId': 'teacher-a',
+                'at': '2026-12-10T09:00:00.000Z',
+                'classId': 'class-a',
+                'date': '2026-12-10',
+                'periods': [1],
+                'condition': 'good',
+                'placementVerified': false,
+              },
+            ],
+            'truncated': false,
+          };
+        }
+        return {};
+      },
+    );
+
+    final day = await gateway.loadDay(date: '2026-12-10');
+    final booking = day.ownBookings.single;
+    expect(booking.custodyItems.single.assignedSlot, 'A01');
+
+    final history = await gateway.loadItemHistory('IPAD-01');
+    expect(history.events.single.placementVerified, isFalse);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                submitted = await showDialog<Map<String, dynamic>>(
+                  context: context,
+                  builder: (_) => EquipmentCustodyDialog(booking: booking),
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Return'));
+    await tester.pumpAndSettle();
+    expect(find.text('Charging slot'), findsNothing);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Device code'),
+      'GF-EQ:IPAD-01',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Please return iPad 01 to slot A01'), findsOneWidget);
+    expect(find.text('Confirm return'), findsOneWidget);
+
+    await tester.tap(find.text('Confirm return'));
+    await tester.pumpAndSettle();
+
+    expect(submitted, {
+      'action': 'return',
+      'deviceId': 'IPAD-01',
+      'bookingId': 'b-return-1',
+      'condition': 'good',
+    });
+    expect(submitted!.containsKey('slot'), isFalse);
   });
 }

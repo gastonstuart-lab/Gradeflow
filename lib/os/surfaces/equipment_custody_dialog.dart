@@ -15,7 +15,6 @@ class EquipmentCustodyDialog extends StatefulWidget {
 
 class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   final device = TextEditingController();
-  final slot = TextEditingController();
   String action = 'pickup', condition = 'good';
   String? feedback;
   String? student;
@@ -23,7 +22,6 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   @override
   void dispose() {
     device.dispose();
-    slot.dispose();
     super.dispose();
   }
 
@@ -63,13 +61,33 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
     }
   }
 
+  SharedEquipmentCustodyItem? _matchedCustodyItem() {
+    final id = resourceId(device.text);
+    if (id == null) return null;
+    for (final item in widget.booking.custodyItems) {
+      if (item.deviceId == id && item.state != 'returned') return item;
+    }
+    for (final item in widget.booking.custodyItems) {
+      if (item.deviceId == id) return item;
+    }
+    return null;
+  }
+
+  String _formatDeviceLabel(String deviceId) {
+    final upper = deviceId.toUpperCase();
+    if (upper.startsWith('IPAD-')) {
+      return 'iPad ${deviceId.substring(5)}';
+    }
+    if (upper.startsWith('LAPTOP-')) {
+      return 'Laptop ${deviceId.substring(7)}';
+    }
+    return deviceId;
+  }
+
   void confirm() {
     final id = resourceId(device.text);
-    if (id == null || (action == 'return' && slot.text.trim().isEmpty)) {
-      setState(
-        () => feedback =
-            'Enter the device code and any required charging slot.',
-      );
+    if (id == null) {
+      setState(() => feedback = 'Enter or scan the device code.');
       return;
     }
     if (action == 'assign' &&
@@ -82,7 +100,6 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
       'deviceId': id,
       'bookingId': widget.booking.id,
       if (action == 'assign') 'studentId': student,
-      if (action == 'return') 'slot': slot.text.trim().toUpperCase(),
       if (action == 'return') 'condition': condition,
     });
   }
@@ -91,7 +108,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
         'assign' =>
           'Optional: link an already collected device to a lead pupil for this lesson.',
         'return' =>
-          'Scan the hardware label and return it to its verified cart charging slot.',
+          'Scan the device label, place it in its assigned slot, then confirm the return.',
         _ =>
           'Collect hardware into teacher custody at the cart (no pupil selection needed).',
       };
@@ -138,6 +155,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: device,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Device code',
                   border: OutlineInputBorder(),
@@ -174,14 +192,47 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                   ),
               ],
               if (action == 'return') ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: slot,
-                  decoration: const InputDecoration(
-                    labelText: 'Charging slot',
-                    border: OutlineInputBorder(),
+                if (_matchedCustodyItem()?.assignedSlot != null) ...[
+                  const SizedBox(height: 12),
+                  Builder(
+                    builder: (context) {
+                      final item = _matchedCustodyItem()!;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: OSColors.cyan.withValues(alpha: dark ? 0.14 : 0.10),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: OSColors.cyan.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Please return ${_formatDeviceLabel(item.deviceId)} to slot ${item.assignedSlot}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Return records the device, teacher, time, and condition (slot placement is not verified).',
+                              style: TextStyle(
+                                color: OSColors.textSecondary(dark),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                ),
+                ],
                 const SizedBox(height: 12),
                 InputDecorator(
                   decoration: const InputDecoration(
@@ -236,7 +287,10 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Close'),
         ),
-        FilledButton(onPressed: confirm, child: const Text('Confirm')),
+        FilledButton(
+          onPressed: confirm,
+          child: Text(action == 'return' ? 'Confirm return' : 'Confirm'),
+        ),
       ],
     );
   }

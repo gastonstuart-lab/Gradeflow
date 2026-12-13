@@ -6,7 +6,8 @@ type Lesson = {teacherId:string;classId:string;date:string;periods:number[]};
 type Hold = Lesson & {collectedAt:string;dueAt:string;overdue:boolean};
 type HistoryEvent = {
   action:string;actorId:string;actorRole:"teacher"|"admin";at:string;
-  classId?:string;date?:string;periods?:number[];condition?:string;reason?:string;status?:string;
+  classId?:string;date?:string;periods?:number[];condition?:string;
+  placementVerified?:boolean;reason?:string;status?:string;
 };
 export type AdminItemHistory = {
   deviceId:string;currentCustody:Hold|null;events:HistoryEvent[];truncated:boolean;
@@ -74,8 +75,12 @@ export async function readAdminItemHistory(tx:Transaction,root:DocumentReference
     const details=lesson(await getBooking(bookingId),bookingId,actorId,root.id);
     events.push({action:event.action,actorRole:"teacher",actorId,at:timestamp(event.at),
       classId:details.classId,date:details.date,periods:details.periods,
-      ...(event.action==="return"&&["good","damaged","locked"].includes(event.condition)?
-        {condition:event.condition}:{})});
+      ...(event.action==="return"
+        ? {
+            ...(["good","damaged","locked"].includes(event.condition) ? {condition:event.condition} : {}),
+            placementVerified:event.placementVerified===true,
+          }
+        : {})});
   }
   for(const doc of adminEvents.docs) {
     const event=doc.data();

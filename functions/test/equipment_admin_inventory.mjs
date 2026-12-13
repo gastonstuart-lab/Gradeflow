@@ -92,7 +92,7 @@ export async function checkAdminInventory(app,users) {
   assert.ok(!JSON.stringify(heldHistory).includes('studentId'));
   assert.deepEqual((await read(a)).heldDeviceIds,['IPAD-01']);
   await assert.rejects(block(a,'held-block'),deny('conflict'));
-  await custody('return','damaged',{slot:'A01',condition:'damaged'});
+  await custody('return','damaged',{condition:'damaged'});
   assert.equal((await read(a)).inventory.find(i=>i.id==='IPAD-01').status,'quarantined');
   const retries=await Promise.all([repair(a,'repair'),repair(a,'repair')]);
   assert.equal(retries.filter(x=>x.replayed).length,1);
@@ -100,7 +100,7 @@ export async function checkAdminInventory(app,users) {
   const repairedHistory=await history(b);
   assert.equal((await overview(b)).outstanding.length,0);
   assert.equal(repairedHistory.currentCustody,null);
-  assert.ok(repairedHistory.events.some(e=>e.action==='return'&&e.condition==='damaged'));
+  assert.ok(repairedHistory.events.some(e=>e.action==='return'&&e.condition==='damaged'&&e.placementVerified===false));
   assert.ok(repairedHistory.events.some(e=>e.action==='adminRepair'&&e.reason==='Synthetic inventory check'));
   assert.ok(repairedHistory.events.every(e=>typeof e.at==='string'&&e.actorId));
   await assert.rejects(history(b,'MISSING'),deny('conflict'));
@@ -124,7 +124,7 @@ export async function checkAdminInventory(app,users) {
   await assert.rejects(mutation(a,'adminSetUnavailable','block-pencils','PENCIL-01',{status:'maintenance'}),deny('capacity'));
   await itemCommand('pickup','collect-pencils');
   assert.equal((await avail('2026-12-10',[2])).slots[0].remaining.pencil_set,0);
-  await itemCommand('return','return-pencils',{slot:'P01',condition:'good'});
+  await itemCommand('return','return-pencils',{condition:'good'});
   assert.equal((await avail('2026-12-10',[2])).slots[0].remaining.pencil_set,1);
   const supplyBooking=(await root.collection('equipmentPilotBookings').doc(supplies.id).get()).data();
   assert.equal(supplyBooking.status,'completed');

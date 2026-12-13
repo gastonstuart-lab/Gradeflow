@@ -158,21 +158,32 @@ try {
   await custody(owner,'assign','assign-student',{studentId:'student-'+owner});
   await db.doc('users/'+owner+'/classes/class-'+owner).update({isArchived:true});
   await assert.rejects(custody(owner,'assign','archived-roster',{studentId:'student-'+owner}),rejects('denied'));
-  await assert.rejects(custody(owner,'return','wrong-slot',{slot:'L01',condition:'good'}),rejects('conflict'));
+  const daySnap=await snapshot(owner);
+  assert.equal(daySnap.bookings.find(b=>b.id===winner.id).items[0].assignedSlot,'A01');
   lessonNow=new Date('2026-12-10T16:00:00Z');
   assert.equal((await snapshot(owner)).bookings.find(b=>b.id===winner.id).items[0].overdue,true);
   const [returned] = await Promise.all([
-    custody(owner,'return','return-damaged',{slot:'A01',condition:'damaged'}),
-    custody(owner,'return','repeat-return',{slot:'A01',condition:'damaged'}),
+    custody(owner,'return','return-damaged',{condition:'damaged'}),
+    custody(owner,'return','repeat-return',{condition:'damaged'}),
   ]);
   assert.equal((await root.collection('equipmentPilotCustody').get()).size,0);
   const returns=await root.collection('equipmentPilotEvents').where('action','==','return').get();
-  assert.equal(returns.size,1);assert.equal(returns.docs[0].data().overdue,true);
+  assert.equal(returns.size,1);
+  assert.equal(returns.docs[0].data().deviceId,'IPAD-01');
+  assert.equal(returns.docs[0].data().teacherId,owner);
+  assert.ok(returns.docs[0].data().at);
+  assert.equal(returns.docs[0].data().condition,'damaged');
+  assert.equal(returns.docs[0].data().assignedSlot,'A01');
+  assert.equal(returns.docs[0].data().placementVerified,false);
+  assert.equal(returns.docs[0].data().overdue,true);
+  const receipts=await root.collection('equipmentPilotReceipts').where('action','==','return').get();
+  assert.ok(receipts.size>=1);
+  assert.ok(receipts.docs.every(d=>d.data().deviceId==='IPAD-01'&&d.data().teacherId===owner&&Boolean(d.data().at)&&d.data().condition==='damaged'&&d.data().placementVerified===false));
   assert.equal(returned.booking.status,'completed');
   assert.equal((await custody(owner,'pickup','collect')).booking.status,'completed');
   assert.equal((await snapshot(owner)).bookings.find(b=>b.id===winner.id).items[0].state,'returned');
   assert.equal((await availability(peer,[8])).slots[0].remaining.ipad,0);
-  console.log('PASS: custody, roster ownership, slot verification, damaged-device quarantine, delayed pickup replay');
+  console.log('PASS: custody, roster ownership, assigned-slot unverified return receipt, damaged-device quarantine, delayed pickup replay');
   console.log('PASS: authenticated concurrent last-unit reservation, atomic mixed/range booking, replay, ownership, membership, quarantine capacity, and direct-client denial');
   const {checkCustodySafety}=await import('./equipment_custody_safety.mjs');
   await checkCustodySafety(app,users);

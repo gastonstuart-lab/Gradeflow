@@ -93,7 +93,7 @@ try {
       await expect.poll(() => page.locator('body').ariaSnapshot()).toContain(count+' matching items');
     }
   };
-  const custody = async (action, expected, slot) => {
+  const custody = async (action, expected, reminderText) => {
     await b.getByRole('button',{name:'Manage devices'}).click();
     const dialog = b.getByRole('alertdialog');
     if(action==='Pick up' && !(await b.evaluate(()=>typeof window.BarcodeDetector==='function'))) {
@@ -106,7 +106,7 @@ try {
         .or(dialog.getByRole('checkbox',{name:action,exact:true}))
         .or(dialog.getByRole('button',{name:action,exact:true})).first().click();
     }
-    const deviceCode = action === 'Assign in class' ? 'GF-EQ:IPAD-01' : 'IPAD-01';
+    const deviceCode = action === 'Pick up' ? 'IPAD-01' : 'GF-EQ:IPAD-01';
     await enterCustodyText(dialog, 'Device code', deviceCode);
     if(action==='Assign in class') {
       await dialog.getByRole('button',{name:/Lead student/}).click();
@@ -114,14 +114,18 @@ try {
       await option.click();
       await expect(option).toBeHidden();
     }
-    if (slot) await enterCustodyText(dialog, 'Charging slot', slot);
-    await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
+    if (action === 'Return') {
+      await expect(dialog.getByRole('textbox', {name: 'Charging slot', exact: true})).toHaveCount(0);
+      if (reminderText) await expect(dialog.getByText(reminderText, {exact: true})).toBeVisible();
+      await dialog.getByRole('button',{name:'Confirm return',exact:true}).click();
+    } else {
+      await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
+    }
     await expect.poll(() => b.locator('body').ariaSnapshot()).toContain(expected);
   };
   await custody('Pick up','IPAD-01 · collected');
   await custody('Assign in class','IPAD-01 · assigned · student-teacher-b');
-  await custody('Return','Charging slot does not match this device.','L01');
-  await custody('Return','IPAD-01 · returned','A01');
+  await custody('Return','IPAD-01 · returned','Please return iPad 01 to slot A01');
   await b.screenshot({path:evidence+'/phone-returned.png'});
   const admin = await openTeacher('equipment-admin',{width:390,height:844});
   await admin.getByRole('button',{name:'Add equipment',exact:true}).click();
@@ -188,8 +192,9 @@ try {
     .or(suppliesDialog.getByRole('checkbox',{name:'Return',exact:true}))
     .or(suppliesDialog.getByRole('button',{name:'Return',exact:true})).first().click();
   await enterCustodyText(suppliesDialog,'Device code','GF-EQ:PENCIL-01');
-  await enterCustodyText(suppliesDialog,'Charging slot','P01');
-  await suppliesDialog.getByRole('button',{name:'Confirm',exact:true}).click();
+  await expect(suppliesDialog.getByText('Please return PENCIL-01 to slot P01', {exact: true})).toBeVisible();
+  await expect(suppliesDialog.getByRole('textbox', {name: 'Charging slot', exact: true})).toHaveCount(0);
+  await suppliesDialog.getByRole('button',{name:'Confirm return',exact:true}).click();
   await expect.poll(() => b.locator('body').ariaSnapshot()).toContain('PENCIL-01 · returned');
   await admin.bringToFront();
   await admin.getByRole('button',{name:'Refresh inventory',exact:true}).click();
@@ -197,6 +202,7 @@ try {
   await admin.getByRole('button',{name:'History · PENCIL-01',exact:true}).click();
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('No outstanding custody');
   await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Returned');
+  await expect.poll(() => admin.getByRole('alertdialog').ariaSnapshot()).toContain('Slot placement: not verified');
   await admin.getByRole('alertdialog').getByRole('button',{name:'Close',exact:true}).click();
   await admin.getByRole('button',{name:'Print labels',exact:true}).click();
   await expect(admin.getByText('Colouring pencils (1)',{exact:true})).toBeVisible();

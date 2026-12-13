@@ -8,12 +8,12 @@ export type CustodyCommand = {
   bookingId: string;
   deviceId: string;
   studentId?: string;
-  slot?: string;
   condition?: string;
 };
 
 type Entry = {deviceId:string;type:string;state:"collected"|"assigned"|"returned";
-  studentId?:string;segment:number;dueAt:Timestamp;condition?:string;history?:Entry[]};
+  studentId?:string;segment:number;dueAt:Timestamp;condition?:string;assignedSlot?:string;
+  placementVerified?:boolean;history?:Entry[]};
 type Dependencies = {
   tx: Transaction; root: DocumentReference; configRef: DocumentReference;
   config: DocumentData; bookingRef: DocumentReference; booking: DocumentData | undefined;
@@ -97,11 +97,12 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     }
     const dueAt=Timestamp.fromMillis(now.getTime()+((slots[end].end-clock.minute)*60-clock.second)*1000);
     const entry:Entry={deviceId:c.deviceId,type:asset.type,state:"collected",segment,dueAt,
+      assignedSlot:asset.slot,
       history:prior?[...prior.history??[],{...prior,history:[]}]:[]};
     if(index<0) items.push(entry); else items[index]=entry;
     tx.create(activeRef,{bookingId:booking.id,teacherId:uid,type:asset.type,dueAt,at:FieldValue.serverTimestamp()});
     }
-  } else if(c.action==="return"&&prior?.state==="returned"&&!active&&c.slot===asset.slot&&c.condition===prior.condition) changed=false;
+  } else if(c.action==="return"&&prior?.state==="returned"&&!active&&c.condition===prior.condition) changed=false;
   else {
     if (active?.bookingId !== booking.id || active?.teacherId !== uid || index < 0 ||
         items[index].state === "returned") reject("Device is outside your custody.");
@@ -114,9 +115,9 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
       changed=prior.studentId!==c.studentId;
       items[index] = {...prior,state:"assigned",studentId:c.studentId};
     } else {
-      if (c.slot !== asset.slot) reject("Charging slot does not match this device.");
       if (!["good","damaged","locked"].includes(c.condition!)) reject("Choose a return condition; missing devices cannot be returned.");
-      items[index] = {...prior,state:"returned",condition:c.condition};
+      items[index] = {...prior,state:"returned",condition:c.condition,assignedSlot:asset.slot,
+        placementVerified:false};
       tx.delete(activeRef);
       if (c.condition !== "good") {
         tx.update(d.configRef,{inventory:config.inventory.map((i:DocumentData) =>
@@ -139,9 +140,12 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     };
     tx.set(d.bookingRef,{...updated,custodyTimes});
     tx.create(root.collection("equipmentPilotEvents").doc(d.receipt.id),{...c,teacherId:uid,
-      ...(c.action==="return"?{overdue:prior.dueAt.toMillis()<now.getTime()}:{}),at:FieldValue.serverTimestamp()});
+      ...(c.action==="return"?{assignedSlot:asset.slot,placementVerified:false,
+        overdue:prior.dueAt.toMillis()<now.getTime()}:{}),at:FieldValue.serverTimestamp()});
   }
   tx.create(d.receipt,{teacherId:uid,digest:d.digest,bookingId:booking.id,action:c.action,
+    deviceId:c.deviceId,
+    ...(c.action==="return"?{condition:c.condition,assignedSlot:asset.slot,placementVerified:false}:{}),
     changed,at:FieldValue.serverTimestamp()});
   return updated;
 }

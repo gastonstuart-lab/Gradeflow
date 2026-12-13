@@ -37,6 +37,24 @@ class SharedEquipmentSlot {
   final bool bookingOpen;
 }
 
+class SharedEquipmentCustodyItem {
+  const SharedEquipmentCustodyItem({
+    required this.deviceId,
+    required this.type,
+    required this.state,
+    this.studentId,
+    this.assignedSlot,
+    this.overdue = false,
+    this.condition,
+    this.placementVerified,
+  });
+
+  final String deviceId, type, state;
+  final String? studentId, assignedSlot, condition;
+  final bool overdue;
+  final bool? placementVerified;
+}
+
 class SharedEquipmentBooking {
   const SharedEquipmentBooking({
     required this.id,
@@ -46,6 +64,7 @@ class SharedEquipmentBooking {
     required this.quantities,
     required this.status,
     this.custody = const [],
+    this.custodyItems = const [],
     this.roster = const [],
   });
   final String id;
@@ -55,6 +74,7 @@ class SharedEquipmentBooking {
   final SharedEquipmentCounts quantities;
   final String status;
   final List<String> custody;
+  final List<SharedEquipmentCustodyItem> custodyItems;
   final List<SharedEquipmentStudent> roster;
 }
 
@@ -160,11 +180,12 @@ class SharedEquipmentHistoryEvent {
   const SharedEquipmentHistoryEvent({
     required this.action, required this.actorId, required this.actorRole,
     required this.at, this.classId, this.date, this.periods = const [],
-    this.condition, this.reason, this.status,
+    this.condition, this.placementVerified, this.reason, this.status,
   });
   final String action, actorId, actorRole;
   final DateTime at;
   final String? classId, date, condition, reason, status;
+  final bool? placementVerified;
   final List<int> periods;
 }
 
@@ -314,6 +335,22 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
 
   static SharedEquipmentBooking _booking(Object? value) {
     final data = _object(value);
+    final rawItems = _array(data['items'] ?? []);
+    final custodyItems = rawItems.map((raw) {
+      final item = _object(raw);
+      return SharedEquipmentCustodyItem(
+        deviceId: _string(item['deviceId']),
+        type: item['type'] is String ? item['type'] as String : '',
+        state: _string(item['state']),
+        studentId: item['studentId'] is String ? item['studentId'] as String : null,
+        assignedSlot: item['assignedSlot'] is String ? item['assignedSlot'] as String : null,
+        overdue: item['overdue'] == true,
+        condition: item['condition'] is String ? item['condition'] as String : null,
+        placementVerified: item['placementVerified'] is bool
+            ? item['placementVerified'] as bool
+            : null,
+      );
+    }).toList(growable: false);
     return SharedEquipmentBooking(
       id: _string(data['id']),
       date: _string(data['date']),
@@ -326,12 +363,12 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
         return SharedEquipmentStudent(
             id: _string(student['id']), label: _string(student['label']));
       }).toList(growable: false),
-      custody: _array(data['items'] ?? []).map((raw) {
-        final item = _object(raw);
-        final student = item['studentId'];
-        return '${_string(item['deviceId'])} · ${_string(item['state'])}'
-            '${student == null ? "" : " · ${_string(student)}"}'
-            '${item['overdue'] == true ? " · overdue" : ""}';
+      custodyItems: custodyItems,
+      custody: custodyItems.map((item) {
+        final student = item.studentId;
+        return '${item.deviceId} · ${item.state}'
+            '${student == null ? "" : " · $student"}'
+            '${item.overdue ? " · overdue" : ""}';
       }).toList(growable: false),
     );
   }
@@ -481,6 +518,9 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
         date:teacher?_string(event['date']):null,
         periods:teacher?_historyPeriods(event['periods']):const [],
         condition:event['condition']==null?null:_string(event['condition']),
+        placementVerified:event['placementVerified'] is bool
+            ? event['placementVerified'] as bool
+            : null,
         reason:teacher?null:_string(event['reason']),
         status:teacher?null:_string(event['status']),
       );
