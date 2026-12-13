@@ -1,5 +1,23 @@
 # GradeFlow / InstructOS handover
 
+## Equipment Centre released to live production (`gradeflow-20260113` @ `4ecde68`) — 13 December 2026 (Taiwan)
+
+- **Live (Production `gradeflow-20260113`, Project Number `851087972500`, `https://gradeflow-20260113.web.app`)**:
+  - **Exact deployed commit**: `4ecde68271e10bdcdd6d562bec43eaf87b4512b2` (tree `2523cde5ee4e9deabfc6f23837be22a8a1a173c3`), merged cleanly onto `main` (`58a210c` Activities #245–#249 + PR #243 `1b2e3cb` one-tap return + live production gate `4ecde68`).
+  - **What shipped & guardrails**:
+    - Opt-in live Equipment gate (`GRADEFLOW_LIVE_EQUIPMENT=true` via `EquipmentLiveSafety`), callable `equipmentCommand` (`us-central1`, `maxInstances: 4`, `GRADEFLOW_EQUIPMENT_LIVE_ENABLED=true` kill switch; `equipmentStagingCommand` remains unexported from `functions/src/index.ts`), and 2 composite indexes (`equipmentPilotEvents` and `equipmentPilotAdminEvents`: `deviceId` ASC, `at` DESC).
+    - Preserved the simplified PR #243 return flow (`device scan → assigned-slot reminder → one-tap confirmation` with `placementVerified: false` in receipts/events/history and damaged-return quarantine).
+    - Added verified missing-timetable `ownClasses` fallback in `functions/src/equipment_pilot_transactions.ts` + `SharedEquipmentPilot` so accounts without a synced `teacherTimetableSync/current` document can pick from their own active classes when reserving.
+    - **Zero staging leakage & zero untouched-table mutations**: ZERO edits to Firestore security rules (default-deny remains active for `schools/*/equipmentPilot*`), ZERO edits to existing grades, pupil records, or existing 6 production Cloud Functions, ZERO staging accounts created on production Auth (`8` users unchanged, `0` `@gradeflow-staging.invalid`), and ZERO fictional inventory seeded (`inventory: []`).
+    - **Single-owner access**: Provisioned `equipmentPilotGrants`, `equipmentPilotAdminGrants`, and `schools/{schoolKey}/equipmentPilot/config` (`schemaVersion: 1`, `enabled: true`, `timeZone: "Asia/Taipei"`, 8 contiguous 3-hour periods `0..1440`, default `iPad`/`Laptop` categories, `inventory: []`) strictly for the single real Google-authenticated active `admin` owner account.
+  - **Checks PASS**:
+    - Pre-merge local checks on `4ecde68`: `functions` `npm run lint` + `npm run test` (`21/21 passed`), script release-guard suite (`25/25 passed`), `flutter pub get --enforce-lockfile && flutter analyze --no-pub --no-fatal-infos` (No issues), focused Flutter suite (`100 + 2 passed`), and Firebase emulator suites (`equipment_pilot_emulator.mjs` + `equipment_live_emulator.mjs` covering `inventory: []` → `adminAddItem` → `ownClasses` fallback → peer/archived denial — PASS).
+    - Post-deploy production verification on `https://gradeflow-20260113.web.app`: live `review-manifest.json` returns `commit: 4ecde68271e10bdcdd6d562bec43eaf87b4512b2`, `liveClassroomV2: true`, `liveEquipment: true`, `features: { cloudGradingPeriods: true, cloudClassroomParticipation: true }`, `837` files with matching SHA-256 digests (`main.dart.js`, `teaching-studio/index.html`, `index.html`); unauthenticated `equipmentCommand` returns HTTP `401 UNAUTHENTICATED`; both composite indexes `READY`; Playwright read-only smoke check across `/`, `/os/home`, `/os/planner`, `/os/equipment`, `/os/classroom`, `/os/gradebook`, and `/teaching-studio/` passed (`0` page errors, `0` console errors, `0` HTTP `>=400` errors).
+  - **Rollback / emergency kill switch**:
+    - Hosting: `firebase hosting:rollback --project gradeflow-20260113` (restores `58a210c`).
+    - Callable kill switch: set `GRADEFLOW_EQUIPMENT_LIVE_ENABLED=false` on `equipmentCommand`.
+  - **Owner live printed-label check**: Sign in as owner on `https://gradeflow-20260113.web.app/os/equipment` → `Administrator` → `+ Add equipment` → print `QR label` → `Teacher booking` → pick a class and current 3-hour window (`Asia/Taipei`) → `Reserve devices` → `Manage devices` → `Scan label` pickup without choosing a pupil → `Return` → `Scan label` → see assigned-slot reminder → one-tap `Confirm return` → check Admin inventory & return history (`Slot placement: not verified`).
+
 ## Equipment PR #243 (`1b2e3cb`) simplified one-tap return verified on isolated staging (`gradeflow-staging-20261204`) — 13 December 2026 (Taiwan)
 
 - **Draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243) (`equipment/teacher-booking-integration`) @ `1b2e3cbe12ad4c229d14dd9ec5ade16dd5016852`** (non-forced fast-forward from `c7eb4d1d`; PR remains draft & unmerged):
