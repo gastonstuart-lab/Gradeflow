@@ -362,7 +362,7 @@ class AppRouter {
         pageBuilder: (context, state) => _osPage(
           state,
           surface: OSSurface.teach,
-          child: const TeachSurface(),
+          child: TeachSurface(openActivities: state.uri.queryParameters['tool'] == 'activities'),
         ),
       ),
       GoRoute(

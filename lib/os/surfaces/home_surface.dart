@@ -467,7 +467,14 @@ class _HomeSurfaceState extends State<HomeSurface> {
     );
   }
 
-  List<Color> _approvedHomeHeroColors() {
+  Future<void> _showHeroStyleSheet() =>
+      showTeacherHomeCardAppearance(context);
+
+  List<Color> _approvedHomeHeroColors(String style) {
+    if (style != 'original') {
+      return context.read<TeacherAppearanceController?>()?.renderedHeroGradient(style)
+          ?? TeacherAppearanceController.heroGradient(style);
+    }
     switch (_wallpaperStyle) {
       case _HomeWallpaperStyle.sky:
         return const [Color(0xff183855), Color(0xff245b80), Color(0xff247b91)];
@@ -610,7 +617,7 @@ class _HomeSurfaceState extends State<HomeSurface> {
             controller.rememberSelectedClass(primaryClass.classId);
             controller.setSurface(OSSurface.teach, classId: primaryClass.classId);
           }
-          context.go(AppRoutes.osTeach);
+          context.go('${AppRoutes.osTeach}?tool=activities');
         },
         onExitPresenter: () {
           final restoreRoute = controller.exitPresenterMode();
@@ -636,11 +643,15 @@ class _HomeSurfaceState extends State<HomeSurface> {
           ambient.background != 'minimal' &&
           ((ambient.background == 'custom' && ambient.customImageBytes != null) ||
               ambient.intensity > 0);
-      final heroBytes =
-          (ambient?.background == 'custom' ? ambient?.customImageBytes : null) ??
+      final heroStyle = ambient?.homeHeroStyle ?? 'original';
+      final heroBytes = heroStyle == 'custom'
+          ? ambient?.homeHeroImageBytes
+          : heroStyle == 'original'
+          ? (ambient?.background == 'custom' ? ambient?.customImageBytes : null) ??
               (_wallpaperStyle == _HomeWallpaperStyle.customImage
                   ? _wallpaperImageBytes
-                  : null);
+                  : null)
+          : null;
       return Scaffold(
         // Only the decorative backdrop becomes translucent, never Home cards.
         backgroundColor: hasAmbient ? Colors.transparent : null,
@@ -673,10 +684,10 @@ class _HomeSurfaceState extends State<HomeSurface> {
             onToggleTheme: toggleTheme,
             onAttention: controller.openShade,
             onAssistant: controller.openAssistant,
-            heroGradientColors: _approvedHomeHeroColors(),
+            heroGradientColors: _approvedHomeHeroColors(heroStyle),
             heroBackgroundImage:
                 heroBytes != null ? MemoryImage(heroBytes) : null,
-            onCustomiseHome: _showWallpaperSheet,
+            onCustomiseHome: ambient == null ? null : _showHeroStyleSheet,
             timetable: timetable,
             scheduledClassId: scheduledClass?.classId,
             onFollowTimetable: scheduledClass == null ? null : () {
@@ -7874,8 +7885,8 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.timer_outlined,
                         iconBg: const Color(0xFFEEF2FF),
                         iconFg: const Color(0xFF4338CA),
-                        title: 'Timer, picker & poll',
-                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        title: 'Timer & quick tools',
+                        subtitle: 'Countdown, classroom poll & tools',
                         badge: '1m · 3m · 5m',
                         onTap: onOpenTools,
                       ),
@@ -7894,9 +7905,9 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.groups_rounded,
                         iconBg: const Color(0xFFFEF3C7),
                         iconFg: const Color(0xFFB45309),
-                        title: 'Groups & quick poll',
-                        subtitle: 'Random pairs & live classroom vote',
-                        badge: 'Pairs · Vote',
+                        title: 'Activities Centre',
+                        subtitle: 'Name wheel, races & classroom games',
+                        badge: 'Wheel · Race',
                         onTap: onOpenScreensaver,
                       ),
                     ][i],
@@ -7929,8 +7940,8 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.timer_outlined,
                         iconBg: const Color(0xFFEEF2FF),
                         iconFg: const Color(0xFF4338CA),
-                        title: 'Timer, picker & poll',
-                        subtitle: 'Fullscreen countdown, groups & live vote',
+                        title: 'Timer & quick tools',
+                        subtitle: 'Countdown, classroom poll & tools',
                         badge: '1m · 3m · 5m',
                         onTap: onOpenTools,
                       ),
@@ -7962,9 +7973,9 @@ class _HomePresenterViewState extends State<_HomePresenterView> {
                         icon: Icons.groups_rounded,
                         iconBg: const Color(0xFFFEF3C7),
                         iconFg: const Color(0xFFB45309),
-                        title: 'Groups & quick poll',
-                        subtitle: 'Random pairs & live classroom vote',
-                        badge: 'Pairs · Vote',
+                        title: 'Activities Centre',
+                        subtitle: 'Name wheel, races & classroom games',
+                        badge: 'Wheel · Race',
                         onTap: onOpenScreensaver,
                       ),
                     ),
