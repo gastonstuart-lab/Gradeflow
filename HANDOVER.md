@@ -1,5 +1,14 @@
 # GradeFlow / InstructOS handover
 
+## Equipment PR #243 custody-dialog accessible label fix — 13 December 2026 (Taiwan)
+
+- **Track 2 — Draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** (`equipment/teacher-booking-integration`) @ `c7eb4d1d4c342bf0c43a4d7ee48490dace9ec220` (non-forced fast-forward from `e4c4b5c1d75db955d660dc4f051a8dc8df51d0e4`):
+  - **Root cause**: `hintText` on the `Device code` and `Charging slot` `TextField`s in `lib/os/surfaces/equipment_custody_dialog.dart` changed the focused Flutter Web `<input>` accessible name from `"Device code"` to `"Device code e.g. IPAD-01 or GF-EQ:IPAD-01"`, causing `scripts/check-equipment-pilot.mjs:83` (`getByRole('textbox', {name: 'Device code', exact: true})`) to time out in both screen-pilot (`49093296417`) and combined-acceptance (`49093296401`) runs.
+  - **Fix**: Removed those two `hintText` properties (preserving `labelText`, manual entry path, and all test assertions unchanged).
+  - **Verified locally (post-final-edit)**: `flutter analyze --no-pub --no-fatal-infos` (No issues found), `test/shared_equipment_booking_gateway_test.dart` + `test/equipment_workflow_test.dart` (`25/25 passed`), and 4-step `390x844` phone browser custody journey (`Pick up` without pupil, `Assign in class`, wrong return slot `A01` rejected, correct return slot `L01` accepted — all passed). Remote PR #243 CI triggered by push (not yet claimed green until Actions finishes).
+- **Track 1 — Draft [PR #249](https://github.com/gastonstuart-lab/Gradeflow/pull/249)** (`feat/activities-quiz-arena`) @ `20f4e84b2eb9b3f3d478d59dc32e30bbe1cc35ae`: Untouched; all three GitHub workflows passed and awaiting Stuart's visual review.
+- **Still pending separate owner approval**: Merging PR #249 or PR #243, provisioning/deploying `gradeflow-staging-20261204` (`77921732172`, Blaze `< $1/month` with `$5` alert recommended), physical phone camera + printed A4 QR label scan, production rules/Functions/grants, or production deployment.
+
 ## Antigravity verified checkpoints — 13 December 2026 (Taiwan)
 
 - **Live (Production)**: `43f7d1af279dd9d0805020a842e82706f21d8fea` (unchanged; Equipment remains blocked from production).
