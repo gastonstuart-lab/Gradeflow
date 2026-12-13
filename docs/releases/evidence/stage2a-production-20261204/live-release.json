@@ -1,0 +1,57 @@
+{
+  "name": "projects/gradeflow-20260113/sites/gradeflow-20260113/channels/live",
+  "url": "https://gradeflow-20260113.web.app",
+  "release": {
+    "name": "projects/gradeflow-20260113/sites/gradeflow-20260113/channels/live/releases/1796354071117000",
+    "version": {
+      "name": "projects/gradeflow-20260113/sites/gradeflow-20260113/versions/a17aa2e1140d422d",
+      "status": "FINALIZED",
+      "config": {
+        "headers": [
+          {
+            "headers": {
+              "Cache-Control": "no-cache, no-store, must-revalidate"
+            },
+            "glob": "/index.html"
+          },
+          {
+            "headers": {
+              "Cache-Control": "no-cache, no-store, must-revalidate"
+            },
+            "glob": "/main.dart.js"
+          },
+          {
+            "headers": {
+              "Cache-Control": "no-cache, no-store, must-revalidate"
+            },
+            "glob": "/flutter_bootstrap.js"
+          }
+        ],
+        "rewrites": [
+          {
+            "glob": "**",
+            "path": "/index.html"
+          }
+        ]
+      },
+      "labels": {
+        "deployment-tool": "cli-firebase"
+      },
+      "createTime": "2026-12-04T03:14:22.115177Z",
+      "createUser": {
+        "email": "gradeflow-github-deployer@gradeflow-20260113.iam.gserviceaccount.com"
+      },
+      "finalizeTime": "2026-12-04T03:14:30.088480Z",
+      "finalizeUser": {
+        "email": "gradeflow-github-deployer@gradeflow-20260113.iam.gserviceaccount.com"
+      },
+      "fileCount": "825",
+      "versionBytes": "35745019"
+    },
+    "type": "DEPLOY",
+    "releaseTime": "2026-12-04T03:14:31.117Z",
+    "releaseUser": {
+      "email": "gradeflow-github-deployer@gradeflow-20260113.iam.gserviceaccount.com"
+    }
+  }
+}

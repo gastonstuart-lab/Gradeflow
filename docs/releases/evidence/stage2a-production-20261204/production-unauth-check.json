@@ -1,0 +1,22 @@
+[
+  {
+    "name": "ensureClassroomParticipationPeriod",
+    "status": 401,
+    "error": "UNAUTHENTICATED"
+  },
+  {
+    "name": "rolloverGradingPeriod",
+    "status": 401,
+    "error": "UNAUTHENTICATED"
+  },
+  {
+    "name": "updateActiveGradingPeriod",
+    "status": 401,
+    "error": "UNAUTHENTICATED"
+  },
+  {
+    "name": "recordClassroomParticipation",
+    "status": 401,
+    "error": "UNAUTHENTICATED"
+  }
+]

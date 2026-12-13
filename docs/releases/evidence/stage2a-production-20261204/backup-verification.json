@@ -1,0 +1,52 @@
+{
+  "checkedAt": "2026-12-04T03:06:53.500Z",
+  "deleteProtection": "DELETE_PROTECTION_ENABLED",
+  "location": "asia-east1",
+  "schedules": {
+    "backupSchedules": [
+      {
+        "name": "projects/gradeflow-20260113/databases/(default)/backupSchedules/074b3275-d101-4077-aca9-c281da4df56d",
+        "createTime": "2026-12-04T01:33:01.378323Z",
+        "retention": "8467200s",
+        "weeklyRecurrence": {
+          "day": "SUNDAY"
+        },
+        "updateTime": "2026-12-04T01:33:01.378323Z"
+      },
+      {
+        "name": "projects/gradeflow-20260113/databases/(default)/backupSchedules/6a6a4446-66b9-496f-ad4f-9b940340a97c",
+        "createTime": "2026-12-04T01:32:59.687079Z",
+        "retention": "604800s",
+        "dailyRecurrence": {},
+        "updateTime": "2026-12-04T01:32:59.687079Z"
+      }
+    ]
+  },
+  "exportOperations": [
+    {
+      "name": "projects/gradeflow-20260113/databases/(default)/operations/ASAwNTJkZjE0NThlYTUtMzJiOC0yZWM0LWNiNDUtZTk3OTE4ZjIkGnNlbmlsZXBpcAkKMxI",
+      "metadata": {
+        "@type": "type.googleapis.com/google.firestore.admin.v1.ExportDocumentsMetadata",
+        "startTime": "2026-12-04T01:33:03.211627Z",
+        "endTime": "2026-12-04T01:34:02.671335Z",
+        "operationState": "SUCCESSFUL",
+        "progressDocuments": {
+          "estimatedWork": "8307",
+          "completedWork": "8307"
+        },
+        "progressBytes": {
+          "estimatedWork": "3251196",
+          "completedWork": "3959465"
+        },
+        "outputUriPrefix": "gs://gradeflow-20260113-backups-ae1/pre-cutover-20261204"
+      },
+      "done": true,
+      "response": {
+        "@type": "type.googleapis.com/google.firestore.admin.v1.ExportDocumentsResponse",
+        "outputUriPrefix": "gs://gradeflow-20260113-backups-ae1/pre-cutover-20261204"
+      }
+    }
+  ],
+  "exportObjectCount": 77,
+  "encryptedAuthRecoveryHashesMatchHandover": true
+}

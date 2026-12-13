@@ -1,0 +1,50 @@
+{
+  "checkedAt": "2026-12-04T03:15:10.829Z",
+  "release": {
+    "name": "projects/gradeflow-20260113/releases/cloud.firestore",
+    "rulesetName": "projects/gradeflow-20260113/rulesets/8bccbd7c-3e80-465d-9562-d7c6706e846f",
+    "createTime": "2026-01-13T02:51:44.958210Z",
+    "updateTime": "2026-12-04T03:07:45.482682Z"
+  },
+  "rulesMatchApprovedSource": true,
+  "askUnchanged": true,
+  "functions": [
+    {
+      "name": "ensureClassroomParticipationPeriod",
+      "state": "ACTIVE",
+      "runtime": "nodejs22",
+      "revision": "ensureclassroomparticipationperiod-00001-piy"
+    },
+    {
+      "name": "updateActiveGradingPeriod",
+      "state": "ACTIVE",
+      "runtime": "nodejs22",
+      "revision": "updateactivegradingperiod-00001-qom"
+    },
+    {
+      "name": "recordClassroomParticipation",
+      "state": "ACTIVE",
+      "runtime": "nodejs22",
+      "revision": "recordclassroomparticipation-00001-yez"
+    },
+    {
+      "name": "askInstructOS",
+      "state": "ACTIVE",
+      "runtime": "nodejs20",
+      "revision": "askinstructos-00005-zuk",
+      "secrets": [
+        {
+          "key": "OPENAI_API_KEY",
+          "secret": "OPENAI_API_KEY",
+          "version": "1"
+        }
+      ]
+    },
+    {
+      "name": "rolloverGradingPeriod",
+      "state": "ACTIVE",
+      "runtime": "nodejs22",
+      "revision": "rollovergradingperiod-00001-suz"
+    }
+  ]
+}
