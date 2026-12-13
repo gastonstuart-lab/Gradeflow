@@ -1,5 +1,18 @@
 # GradeFlow / InstructOS handover
 
+## Antigravity verified checkpoints — 13 December 2026 (Taiwan)
+
+- **Live (Production)**: `43f7d1af279dd9d0805020a842e82706f21d8fea` (unchanged; Equipment remains blocked from production).
+- **Merged only (`origin/main`)**: `42570a8048ffa16bef124ac583a26e6d556a1e0c` (unchanged).
+- **Track 1 — Draft [PR #249](https://github.com/gastonstuart-lab/Gradeflow/pull/249)** (`feat/activities-quiz-arena`) @ `20f4e84b2eb9b3f3d478d59dc32e30bbe1cc35ae` (fast-forwarded from `56f21d89a21b092cc69e9ba81eae3c59ab8872c5`):
+  - Fixed the `quiz_arena.dart:145` syntax error; bundled 10 hub diorama covers + 3 painterly racecourse backdrops; overhauled all 10 activity studios, frosted toolbar, and spotlight reveal cards; compacted the top control strip, inline headers, and option trays across desktop/phone/projector viewports.
+  - Verified locally post-final-edit: `flutter analyze --no-pub --no-fatal-infos` (No issues found), 6-file Activities widget suite (`40/40 passed`), isolated offline preview build + Playwright `e2e/activities_native_preview.spec.ts` (`2/2 passed`). Remote PR CI checks triggered on push (do not claim green until finished).
+- **Track 2 — Draft [PR #243](https://github.com/gastonstuart-lab/Gradeflow/pull/243)** (`equipment/teacher-booking-integration`) @ `e4c4b5c1d75db955d660dc4f051a8dc8df51d0e4` (fast-forwarded from `ba665da69e8ca376cc5bb66b384456eb6213702b`):
+  - Extracted shared InstructOS surface tokens (`shared_equipment_theme.dart`) with no `Provider` dependency and zero hardcoded stock counts; overhauled `shared_equipment_pilot.dart`, `equipment_custody_dialog.dart`, `shared_equipment_admin_panel.dart`, `shared_equipment_admin_overview.dart`, and `authenticated_equipment_staging.dart` while keeping all server transactions, dynamic categories, closed-date returns, and E2E selectors intact; added desktop/phone and closed-date return widget tests.
+  - Verified locally: `flutter analyze --no-pub --no-fatal-infos` (No issues found post-final-edit), `test/shared_equipment_booking_gateway_test.dart` + `test/equipment_workflow_test.dart` (`25/25 passed` post-final-edit), `functions/test/equipment_reservations.test.mjs` + `equipment_taipei_calendar.mjs` (`8/8 passed` prior to Dart-only UI edits), and 7 desktop/phone screenshots inspected. Remote PR CI checks triggered on push (do not claim green until finished).
+- **Staging isolation & cost proposal verified read-only**: `firebase projects:list` confirmed isolated `gradeflow-staging-20261204` (`77921732172`) is separate from live production `gradeflow-20260113` (`851087972500`). `equipmentStagingCommand` remains unexported from production `functions/src/index.ts`. Expected Blaze cost for synthetic pilot (`maxInstances: 2`, fictional data only) is `< $1/month` with a `$5` budget alert recommended.
+- **Pending separate owner approval**: Merging PR #249 or PR #243, provisioning/deploying `gradeflow-staging-20261204` (Auth, Firestore composite indexes on `equipmentPilotEvents`/`equipmentPilotAdminEvents`, Hosting, staging callable, 4 fictional accounts), physical phone rear-camera + printed A4 QR label scan, production rules/Functions/grants, or production deployment.
+
 ## Controlled release phase — 11 December 2026 (Taiwan)
 
 Owner directed continued work from existing checkpoint, resolve concrete failures only, finish booking/collection/custody/return verification, preserve integrations/designs, reuse evidence, conserve credits and identify genuine blockers. No scope expansion, paid infrastructure, merge or production deployment without approval.
