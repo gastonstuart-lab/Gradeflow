@@ -119,18 +119,25 @@ class _QuizArenaState extends State<QuizArena> {
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Quiz Arena',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 2,
+            children: [
+              Text(
+                'Quiz Arena',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 21,
+                    ),
+              ),
+              Text(
+                'Teacher-led questions · lesson-local points · no grade changes',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Teacher-led questions · lesson-local points · no grade changes',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           if (q.phase == QuizPhase.setup)
             _setup(context)
           else if (q.phase == QuizPhase.finished)

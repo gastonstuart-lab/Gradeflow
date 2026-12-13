@@ -118,6 +118,12 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         ActivityAppearance.dark => 'Dark',
       };
 
+  String get _appearanceShortLabel => switch (s.appearance) {
+        ActivityAppearance.followApp => 'Auto',
+        ActivityAppearance.light => 'Light',
+        ActivityAppearance.dark => 'Dark',
+      };
+
   @override
   void initState() {
     super.initState();
@@ -542,20 +548,28 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     final style = compact
         ? const ButtonStyle(
             padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             ),
-            minimumSize: WidgetStatePropertyAll(Size(0, 34)),
+            minimumSize: WidgetStatePropertyAll(Size(0, 30)),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           )
         : null;
+    final hasLabel = label.isNotEmpty;
     final child = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[
-          Icon(icon, size: compact ? 16 : 19),
-          const SizedBox(width: 6),
+          Icon(icon, size: compact ? 15 : 19),
+          if (hasLabel) const SizedBox(width: 5),
         ],
-        Flexible(child: Text(label, textAlign: TextAlign.center)),
+        if (hasLabel)
+          Flexible(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: compact ? const TextStyle(fontSize: 12.5) : null,
+            ),
+          ),
       ],
     );
     return Semantics(
@@ -639,20 +653,131 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         gradient: gradient,
       );
 
-  Widget _heading(String title, String subtitle) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
+  Widget _compactChipTheme(Widget child) => Theme(
+        data: _theme.copyWith(
+          visualDensity: const VisualDensity(horizontal: -2, vertical: -3),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          chipTheme: _theme.chipTheme.copyWith(
+            labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0),
+            labelStyle: TextStyle(
+              fontFamily: appFontFamily,
+              fontSize: 12.5,
               color: _ink,
-              fontSize: 27,
-              fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(height: 5),
-          Text(subtitle, style: TextStyle(color: _muted, fontSize: 14)),
+        ),
+        child: child,
+      );
+
+  Widget _compactDropdownPill<T>({
+    required T value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?>? onChanged,
+    Key? key,
+    List<Widget> Function(BuildContext)? selectedItemBuilder,
+  }) {
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: BoxDecoration(
+        color: _dark
+            ? Colors.white.withValues(alpha: 0.05)
+            : Colors.black.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: _outline.withValues(alpha: 0.55)),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          key: key,
+          isDense: true,
+          value: value,
+          style: TextStyle(
+            color: _ink,
+            fontFamily: appFontFamily,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+          iconSize: 16,
+          onChanged: onChanged,
+          selectedItemBuilder: selectedItemBuilder,
+          items: items,
+        ),
+      ),
+    );
+  }
+
+  Widget _activityHeader({
+    required String title,
+    required String subtitle,
+    Widget? trailing,
+    List<Widget> options = const [],
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 6,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: _ink,
+                        fontSize: _project ? 26 : 21,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: _project ? 15 : 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+                if (trailing != null) trailing,
+              ],
+            ),
+          ),
+          if (!_project && options.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: _dark
+                    ? const Color(0x88132438)
+                    : Colors.white.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _border),
+              ),
+              child: _compactChipTheme(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 5,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: options,
+                ),
+              ),
+            ),
+          ],
         ],
+      );
+
+  Widget _heading(String title, String subtitle) => _activityHeader(
+        title: title,
+        subtitle: subtitle,
       );
 
   @override
@@ -698,9 +823,9 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             final toolbar = Padding(
               padding: EdgeInsets.fromLTRB(
                 stage ? 20 : (narrow ? 12 : 24),
-                compactBar ? 4 : 6,
+                compactBar ? 3 : 4,
                 stage ? 20 : (narrow ? 12 : 24),
-                compactBar ? 4 : 6,
+                compactBar ? 3 : 4,
               ),
               child: _controlBar(stage: stage, narrow: narrow),
             );
@@ -714,7 +839,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                         _activity == ActivityKind.wheel))
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                       child: _stageGame(),
                     ),
                   )
@@ -736,7 +861,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                             primary: false,
                             padding: EdgeInsets.fromLTRB(
                               inset,
-                              compactBar ? 4 : 6,
+                              4,
                               inset,
                               bottomPad,
                             ),
@@ -762,123 +887,150 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   }
 
   Widget _controlBar({required bool stage, required bool narrow}) {
-    final pillContent = Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (stage)
-          _button(
-            'Exit stage',
-            _leaveStage,
-            icon: Icons.fullscreen_exit,
-            compact: true,
-          )
-        else if (_activity != ActivityKind.hub) ...[
-          _button(
-            'Activities',
-            _busy ? null : () => _open(ActivityKind.hub),
-            icon: Icons.arrow_back,
-            compact: true,
-          ),
-          _button(
-            'Projector view',
-            _enterStage,
-            icon: Icons.fullscreen,
-            primary: true,
-            compact: true,
-          ),
-        ],
-        if (stage && !narrow && _activity == ActivityKind.race)
-          _button(
-            _arenaView ? 'Lane view' : 'Arena view',
-            () => setState(() => _arenaView = !_arenaView),
-            icon: _arenaView
-                ? Icons.view_list_rounded
-                : Icons.landscape_outlined,
-            compact: true,
-          ),
-        if (stage && _stage.fullscreenAvailable)
-          _button(
-            'Browser fullscreen',
-            _stage.toggleFullscreen,
-            icon: Icons.open_in_full,
-            compact: true,
-          ),
+    final leftControls = <Widget>[
+      if (stage)
         _button(
-          'Appearance: $_appearanceLabel',
-          () => s.setAppearance(
-            ActivityAppearance.values[
-                (s.appearance.index + 1) % ActivityAppearance.values.length],
-          ),
-          icon: _dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-          key: const ValueKey('activity-appearance-toggle'),
+          'Exit stage',
+          _leaveStage,
+          icon: Icons.fullscreen_exit,
+          compact: true,
+        )
+      else if (_activity != ActivityKind.hub) ...[
+        _button(
+          'Activities',
+          _busy ? null : () => _open(ActivityKind.hub),
+          icon: Icons.arrow_back,
           compact: true,
         ),
-        if (_audio.available)
-          _button(
-            s.soundEnabled ? 'Sound on' : 'Sound off',
-            _toggleSound,
-            icon: s.soundEnabled
-                ? Icons.volume_up_outlined
-                : Icons.volume_off_outlined,
-            compact: true,
-          ),
-        if (_audio.available && !stage && s.soundEnabled)
-          _button(
-            'Volume: ${(s.soundVolume * 100).round()}%',
-            _volumeDialog,
-            icon: Icons.tune,
-            compact: true,
-          ),
-        if (!stage) ...[
-          SizedBox(
-            height: 34,
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<ActivityNames>(
-                key: const ValueKey('activity-name-format'),
-                isDense: true,
-                value: s.names,
-                onChanged: _busy
-                    ? null
-                    : (v) {
-                        if (v != null) s.setNames(v);
-                      },
-                items: const [
-                  DropdownMenuItem(
-                    value: ActivityNames.english,
-                    child: Text('English names'),
-                  ),
-                  DropdownMenuItem(
-                    value: ActivityNames.chinese,
-                    child: Text('繁體中文'),
-                  ),
-                  DropdownMenuItem(
-                    value: ActivityNames.both,
-                    child: Text('Both names'),
-                  ),
-                  DropdownMenuItem(
-                    value: ActivityNames.numbers,
-                    child: Text('Student numbers'),
-                  ),
-                ],
-              ),
+        _button(
+          'Projector view',
+          _enterStage,
+          icon: Icons.fullscreen,
+          primary: true,
+          compact: true,
+        ),
+      ],
+      if (stage && !narrow && _activity == ActivityKind.race)
+        _button(
+          _arenaView ? 'Lane view' : 'Arena view',
+          () => setState(() => _arenaView = !_arenaView),
+          icon: _arenaView
+              ? Icons.view_list_rounded
+              : Icons.landscape_outlined,
+          compact: true,
+        ),
+      if (stage && _stage.fullscreenAvailable)
+        _button(
+          'Browser fullscreen',
+          _stage.toggleFullscreen,
+          icon: Icons.open_in_full,
+          compact: true,
+        ),
+    ];
+
+    final rightControls = <Widget>[
+      _button(
+        _appearanceShortLabel,
+        () => s.setAppearance(
+          ActivityAppearance.values[
+              (s.appearance.index + 1) % ActivityAppearance.values.length],
+        ),
+        icon: _dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+        key: const ValueKey('activity-appearance-toggle'),
+        semanticLabel: 'Appearance: $_appearanceLabel',
+        compact: true,
+      ),
+      if (_audio.available)
+        _button(
+          '',
+          _toggleSound,
+          icon: s.soundEnabled
+              ? Icons.volume_up_outlined
+              : Icons.volume_off_outlined,
+          semanticLabel: s.soundEnabled ? 'Sound on' : 'Sound off',
+          compact: true,
+        ),
+      if (_audio.available && !stage && s.soundEnabled)
+        _button(
+          '${(s.soundVolume * 100).round()}%',
+          _volumeDialog,
+          icon: Icons.tune,
+          semanticLabel: 'Volume: ${(s.soundVolume * 100).round()}%',
+          compact: true,
+        ),
+      if (!stage) ...[
+        _compactDropdownPill<ActivityNames>(
+          key: const ValueKey('activity-name-format'),
+          value: s.names,
+          onChanged: _busy
+              ? null
+              : (v) {
+                  if (v != null) s.setNames(v);
+                },
+          selectedItemBuilder: (_) => const [
+            Text('EN'),
+            Text('中文'),
+            Text('EN+中'),
+            Text('#'),
+          ],
+          items: const [
+            DropdownMenuItem(
+              value: ActivityNames.english,
+              child: Text('English names'),
             ),
-          ),
-          _button(
-            '${s.eligible.length}/${s.students.length} participants',
-            _busy ? null : _participants,
-            icon: Icons.people_outline,
-            compact: true,
+            DropdownMenuItem(
+              value: ActivityNames.chinese,
+              child: Text('繁體中文'),
+            ),
+            DropdownMenuItem(
+              value: ActivityNames.both,
+              child: Text('Both names'),
+            ),
+            DropdownMenuItem(
+              value: ActivityNames.numbers,
+              child: Text('Student numbers'),
+            ),
+          ],
+        ),
+        _button(
+          '${s.eligible.length}/${s.students.length}',
+          _busy ? null : _participants,
+          icon: Icons.people_outline,
+          semanticLabel: '${s.eligible.length}/${s.students.length} participants',
+          compact: true,
+        ),
+      ],
+    ];
+
+    final pillContent = SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
+        runSpacing: 5,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (leftControls.isNotEmpty)
+            Wrap(
+              spacing: 5,
+              runSpacing: 5,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: leftControls,
+            ),
+          Wrap(
+            spacing: 5,
+            runSpacing: 5,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: rightControls,
           ),
         ],
-      ],
+      ),
     );
 
-    if (!widget.workspaceWallpaper || stage) return pillContent;
+    if (stage) return pillContent;
     return _glassSurface(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      radius: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      radius: 12,
       child: pillContent,
     );
   }
@@ -1339,52 +1491,54 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _heading(
-          pairs ? 'Partner match' : 'Team builder',
-          'Every included student appears exactly once.',
-        ),
-        if (!_project) ...[
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (!pairs) ...[
-                ChoiceChip(
-                  label: const Text('Group size'),
-                  selected: !_byCount,
-                  onSelected: (_) => setState(() => _byCount = false),
+        _activityHeader(
+          title: pairs ? 'Partner match' : 'Team builder',
+          subtitle: 'Every included student appears exactly once.',
+          trailing: _project
+              ? null
+              : Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _button(
+                      pairs ? 'Create pairs' : 'Randomise',
+                      s.eligible.isEmpty ? null : () => _regenerateTeams(pairs),
+                      key: const ValueKey('activity-generate-teams'),
+                      primary: true,
+                      icon: Icons.shuffle,
+                      compact: true,
+                    ),
+                    if (s.teams.isNotEmpty)
+                      _button(
+                        'Scoreboard',
+                        () => _open(ActivityKind.scores),
+                        icon: Icons.emoji_events_outlined,
+                        compact: true,
+                      ),
+                  ],
                 ),
-                ChoiceChip(
-                  label: const Text('Number of groups'),
-                  selected: _byCount,
-                  onSelected: (_) => setState(() => _byCount = true),
-                ),
-                for (final n in [2, 3, 4, 5, 6, 8])
+          options: pairs
+              ? const []
+              : [
                   ChoiceChip(
-                    label: Text('$n'),
-                    selected: _size == n,
-                    onSelected: (_) => setState(() => _size = n),
+                    label: const Text('Group size'),
+                    selected: !_byCount,
+                    onSelected: (_) => setState(() => _byCount = false),
                   ),
-              ],
-              _button(
-                pairs ? 'Create pairs' : 'Randomise',
-                s.eligible.isEmpty ? null : () => _regenerateTeams(pairs),
-                key: const ValueKey('activity-generate-teams'),
-                primary: true,
-                icon: Icons.shuffle,
-              ),
-              if (s.teams.isNotEmpty)
-                _button(
-                  'Scoreboard',
-                  () => _open(ActivityKind.scores),
-                  icon: Icons.emoji_events_outlined,
-                ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 20),
+                  ChoiceChip(
+                    label: const Text('Number of groups'),
+                    selected: _byCount,
+                    onSelected: (_) => setState(() => _byCount = true),
+                  ),
+                  for (final n in [2, 3, 4, 5, 6, 8])
+                    ChoiceChip(
+                      label: Text('$n'),
+                      selected: _size == n,
+                      onSelected: (_) => setState(() => _size = n),
+                    ),
+                ],
+        ),
+        const SizedBox(height: 12),
         if (s.teams.isEmpty)
           _card(
             Row(
@@ -1573,169 +1727,168 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _heading(
-          title,
-          race && _teamRace
+        _activityHeader(
+          title: title,
+          subtitle: race && _teamRace
               ? 'Race between your existing teams'
               : _selectionSummary,
-        ),
-        if (!_project) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
+          trailing: Wrap(
+            spacing: 6,
+            runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (wheel) ...[
-                ChoiceChip(
-                  label: const Text('Student names'),
-                  selected: !_customWheel,
-                  onSelected: _busy
-                      ? null
-                      : (_) {
-                          s.setCustomWheel(false);
-                          _clearSelectionVisual();
-                        },
-                ),
-                ChoiceChip(
-                  label: const Text('Custom entries'),
-                  selected: _customWheel,
-                  onSelected: _busy
-                      ? null
-                      : (_) {
-                          s.setCustomWheel(true);
-                          _clearSelectionVisual();
-                        },
-                ),
-                if (_customWheel) ...[
-                  _button(
-                    'Edit entries',
-                    _busy ? null : _editWheelEntries,
-                    icon: Icons.edit_outlined,
-                  ),
-                  _button(
-                    'Saved activities',
-                    _busy
-                        ? null
-                        : () => _openLibrary(initialEntries: s.customEntries),
-                    icon: Icons.library_books_outlined,
-                  ),
-                ],
-              ],
-              if (race) ...[
-                DropdownButton<ActivityRaceTheme>(
-                  value: _raceTheme,
-                  onChanged: _busy
-                      ? null
-                      : (v) {
-                          if (v != null) setState(() => _raceTheme = v);
-                        },
-                  items: const [
-                    DropdownMenuItem(
-                      value: ActivityRaceTheme.ducks,
-                      child: Text('Duck derby'),
-                    ),
-                    DropdownMenuItem(
-                      value: ActivityRaceTheme.cars,
-                      child: Text('Grand prix'),
-                    ),
-                    DropdownMenuItem(
-                      value: ActivityRaceTheme.space,
-                      child: Text('Space sprint'),
-                    ),
-                  ],
-                ),
-                ChoiceChip(
-                  label: const Text('Students'),
-                  selected: !_teamRace,
-                  onSelected: _busy
-                      ? null
-                      : (_) => setState(() {
-                            _teamRace = false;
-                            _entrants = [];
-                            _winner = null;
-                          }),
-                ),
-                ChoiceChip(
-                  label: const Text('Teams'),
-                  selected: _teamRace,
-                  onSelected: _busy
-                      ? null
-                      : (_) => setState(() {
-                            _teamRace = true;
-                            _entrants = [];
-                            _winner = null;
-                          }),
-                ),
-                DropdownButton<int>(
-                  value: _seconds,
-                  onChanged: _busy
-                      ? null
-                      : (v) => setState(() => _seconds = v ?? 5),
-                  items: [5, 10, 15, 20, 30]
-                      .map((n) => DropdownMenuItem(value: n, child: Text('${n}s')))
-                      .toList(),
-                ),
-                if (!narrow)
-                  ChoiceChip(
-                    label: Text(_arenaView ? 'Arena view' : 'Lane view'),
-                    selected: _arenaView,
-                    onSelected: (_) =>
-                        setState(() => _arenaView = !_arenaView),
-                  ),
-              ],
-              FilterChip(
-                label: const Text('No repeats'),
-                selected: _customWheel ? s.customAvoidRepeats : s.avoidRepeats,
-                onSelected: _busy
-                    ? null
-                    : (_customWheel
-                        ? s.setCustomAvoidRepeats
-                        : s.setAvoidRepeats),
-              ),
               _button(
-                narrow ? 'Reset picks' : 'Reset selection history',
                 _busy
-                    ? null
-                    : () {
-                        if (_customWheel) {
-                          s.resetCustomPicks();
-                        } else {
-                          s.resetPicks();
-                        }
-                        _clearSelectionVisual();
-                      },
-                icon: Icons.refresh,
-                semanticLabel: 'Reset selection history',
+                    ? 'In progress…'
+                    : race
+                        ? 'Start race'
+                        : wheel
+                            ? 'Spin'
+                            : 'Draw a name',
+                canStart ? _start : null,
+                primary: true,
+                icon: Icons.play_arrow_rounded,
+                key: const ValueKey('activity-start-selection'),
+                compact: true,
               ),
+              if (_busy)
+                _button(
+                  'Cancel',
+                  _cancelSelection,
+                  icon: Icons.stop_circle_outlined,
+                  compact: true,
+                ),
             ],
           ),
-        ],
-        const SizedBox(height: 16),
-        Center(
-          child: _button(
-            _busy
-                ? 'In progress…'
-                : race
-                    ? 'Start race'
-                    : wheel
-                        ? 'Spin'
-                        : 'Draw a name',
-            canStart ? _start : null,
-            primary: true,
-            icon: Icons.play_arrow_rounded,
-            key: const ValueKey('activity-start-selection'),
-          ),
-        ),
-        if (_busy)
-          Center(
-            child: _button(
-              'Cancel',
-              _cancelSelection,
-              icon: Icons.stop_circle_outlined,
+          options: [
+            if (wheel) ...[
+              ChoiceChip(
+                label: const Text('Student names'),
+                selected: !_customWheel,
+                onSelected: _busy
+                    ? null
+                    : (_) {
+                        s.setCustomWheel(false);
+                        _clearSelectionVisual();
+                      },
+              ),
+              ChoiceChip(
+                label: const Text('Custom entries'),
+                selected: _customWheel,
+                onSelected: _busy
+                    ? null
+                    : (_) {
+                        s.setCustomWheel(true);
+                        _clearSelectionVisual();
+                      },
+              ),
+              if (_customWheel) ...[
+                _button(
+                  'Edit entries',
+                  _busy ? null : _editWheelEntries,
+                  icon: Icons.edit_outlined,
+                  compact: true,
+                ),
+                _button(
+                  'Saved activities',
+                  _busy
+                      ? null
+                      : () => _openLibrary(initialEntries: s.customEntries),
+                  icon: Icons.library_books_outlined,
+                  compact: true,
+                ),
+              ],
+            ],
+            if (race) ...[
+              _compactDropdownPill<ActivityRaceTheme>(
+                value: _raceTheme,
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        if (v != null) setState(() => _raceTheme = v);
+                      },
+                items: const [
+                  DropdownMenuItem(
+                    value: ActivityRaceTheme.ducks,
+                    child: Text('Duck derby'),
+                  ),
+                  DropdownMenuItem(
+                    value: ActivityRaceTheme.cars,
+                    child: Text('Grand prix'),
+                  ),
+                  DropdownMenuItem(
+                    value: ActivityRaceTheme.space,
+                    child: Text('Space sprint'),
+                  ),
+                ],
+              ),
+              ChoiceChip(
+                label: const Text('Students'),
+                selected: !_teamRace,
+                onSelected: _busy
+                    ? null
+                    : (_) => setState(() {
+                          _teamRace = false;
+                          _entrants = [];
+                          _winner = null;
+                        }),
+              ),
+              ChoiceChip(
+                label: const Text('Teams'),
+                selected: _teamRace,
+                onSelected: _busy
+                    ? null
+                    : (_) => setState(() {
+                          _teamRace = true;
+                          _entrants = [];
+                          _winner = null;
+                        }),
+              ),
+              _compactDropdownPill<int>(
+                value: _seconds,
+                onChanged: _busy
+                    ? null
+                    : (v) => setState(() => _seconds = v ?? 5),
+                items: [5, 10, 15, 20, 30]
+                    .map((n) => DropdownMenuItem(value: n, child: Text('${n}s')))
+                    .toList(),
+              ),
+              if (!narrow)
+                ChoiceChip(
+                  label: Text(_arenaView ? 'Arena view' : 'Lane view'),
+                  selected: _arenaView,
+                  onSelected: (_) => setState(() => _arenaView = !_arenaView),
+                ),
+            ],
+            FilterChip(
+              label: const Text('No repeats'),
+              selected: _customWheel ? s.customAvoidRepeats : s.avoidRepeats,
+              onSelected: _busy
+                  ? null
+                  : (_customWheel
+                      ? s.setCustomAvoidRepeats
+                      : s.setAvoidRepeats),
             ),
-          ),
-        if (!canStart && !_busy)
+            _button(
+              'Reset',
+              _busy
+                  ? null
+                  : () {
+                      if (_customWheel) {
+                        s.resetCustomPicks();
+                      } else {
+                        s.resetPicks();
+                      }
+                      _clearSelectionVisual();
+                    },
+              icon: Icons.refresh,
+              semanticLabel: 'Reset selection history',
+              compact: true,
+            ),
+          ],
+        ),
+        if (!canStart && !_busy) ...[
+          const SizedBox(height: 8),
           Center(
             child: Text(
               _customWheel
@@ -1743,14 +1896,15 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                   : 'No eligible entrants. Reset selections or change participants.',
             ),
           ),
-        const SizedBox(height: 14),
+        ],
+        const SizedBox(height: 10),
         if (wheel && pool.isNotEmpty && !narrow)
           _card(
             LayoutBuilder(
               builder: (context, box) {
                 final hasResult = _winner != null && !_busy;
                 final diameter =
-                    math.min(500.0, math.max(200.0, viewportHeight - 280));
+                    math.min(540.0, math.max(240.0, viewportHeight - 175));
                 final wheelView = Center(
                   child: MouseRegion(
                     cursor: canStart
@@ -1838,8 +1992,8 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           !narrow && _arenaView && pool.isNotEmpty && pool.length <= 24
               ? SizedBox(
                   height: math.max(
-                    380.0,
-                    math.min(500.0, viewportHeight - 235),
+                    400.0,
+                    math.min(580.0, viewportHeight - 165),
                   ),
                   child: _sharedCourse(pool, label),
                 )
@@ -2476,30 +2630,32 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   Widget _order() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _heading(
-            'Speaking order',
-            'Randomise a queue for presentations and classroom discussion.',
+          _activityHeader(
+            title: 'Speaking order',
+            subtitle: 'Randomise a queue for presentations and classroom discussion.',
+            trailing: _project
+                ? null
+                : Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _button(
+                        'Generate order',
+                        s.eligible.isEmpty ? null : s.makeOrder,
+                        primary: true,
+                        icon: Icons.shuffle,
+                        compact: true,
+                      ),
+                      _button(
+                        'Next speaker',
+                        s.order.isEmpty ? null : s.nextSpeaker,
+                        icon: Icons.skip_next,
+                        compact: true,
+                      ),
+                    ],
+                  ),
           ),
-          const SizedBox(height: 16),
-          if (!_project)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _button(
-                  'Generate order',
-                  s.eligible.isEmpty ? null : s.makeOrder,
-                  primary: true,
-                  icon: Icons.shuffle,
-                ),
-                _button(
-                  'Next speaker',
-                  s.order.isEmpty ? null : s.nextSpeaker,
-                  icon: Icons.skip_next,
-                ),
-              ],
-            ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           if (s.order.isEmpty)
             _card(
               Row(
@@ -2681,24 +2837,26 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _heading(
-          'Team scoreboard',
-          'Lesson-local points, separate from grades and participation.',
+        _activityHeader(
+          title: 'Team scoreboard',
+          subtitle: 'Lesson-local points, separate from grades and participation.',
+          trailing: _project
+              ? null
+              : (s.teams.isEmpty
+                  ? _button(
+                      'Create teams first',
+                      () => _open(ActivityKind.teams),
+                      primary: true,
+                      compact: true,
+                    )
+                  : _button(
+                      'Reset scores',
+                      _resetCompetitionScores,
+                      icon: Icons.refresh,
+                      compact: true,
+                    )),
         ),
-        const SizedBox(height: 16),
-        if (s.teams.isEmpty)
-          _button(
-            'Create teams first',
-            () => _open(ActivityKind.teams),
-            primary: true,
-          ),
-        if (!_project && s.teams.isNotEmpty)
-          _button(
-            'Reset scores',
-            _resetCompetitionScores,
-            icon: Icons.refresh,
-          ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, box) {
             final cols = box.maxWidth >= 820 ? 2 : 1;
@@ -2867,37 +3025,40 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _heading(
-          'Mystery challenges',
-          'Choose a number to reveal a speaking task.',
-        ),
-        const SizedBox(height: 14),
-        if (!_project)
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _button(
-                'Reset boxes',
-                () => setState(_revealed.clear),
-                icon: Icons.refresh,
-              ),
-              _button(
-                'Saved activities',
-                () => _openLibrary(initialEntries: entries),
-                icon: Icons.library_books_outlined,
-              ),
-              if (s.mysteryEntries != null)
-                _button(
-                  'Default challenges',
-                  () => setState(() {
-                    s.mysteryEntries = null;
-                    _revealed.clear();
-                  }),
+        _activityHeader(
+          title: 'Mystery challenges',
+          subtitle: 'Choose a number to reveal a speaking task.',
+          trailing: _project
+              ? null
+              : Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _button(
+                      'Reset boxes',
+                      () => setState(_revealed.clear),
+                      icon: Icons.refresh,
+                      compact: true,
+                    ),
+                    _button(
+                      'Saved activities',
+                      () => _openLibrary(initialEntries: entries),
+                      icon: Icons.library_books_outlined,
+                      compact: true,
+                    ),
+                    if (s.mysteryEntries != null)
+                      _button(
+                        'Default challenges',
+                        () => setState(() {
+                          s.mysteryEntries = null;
+                          _revealed.clear();
+                        }),
+                        compact: true,
+                      ),
+                  ],
                 ),
-            ],
-          ),
-        const SizedBox(height: 14),
+        ),
+        const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, box) {
             final cols = narrow ? 2 : 3;
@@ -3036,11 +3197,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _heading(
-          'Chance tools',
-          'Roll a die or flip a coin to make a quick decision.',
+        _activityHeader(
+          title: 'Chance tools',
+          subtitle: 'Roll a die or flip a coin to make a quick decision.',
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, box) {
             final cols = box.maxWidth >= 660 ? 2 : 1;

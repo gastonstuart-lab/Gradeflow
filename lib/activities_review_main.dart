@@ -33,9 +33,26 @@ class _ActivitiesReviewState extends State<_ActivitiesReview> {
     darkTheme: ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: appFontFamily),
     themeMode: ThemeMode.system,
     home: Scaffold(
-      appBar: AppBar(title: const Text('Presenter · Activities preview'),
-        bottom: const PreferredSize(preferredSize: Size.fromHeight(24),
-          child: Text('15 fictional students · local-only demonstration'))),
+      appBar: AppBar(
+        toolbarHeight: 38,
+        centerTitle: true,
+        title: const Text(
+          'Presenter · Activities preview',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        actions: [
+          if (MediaQuery.sizeOf(context).width >= 600)
+            const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Center(
+                child: Text(
+                  '15 fictional students · local-only',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+        ],
+      ),
       body: ActivitiesCentre(session: _session),
     ),
   );
