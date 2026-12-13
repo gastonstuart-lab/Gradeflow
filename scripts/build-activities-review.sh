@@ -8,13 +8,14 @@ base="${2:-/}"
 isolated="$(mktemp -d)"
 trap 'rm -rf "$isolated"' EXIT
 flutter create --platforms=web --no-pub --project-name gradeflow "$isolated"
-mkdir -p "$isolated/lib/os/activities" "$isolated/lib/models" "$isolated/lib/config" "$isolated/lib/services" "$isolated/assets/fonts"
+mkdir -p "$isolated/lib/os/activities" "$isolated/lib/models" "$isolated/lib/config" "$isolated/lib/services" "$isolated/assets/fonts" "$isolated/assets/images/activities"
 cp lib/os/activities/*.dart "$isolated/lib/os/activities/"
 cp lib/models/student.dart "$isolated/lib/models/"
 cp lib/theme.dart lib/activities_review_main.dart "$isolated/lib/"
 cp lib/config/instructos_design.dart "$isolated/lib/config/"
 cp lib/services/browser_fullscreen_{stub,web}.dart "$isolated/lib/services/"
 cp assets/fonts/Roboto-Variable.ttf assets/fonts/OFL-Roboto.txt "$isolated/assets/fonts/"
+cp assets/images/activities/*.jpg "$isolated/assets/images/activities/"
 cat > "$isolated/pubspec.yaml" <<'YAML'
 name: gradeflow
 publish_to: none
@@ -27,6 +28,8 @@ dependencies:
   web: 1.1.1
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/activities/
   fonts:
     - family: RobotoLocal
       fonts:

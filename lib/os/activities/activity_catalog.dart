@@ -6,7 +6,7 @@ const activityPalette = [
   Color(0xffb47721), Color(0xffb04d79), Color(0xff3e66bc),
 ];
 
-enum ActivityKind { hub, teams, pairs, wheel, race, draw, order, scores, mystery, chance }
+enum ActivityKind { hub, teams, pairs, wheel, race, draw, order, scores, mystery, chance, quiz }
 enum ActivityRaceTheme { ducks, cars, space }
 
 const activityCatalog = <(ActivityKind, IconData, String, String, String)>[
@@ -19,5 +19,6 @@ const activityCatalog = <(ActivityKind, IconData, String, String, String)>[
   (ActivityKind.scores, Icons.emoji_events_outlined, 'Scoreboard', 'Track your teams’ points', 'PLAY'),
   (ActivityKind.mystery, Icons.card_giftcard_rounded, 'Mystery challenge', 'Reveal a hidden classroom task', 'PLAY'),
   (ActivityKind.chance, Icons.casino_rounded, 'Chance tools', 'Dice and coin flip', 'PLAY'),
+  (ActivityKind.quiz, Icons.quiz_outlined, 'Quiz Arena', 'Timed questions and team points', 'PLAY'),
 ];
 

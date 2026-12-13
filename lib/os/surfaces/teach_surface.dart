@@ -18,6 +18,7 @@
 ///   - Teaching mode toolbar
 
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'package:gradeflow/os/activities/activity_session.dart';
 import 'package:gradeflow/os/activities/activity_library.dart';
 import 'package:gradeflow/services/local_activity_library_store.dart';
@@ -157,6 +158,7 @@ class _TeachSurfaceState extends State<TeachSurface> {
           child: Column(children: [
             _TeachToolbar(
               activeTool: _activeTool, presenterMode: presenterMode,
+              wallpaper: wallpaper,
               className: _activeClass?.className, studentCount: _roster.length,
               onToolSelected: (t) => setState(() => _activeTool = t),
               onHome: presenterMode ? () => context.go(AppRoutes.osHome) : _exitTeachMode,
@@ -374,11 +376,13 @@ enum _PollMode { abcd, yesNo }
 class _TeachToolbar extends StatelessWidget {
   const _TeachToolbar({
     required this.activeTool, required this.presenterMode,
+    required this.wallpaper,
     required this.className, required this.studentCount,
     required this.onToolSelected, required this.onHome, required this.onExit,
   });
   final _TeachTool activeTool;
   final bool presenterMode;
+  final bool wallpaper;
   final String? className;
   final int studentCount;
   final ValueChanged<_TeachTool> onToolSelected;
@@ -394,9 +398,14 @@ class _TeachToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = tools.firstWhere((tool) => tool.$1 == activeTool);
-    return SizedBox(
-      key: const ValueKey('teach-compact-toolbar'), height: 48,
-      child: ColoredBox(color: const Color(0xee152235), child: Row(children: [
+    final bar = Container(
+      decoration: BoxDecoration(
+        color: wallpaper ? const Color(0xb8101c2d) : const Color(0xee152235),
+        border: const Border(
+          bottom: BorderSide(color: Color(0x28ffffff), width: 1),
+        ),
+      ),
+      child: Row(children: [
         IconButton(key: const ValueKey('teach-toolbar-home-btn'),
           tooltip: presenterMode ? 'Presenter Home' : 'Back to workspace',
           onPressed: onHome,
@@ -430,7 +439,19 @@ class _TeachToolbar extends StatelessWidget {
         IconButton(key: const ValueKey('teach-toolbar-exit-btn'),
           tooltip: presenterMode ? 'Exit presenter' : 'Exit', onPressed: onExit,
           icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20)),
-      ])),
+      ]),
+    );
+    return SizedBox(
+      key: const ValueKey('teach-compact-toolbar'),
+      height: 48,
+      child: wallpaper
+          ? ClipRect(
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: bar,
+              ),
+            )
+          : bar,
     );
   }
 }
