@@ -1,10 +1,12 @@
 # GradeFlow / InstructOS handover
 
-## Equipment Centre released to live production (`gradeflow-20260113` @ `4ecde68`) — 13 December 2026 (Taiwan)
+## Equipment Centre released to live production (`gradeflow-20260113` @ `c5c25b6`) — 13 December 2026 (Taiwan)
 
 - **Live (Production `gradeflow-20260113`, Project Number `851087972500`, `https://gradeflow-20260113.web.app`)**:
-  - **Exact deployed commit**: `4ecde68271e10bdcdd6d562bec43eaf87b4512b2` (tree `2523cde5ee4e9deabfc6f23837be22a8a1a173c3`), merged cleanly onto `main` (`58a210c` Activities #245–#249 + PR #243 `1b2e3cb` one-tap return + live production gate `4ecde68`).
-  - **What shipped & guardrails**:
+  - **Exact deployed commit**: `c5c25b62466cce8703cd60ac91886f12f6549a97` (tree `dfe9f85c29b545c9df2278d6459b4497231af0b4`, following initial rollout `4ecde68271e10bdcdd6d562bec43eaf87b4512b2`), merged cleanly onto `main`.
+  - **Latest visual & UX fix (`c5c25b6`)**: Exposed the teacher's active workspace wallpaper cleanly across `AuthenticatedEquipmentStaging`, `SharedEquipmentPilot`, `SharedEquipmentAdminPanel`, and `SharedEquipmentAdminOverview` (`Colors.transparent` Scaffolds when ambient/custom wallpaper is active, semi-transparent AppBar/header chrome, frosted `BackdropFilter` glass cards, `104px` bottom clearance above the floating OS dock, and removed `"staging"` from the live `"Lesson booking"` header).
+  - **Checks PASS on `c5c25b6`**: `flutter analyze --no-pub --no-fatal-infos` (No issues), focused widget suite (`test/shared_equipment_booking_gateway_test.dart`, `test/equipment_workflow_test.dart`: `28/28 passed`, plus wallpaper appearance tests `2/2 passed`); live `https://gradeflow-20260113.web.app/review-manifest.json` serves commit `c5c25b62466cce8703cd60ac91886f12f6549a97` with matching `main.dart.js` SHA-256; Playwright read-only smoke check across `/`, `/os/home`, `/os/planner`, `/os/equipment`, `/os/classroom`, `/os/gradebook`, and `/teaching-studio/` passed with `0` page/console/HTTP errors.
+  - **What shipped & guardrails** (`4ecde68`):
     - Opt-in live Equipment gate (`GRADEFLOW_LIVE_EQUIPMENT=true` via `EquipmentLiveSafety`), callable `equipmentCommand` (`us-central1`, `maxInstances: 4`, `GRADEFLOW_EQUIPMENT_LIVE_ENABLED=true` kill switch; `equipmentStagingCommand` remains unexported from `functions/src/index.ts`), and 2 composite indexes (`equipmentPilotEvents` and `equipmentPilotAdminEvents`: `deviceId` ASC, `at` DESC).
     - Preserved the simplified PR #243 return flow (`device scan → assigned-slot reminder → one-tap confirmation` with `placementVerified: false` in receipts/events/history and damaged-return quarantine).
     - Added verified missing-timetable `ownClasses` fallback in `functions/src/equipment_pilot_transactions.ts` + `SharedEquipmentPilot` so accounts without a synced `teacherTimetableSync/current` document can pick from their own active classes when reserving.
