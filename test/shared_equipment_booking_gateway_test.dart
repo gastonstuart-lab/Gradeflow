@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gradeflow/config/equipment_live_safety.dart';
 import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradeflow/os/surfaces/equipment_custody_dialog.dart';
@@ -31,6 +32,41 @@ void main() {
     expect(allowed(origin:'http://gradeflow-staging-20261204.web.app'),isFalse);
   });
 
+  test('live equipment safety permits only exact production HTTPS origin with live flag', () {
+    bool liveAllowed({
+      bool enabled = true,
+      bool staging = false,
+      bool preview = false,
+      bool synthetic = false,
+      bool emulator = false,
+      bool isWeb = true,
+      String project = 'gradeflow-20260113',
+      String origin = 'https://gradeflow-20260113.web.app',
+    }) =>
+        EquipmentLiveSafety.permitted(
+          enabled: enabled,
+          staging: staging,
+          preview: preview,
+          synthetic: synthetic,
+          emulator: emulator,
+          isWeb: isWeb,
+          configuredProject: project,
+          origin: Uri.parse(origin),
+        );
+    expect(liveAllowed(), isTrue);
+    expect(liveAllowed(origin: 'https://gradeflow-20260113.firebaseapp.com'), isTrue);
+    expect(liveAllowed(enabled: false), isFalse);
+    expect(liveAllowed(staging: true), isFalse);
+    expect(liveAllowed(preview: true), isFalse);
+    expect(liveAllowed(synthetic: true), isFalse);
+    expect(liveAllowed(emulator: true), isFalse);
+    expect(liveAllowed(isWeb: false), isFalse);
+    expect(liveAllowed(project: 'gradeflow-staging-20261204'), isFalse);
+    expect(liveAllowed(origin: 'https://gradeflow-staging-20261204.web.app'), isFalse);
+    expect(liveAllowed(origin: 'https://gradeflow-20260113.web.app:8443'), isFalse);
+    expect(liveAllowed(origin: 'http://gradeflow-20260113.web.app'), isFalse);
+  });
+
   final slot = <String, dynamic>{
     'period': 3,
     'remaining': {'ipad': 8, 'laptop': 2},
@@ -57,6 +93,9 @@ void main() {
           'bookingOpen': true,
           'slots': [slot],
           'bookings': [booking],
+          'ownClasses': [
+            {'classId': 'cls-1', 'label': '7A · Science'}
+          ],
         };
       },
     );
@@ -67,6 +106,8 @@ void main() {
       'date': '2026-12-10',
     });
     expect(day.bookingOpen, isTrue);
+    expect(day.ownClasses.single.classId, 'cls-1');
+    expect(day.ownClasses.single.label, '7A · Science');
     expect(day.slots.single.remaining.ipad, 8);
     expect(day.slots.single.remaining.laptop, 2);
     expect(day.slots.single.bookingOpen, isTrue);

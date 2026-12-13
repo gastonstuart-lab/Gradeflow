@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart' show Firebase;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:gradeflow/config/equipment_live_safety.dart';
 import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:gradeflow/services/firebase_service.dart';
 import 'package:gradeflow/services/shared_equipment_booking_gateway.dart';
@@ -19,24 +20,44 @@ class AuthenticatedEquipmentGateway {
   AuthenticatedEquipmentGateway(this.uid);
   final String uid;
 
-  static bool get available => EquipmentStagingSafety.routeAvailable &&
-    FirebaseService.isAvailable && Firebase.apps.isNotEmpty &&
-    Firebase.app().options.projectId == EquipmentStagingSafety.projectId;
+  static String? get _activeCallableName {
+    if (!FirebaseService.isAvailable || Firebase.apps.isEmpty) return null;
+    final activeProjectId = Firebase.app().options.projectId;
+    if (EquipmentStagingSafety.routeAvailable &&
+        activeProjectId == EquipmentStagingSafety.projectId) {
+      return 'equipmentStagingCommand';
+    }
+    if (EquipmentLiveSafety.routeAvailable &&
+        activeProjectId == EquipmentLiveSafety.projectId) {
+      return 'equipmentCommand';
+    }
+    return null;
+  }
+
+  static bool get available => _activeCallableName != null;
 
   void _assertSession() {
     if (!available || FirebaseAuth.instance.currentUser?.uid != uid) {
-      throw const SharedEquipmentFailure('denied','Equipment staging session is unavailable.');
+      throw const SharedEquipmentFailure(
+          'denied', 'Equipment Centre session is unavailable.');
     }
   }
 
-  Future<Map<String,dynamic>> _call(Map<String,dynamic> data) async {
+  Future<Map<String, dynamic>> _call(Map<String, dynamic> data) async {
     _assertSession();
+    final callableName = _activeCallableName;
+    if (callableName == null) {
+      throw const SharedEquipmentFailure(
+          'denied', 'Equipment Centre session is unavailable.');
+    }
     try {
-      final response = await FirebaseFunctions.instanceFor(region:'us-central1')
-        .httpsCallable('equipmentStagingCommand',options: HttpsCallableOptions(timeout:const Duration(seconds:25)))
-        .call<Map<String,dynamic>>({...data,'expectedUid':uid});
+      final response = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable(callableName,
+              options: HttpsCallableOptions(
+                  timeout: const Duration(seconds: 25)))
+          .call<Map<String, dynamic>>({...data, 'expectedUid': uid});
       _assertSession();
-      return Map<String,dynamic>.from(response.data);
+      return Map<String, dynamic>.from(response.data);
     } on FirebaseFunctionsException catch(e) {
       _assertSession();
       final details=e.details;
@@ -58,7 +79,8 @@ class AuthenticatedEquipmentGateway {
     if(school is! String || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(school) ||
        day is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day) ||
        DateTime.tryParse(day)==null || teacher is! bool || admin is! bool || (!teacher&&!admin)) {
-      throw const SharedEquipmentFailure('invalid','Invalid staging session response.');
+      throw const SharedEquipmentFailure(
+          'invalid', 'Invalid Equipment Centre session response.');
     }
     final gateway=IsolatedEquipmentBookingAdapter(schoolKey:school,request:(command){
       if(command['schoolKey']!=school) {

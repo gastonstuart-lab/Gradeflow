@@ -90,6 +90,11 @@ class SharedEquipmentLesson {
   final String classId, label;
 }
 
+class SharedEquipmentClassOption {
+  const SharedEquipmentClassOption({required this.classId, required this.label});
+  final String classId, label;
+}
+
 class SharedEquipmentDay {
   const SharedEquipmentDay({
     required this.date,
@@ -98,9 +103,11 @@ class SharedEquipmentDay {
     required this.bookingOpen,
     this.categories = SharedEquipmentCategory.defaults,
     this.lessons = const [],
+    this.ownClasses = const [],
   });
   final List<SharedEquipmentCategory> categories;
   final List<SharedEquipmentLesson> lessons;
+  final List<SharedEquipmentClassOption> ownClasses;
   final String date;
   final List<SharedEquipmentSlot> slots;
   final List<SharedEquipmentBooking> ownBookings;
@@ -324,6 +331,17 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     return lessons;
   }
 
+  static List<SharedEquipmentClassOption> _ownClasses(Object? value) {
+    if (value == null) return const [];
+    return _array(value).map((raw) {
+      final cls = _object(raw);
+      return SharedEquipmentClassOption(
+        classId: _string(cls['classId']),
+        label: _string(cls['label']),
+      );
+    }).toList(growable: false);
+  }
+
   static SharedEquipmentSlot _slot(Object? value, bool bookingOpen) {
     final data = _object(value);
     return SharedEquipmentSlot(
@@ -382,6 +400,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       bookingOpen: open,
       categories: _categories(result['categories']),
       lessons: _lessons(result['lessons']),
+      ownClasses: _ownClasses(result['ownClasses']),
       slots: _array(result['slots'])
           .map((v) => _slot(v, open))
           .toList(growable: false),

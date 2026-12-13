@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:gradeflow/components/gradeflow_launch_experience.dart';
 import 'package:gradeflow/config/gradeflow_product_config.dart';
 import 'package:gradeflow/config/planner_v2_staging_safety.dart';
+import 'package:gradeflow/config/equipment_live_safety.dart';
 import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/config/gradeflow_live_v2_release.dart';
@@ -36,6 +37,13 @@ void main() async {
   if (EquipmentStagingSafety.enabled &&
       (!EquipmentStagingSafety.routeAvailable || !PlannerV2FirebaseConfig.stagingConfigured)) {
     runApp(const _PlannerV2StagingBlocked(reason:'Equipment staging requires the dedicated staging project and HTTPS origin.'));
+    return;
+  }
+
+  if (EquipmentLiveSafety.enabled && !EquipmentLiveSafety.routeAvailable) {
+    runApp(const _PlannerV2StagingBlocked(
+      reason: 'Equipment Centre requires the GradeFlow production project and HTTPS origin.',
+    ));
     return;
   }
 

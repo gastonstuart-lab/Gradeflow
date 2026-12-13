@@ -14,6 +14,7 @@ import {
 
 export const PILOT_PROJECT = "demo-gradeflow-equipment";
 export const EQUIPMENT_STAGING_PROJECT = "gradeflow-staging-20261204";
+export const EQUIPMENT_LIVE_PROJECT = "gradeflow-20260113";
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 function fail(code: "invalid" | "denied" | "conflict" | "capacity", message: string): never {
@@ -92,8 +93,9 @@ type Booking = {id:string; teacherId:string; classId:string; date:string; period
   quantities:EquipmentQuantities; items?:unknown[];status:"reserved"|"cancelled"|"collected"|"completed"};
 type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
 type LinkedLesson = {period:number;classId:string;label:string};
+type OwnClass = {classId:string;label:string};
 type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
-  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]});
+  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
@@ -154,6 +156,9 @@ function assertLesson(classData:DocumentData|undefined,timetable:DocumentData|un
   config:DocumentData,uid:string,c:Extract<Command,{action:"reserve"}>):void {
   if(!activeClass(classData,uid,c.classId))
     fail("denied","Class is unavailable or outside this teacher's account.");
+  // When no cloud timetable has been synced yet, any verified active class
+  // owned by this teacher may reserve; synced timetables enforce exact periods.
+  if(timetable===undefined) return;
   const linked=linkedClassIds(timetable,config,uid,c.date);
   if(c.periods.some(p=>linked.get(p)!==c.classId))
     fail("denied","No matching linked lesson in the selected period.");
@@ -187,9 +192,22 @@ export function equipmentStagingPermitted(projectId:unknown,env:Record<string,st
     env.FIRESTORE_EMULATOR_HOST===undefined && env.FIREBASE_AUTH_EMULATOR_HOST===undefined &&
     env.FUNCTIONS_EMULATOR===undefined;
 }
+/** Pure fail-closed guard for owner-authorized live production Equipment callable. */
+export function equipmentLivePermitted(projectId:unknown,env:Record<string,string|undefined>):boolean {
+  return projectId===EQUIPMENT_LIVE_PROJECT &&
+    env.GCLOUD_PROJECT===EQUIPMENT_LIVE_PROJECT &&
+    (env.GOOGLE_CLOUD_PROJECT===undefined||env.GOOGLE_CLOUD_PROJECT===EQUIPMENT_LIVE_PROJECT) &&
+    env.GRADEFLOW_EQUIPMENT_LIVE_ENABLED==="true" &&
+    env.FIRESTORE_EMULATOR_HOST===undefined && env.FIREBASE_AUTH_EMULATOR_HOST===undefined &&
+    env.FUNCTIONS_EMULATOR===undefined;
+}
 function assertStaging(app:App):void {
   if(!equipmentStagingPermitted(app.options.projectId,process.env))
     fail("denied","Equipment staging is not enabled on this project.");
+}
+function assertLive(app:App):void {
+  if(!equipmentLivePermitted(app.options.projectId,process.env))
+    fail("denied","Equipment Centre is not enabled on this project.");
 }
 async function verifiedUid(app:App,token:string|undefined):Promise<string> {
   if (!token) fail("denied","Sign in is required.");
@@ -215,7 +233,8 @@ type StagingContext={schoolKey:string;teacher:boolean;administrator:boolean;scho
 type StagingResponse=Response|StagingContext;
 
 /** Derive school from current membership; never trust school, UID, or role in input. */
-async function runStagingProtocol(app:App,uid:string,raw:unknown,clock:()=>Date):Promise<StagingResponse>{
+async function runAuthenticatedProtocol(app:App,uid:string,raw:unknown,clock:()=>Date,
+  staging:boolean):Promise<StagingResponse>{
   const incoming=record(raw);
   if(incoming.expectedUid!==uid) fail("denied","Account changed. Reopen Equipment Centre.");
   const {expectedUid: _expectedUid,...input}=incoming;
@@ -226,9 +245,11 @@ async function runStagingProtocol(app:App,uid:string,raw:unknown,clock:()=>Date)
   const accessRef=db.collection("communicationAccess").doc(uid);
   const context=await db.runTransaction(async tx=>{
     const membership=(await tx.get(accessRef)).data();
-    if(membership?.active!==true||membership.equipmentStagingFixture!==true||
+    if(membership?.active!==true||(staging&&membership.equipmentStagingFixture!==true)||
        !["teacher","admin","deptLead"].includes(membership.role))
-      fail("denied","Active fictional school membership is required.");
+      fail("denied",staging
+        ?"Active fictional school membership is required."
+        :"Active school membership is required.");
     const schoolKey=id(membership.schoolKey);
     const root=db.collection("schools").doc(schoolKey);
     const [teacher,admin,configSnap]=await Promise.all([
@@ -236,11 +257,12 @@ async function runStagingProtocol(app:App,uid:string,raw:unknown,clock:()=>Date)
       tx.get(root.collection("equipmentPilotAdminGrants").doc(uid)),
       tx.get(root.collection("equipmentPilot").doc("config"))]);
     const config=configSnap.data();
-    stagingInventory(config);
+    (staging?stagingInventory:verifiedInventory)(config);
     const teacherAllowed=teacher.data()?.active===true&&teacher.data()?.teacherId===uid;
     const adminAllowed=["admin","deptLead"].includes(membership.role)&&
       admin.data()?.active===true&&admin.data()?.adminId===uid;
-    if(!teacherAllowed&&!adminAllowed) fail("denied","Equipment staging grant is required.");
+    if(!teacherAllowed&&!adminAllowed)
+      fail("denied",staging?"Equipment staging grant is required.":"Equipment Centre access grant is required.");
     return {schoolKey,teacher:teacherAllowed,administrator:adminAllowed,
       schoolToday:schoolClock(config!,clock()).day};
   });
@@ -248,14 +270,14 @@ async function runStagingProtocol(app:App,uid:string,raw:unknown,clock:()=>Date)
     assertKeys(input,["action"]);
     return context;
   }
-  // The transaction rechecks membership, fixture marker, grant and config on
+  // The transaction rechecks membership, grant and config on
   // every operation, including exact retries after a lost response.
   // An expected school is only a session fence, never an authority. A
   // school reassignment cannot silently redirect an outstanding operation.
   if(input.expectedSchool!==context.schoolKey)
     fail("denied","School access changed. Reopen Equipment Centre.");
   const {expectedSchool: _expectedSchool,...operation}=input;
-  return runEquipment(app,uid,{...operation,schoolKey:context.schoolKey},clock,true);
+  return runEquipment(app,uid,{...operation,schoolKey:context.schoolKey},clock,staging);
 }
 
 /** Authenticated staging implementation. Not registered in the production entry. */
@@ -263,7 +285,16 @@ export function stagingEquipmentPilot(app:App,clock:()=>Date=()=>new Date()){
   assertStaging(app);
   return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
     assertStaging(app);
-    return runStagingProtocol(app,await verifiedUid(app,token),raw,clock);
+    return runAuthenticatedProtocol(app,await verifiedUid(app,token),raw,clock,true);
+  };
+}
+
+/** Authenticated live implementation gated by project ID and kill switch env. */
+export function liveEquipmentPilot(app:App,clock:()=>Date=()=>new Date()){
+  assertLive(app);
+  return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
+    assertLive(app);
+    return runAuthenticatedProtocol(app,await verifiedUid(app,token),raw,clock,false);
   };
 }
 
@@ -272,7 +303,7 @@ export function isolatedEquipmentStagingProtocol(app:App,clock:()=>Date=()=>new 
   assertLocalPilot(app);
   return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
     assertLocalPilot(app);
-    return runStagingProtocol(app,await verifiedUid(app,token),raw,clock);
+    return runAuthenticatedProtocol(app,await verifiedUid(app,token),raw,clock,true);
   };
 }
 
@@ -364,8 +395,21 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
             .join(" · ").trim().slice(0,160);
           lessons.push({period,classId,label:label||classId});
         }
+        const ownClasses:OwnClass[]=[];
+        if(timetable===undefined) {
+          const ownClassDocs=await tx.get(teacherRoot.collection("classes").limit(100));
+          for(const doc of ownClassDocs.docs) {
+            const cls=doc.data();
+            if(!activeClass(cls,uid,doc.id)) continue;
+            const label=[cls.className,cls.subject].filter(v=>typeof v==="string"&&v.trim())
+              .join(" · ").trim().slice(0,160);
+            ownClasses.push({classId:doc.id,label:label||doc.id});
+          }
+          ownClasses.sort((a,b)=>a.label.localeCompare(b.label)||a.classId.localeCompare(b.classId));
+        }
         return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date),
-          categories:categoriesFor(config!),lessons};
+          categories:categoriesFor(config!),lessons,
+          ...(ownClasses.length>0?{ownClasses}:{})};
       }
       const opKey = hash(uid+":"+c.operationId);
       const digest = hash(JSON.stringify(c));

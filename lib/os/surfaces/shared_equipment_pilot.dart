@@ -47,6 +47,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   late String date = widget.date;
   late final periods = {widget.period};
   late String? plannerClassId = widget.initialClassId;
+  String? manualClassId;
   final counts = <String, int>{'ipad': 1, 'laptop': 0};
   String? teacher, message;
   IsolatedEquipmentBookingAdapter? gateway;
@@ -181,6 +182,18 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     final snapshot = day;
     if (snapshot == null || snapshot.date != date || periods.isEmpty) {
       return null;
+    }
+    if (snapshot.lessons.isEmpty && snapshot.ownClasses.isNotEmpty) {
+      final preferredId = manualClassId ?? plannerClassId;
+      final chosen = snapshot.ownClasses
+              .where((c) => c.classId == preferredId)
+              .firstOrNull ??
+          snapshot.ownClasses.first;
+      return SharedEquipmentLesson(
+        period: (periods.toList()..sort()).first,
+        classId: chosen.classId,
+        label: chosen.label,
+      );
     }
     final lessons =
         snapshot.lessons.where((l) => periods.contains(l.period)).toList();
@@ -694,20 +707,53 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    'Linked class: ${lesson.label}',
-                                    style: TextStyle(
-                                      color: OSColors.text(dark),
-                                      fontWeight: FontWeight.w700,
+                                    Text(
+                                      'Linked class: ${lesson.label}',
+                                      style: TextStyle(
+                                        color: OSColors.text(dark),
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    'P${(periods.toList()..sort()).join(', ')}',
-                                    style: TextStyle(
-                                      color: OSColors.textSecondary(dark),
-                                      fontSize: 12.5,
+                                    Text(
+                                      'P${(periods.toList()..sort()).join(', ')}',
+                                      style: TextStyle(
+                                        color: OSColors.textSecondary(dark),
+                                        fontSize: 12.5,
+                                      ),
                                     ),
-                                  ),
+                                    if (currentDay.lessons.isEmpty &&
+                                        currentDay.ownClasses.length > 1) ...[
+                                      const SizedBox(height: 8),
+                                      DropdownButtonFormField<String>(
+                                        initialValue: lesson.classId,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Class for this booking',
+                                          border: OutlineInputBorder(),
+                                          contentPadding: EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
+                                        ),
+                                        items: [
+                                          for (final cls in currentDay.ownClasses)
+                                            DropdownMenuItem(
+                                              value: cls.classId,
+                                              child: Text(
+                                                cls.label,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                        ],
+                                        onChanged: editable
+                                            ? (value) {
+                                                if (value == null) return;
+                                                setState(() =>
+                                                    manualClassId = value);
+                                              }
+                                            : null,
+                                      ),
+                                    ],
                                 ],
                               ),
                             ),

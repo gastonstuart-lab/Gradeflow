@@ -29,7 +29,7 @@ class AuthenticatedEquipmentStaging extends StatelessWidget {
         body: Center(
           child: equipmentCard(
             dark: dark,
-            child: const Text('Equipment staging is unavailable.'),
+            child: const Text('Equipment Centre is unavailable.'),
           ),
         ),
       );
@@ -120,7 +120,7 @@ class _EquipmentSessionViewState extends State<_EquipmentSessionView> {
                       Text(
                         snapshot.error is SharedEquipmentFailure
                             ? (snapshot.error as SharedEquipmentFailure).message
-                            : 'Equipment staging is unavailable for this account.',
+                            : 'Equipment Centre is unavailable for this account.',
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 12),
