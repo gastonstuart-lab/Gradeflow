@@ -1,5 +1,19 @@
 # GradeFlow / InstructOS handover
 
+## Equipment PR #243 (`c7eb4d1d`) deployed & verified on isolated staging (`gradeflow-staging-20261204`) — 13 December 2026 (Taiwan)
+
+- **Staging target & isolation**: `gradeflow-staging-20261204` (`77921732172`, `https://gradeflow-staging-20261204.web.app`) deployed from PR #243 `c7eb4d1d4c342bf0c43a4d7ee48490dace9ec220` (`equipment/teacher-booking-integration` remains draft & unmerged; green CI `49095087496` / `49095087534` / `49095087546` / `49095087547` reused). Production `gradeflow-20260113` (`851087972500`, `58a210c689fea740c6aed4971e3c3cf06ba65a66`) untouched; `equipmentStagingCommand` absent from production.
+- **Budget guardrail verified**: Enabled `billingbudgets.googleapis.com` on `gradeflow-staging-20261204` and created `GradeFlow Staging Equipment NT$150 (~US$5) Alert` (`TWD 150`, thresholds `50% / 90% / 100%`, scoped to project `77921732172`), re-read and confirmed active.
+- **Deployed staging resources (fictional data only)**:
+  - Cloud Function: `equipmentStagingCommand` (`us-central1`, Node 22 Gen 2, `ACTIVE`, `maxInstances: 2`, `GRADEFLOW_EQUIPMENT_STAGING_ENABLED=true`; all 4 existing staging grading/participation functions remain `ACTIVE`).
+  - Firestore composite indexes: `equipmentPilotEvents` and `equipmentPilotAdminEvents` (`deviceId` ASC, `at` DESC, both `READY`).
+  - Hosting: release web bundle built with `GRADEFLOW_PLANNER_V2_STAGING=true` and `GRADEFLOW_EQUIPMENT_STAGING=true` deployed to `https://gradeflow-staging-20261204.web.app`.
+  - Provisioned 4 fictional staging accounts (Teacher A, Teacher B, Equipment Admin, Ungranted Control; zero real accounts/rosters; credentials stored strictly offline on owner's Windows profile under `%USERPROFILE%\GradeFlow-Recovery\`), school config (`staging-school-equipment`, `Asia/Taipei`, 3 categories, 5 hardware items), and fictional classes/timetables for Teachers A & B.
+- **Live staging verification — PASS** (zero credentials/PII logged):
+  - **Protocol, permissions, isolation, workflow & revocation** (`equipmentStagingCommand` live): Control denied, `expectedUid` session-fence mismatch denied, Teacher A/Admin cross-role denial verified, competing booking capacity (`2 → 1 → capacity reject`) and inter-teacher booking/roster isolation verified, `pickup` without pupil → `assign` in class → wrong slot `A02` rejected → right slot `A01` completed verified, Admin `adminInventory` / `adminDay` / composite-index `adminItemHistory` (`3` events) verified, plus live `equipmentPilotGrants` disable and Auth refresh revocation immediate denials verified and restored.
+  - **Hosted browser (`https://gradeflow-staging-20261204.web.app`)**: Teacher A signed in and reloaded cleanly (`Equipment Centre`, 3 dynamic categories, `Reserve devices` visible, zero Admin UI), Equipment Admin signed in (`Inventory & repairs`, `Booking calendar & exceptions`, `IPAD-01` visible, zero Teacher reserve UI), Ungranted Control fail-closed (`Your equipment access is unavailable. Reopen Equipment Centre.`).
+- **Remaining physical owner gate before any merge/production proposal**: Owner physical phone rear-camera QR scan of printed A4 hardware-only labels on `https://gradeflow-staging-20261204.web.app`.
+
 ## Production `58a210c` Auth recovery & Phase 1 pilot gate verification — 13 December 2026 (Taiwan)
 
 - **Live (Production)**: `58a210c689fea740c6aed4971e3c3cf06ba65a66` (PR #249 merged; Hosting run [`49099389331`](https://github.com/gastonstuart-lab/Gradeflow/actions/runs/49099389331); `review-manifest.json` serves `58a210c689fea740c6aed4971e3c3cf06ba65a66`).
