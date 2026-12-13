@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/class.dart' as school;
 import 'package:gradeflow/models/cover_handover.dart';
@@ -134,7 +135,10 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
       color.withValues(alpha: dark ? 0.28 : 0.14),
       blockBase,
     );
-    final tight = compact || (!widget.todayView && MediaQuery.sizeOf(context).height <= 1000 && block.length == 1);
+    final tight = compact ||
+        (!widget.todayView &&
+            MediaQuery.sizeOf(context).height <= 1000 &&
+            block.length == 1);
     final coverTone = cover?.status == CoverStatus.agreed
         ? const Color(0xff1e7a52)
         : const Color(0xffb45309);
@@ -274,8 +278,8 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                 child: Material(
                   elevation: 16,
                   color: Theme.of(sheetContext).colorScheme.surface,
-                  borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(20)),
+                  borderRadius:
+                      const BorderRadius.horizontal(left: Radius.circular(20)),
                   clipBehavior: Clip.antiAlias,
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
@@ -288,19 +292,27 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
         },
         transitionBuilder: (context, animation, secondaryAnimation, child) =>
             SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(1, 0),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-              )),
-              child: child,
-            ),
+          position: Tween<Offset>(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          )),
+          child: child,
+        ),
       );
     } finally {
       if (mounted) setState(() => selected = null);
     }
+  }
+
+  int? _equipmentPeriod(TimeSlotClass lesson) {
+    final slots = widget.periods.toSet().toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    final index = slots.indexWhere((slot) =>
+        slot.start == lesson.startMinutes && slot.end == lesson.endMinutes);
+    return index >= 0 && index < 8 ? index + 1 : null;
   }
 
   Widget _details(
@@ -401,6 +413,30 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                         context.go(AppRoutes.osClassWorkspace(linked.classId));
                       },
                       child: const Text('Class information')),
+                  for (final p in block)
+                    if (GradeFlowExistingProjectPreview.enabled &&
+                        _equipmentPeriod(p) != null)
+                      OutlinedButton.icon(
+                        key:
+                            ValueKey('planner-get-equipment-${p.startMinutes}'),
+                        onPressed: () {
+                          final route = Uri(
+                            path: AppRoutes.osEquipment,
+                            queryParameters: {
+                              'date':
+                                  DateFormat('yyyy-MM-dd').format(lessonDate),
+                              'period': '${_equipmentPeriod(p)}',
+                              'classId': linked.classId,
+                            },
+                          ).toString();
+                          Navigator.of(sheetContext).pop();
+                          context.go(route);
+                        },
+                        icon: const Icon(Icons.devices_other_outlined),
+                        label: Text(block.length == 1
+                            ? 'Get equipment'
+                            : 'Get equipment · P${_equipmentPeriod(p)}'),
+                      ),
                   if (widget.onOpenCover != null)
                     OutlinedButton.icon(
                       key: const ValueKey('planner-get-cover-btn'),
@@ -435,8 +471,8 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
             .firstOrNull
         : null;
     final next = daily
-        .where((b) => b.any((period) =>
-            !atMinute(period.startMinutes).isBefore(now)))
+        .where((b) =>
+            b.any((period) => !atMinute(period.startMinutes).isBefore(now)))
         .firstOrNull;
     final timeline = [
       ...widget.lessons.map((l) => (start: l.startMinutes, end: l.endMinutes)),
@@ -449,8 +485,9 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
         ? 0
         : timeline.map((l) => l.end).reduce((a, b) => a > b ? a : b);
     final duration = (end - start).clamp(1, 1440).toDouble();
-    final availableGridHeight =
-        (MediaQuery.sizeOf(context).height - 230).clamp(500.0, 800.0).toDouble();
+    final availableGridHeight = (MediaQuery.sizeOf(context).height - 230)
+        .clamp(500.0, 800.0)
+        .toDouble();
     final scale = compact
         ? 1.12
         : (availableGridHeight / duration).clamp(1.12, 1.50).toDouble();
@@ -463,7 +500,12 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(widget.phone ? 'Lessons' : (widget.todayView ? 'Teaching today' : 'Weekly timetable'),
+            Text(
+                widget.phone
+                    ? 'Lessons'
+                    : (widget.todayView
+                        ? 'Teaching today'
+                        : 'Weekly timetable'),
                 style: Theme.of(context).textTheme.headlineSmall),
             if (widget.phone)
               PopupMenuButton<VoidCallback>(
@@ -479,39 +521,44 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                       }),
                       child: const Text('Group doubles'),
                     ),
-                  PopupMenuItem(value: widget.onUpload, child: const Text('Import timetable')),
-                  PopupMenuItem(value: widget.onManage, child: const Text('Versions')),
+                  PopupMenuItem(
+                      value: widget.onUpload,
+                      child: const Text('Import timetable')),
+                  PopupMenuItem(
+                      value: widget.onManage, child: const Text('Versions')),
                 ],
               )
-            else Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilterChip(
-                      label: const Text('Compact'),
-                      selected: compact,
-                      onSelected: (v) => setState(() => compact = v)),
-                  FilterChip(
-                      label: const Text('Group doubles'),
-                      selected: combine,
-                      onSelected: (v) => setState(() {
-                            combine = v;
-                            selected = null;
-                          })),
-                  OutlinedButton(
-                      onPressed: widget.onUpload,
-                      child: const Text('Import timetable')),
-                  TextButton(
-                      onPressed: widget.onManage,
-                      child: const Text('Versions')),
-                ]),
+            else
+              Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilterChip(
+                        label: const Text('Compact'),
+                        selected: compact,
+                        onSelected: (v) => setState(() => compact = v)),
+                    FilterChip(
+                        label: const Text('Group doubles'),
+                        selected: combine,
+                        onSelected: (v) => setState(() {
+                              combine = v;
+                              selected = null;
+                            })),
+                    OutlinedButton(
+                        onPressed: widget.onUpload,
+                        child: const Text('Import timetable')),
+                    TextButton(
+                        onPressed: widget.onManage,
+                        child: const Text('Versions')),
+                  ]),
           ]),
       const SizedBox(height: 8),
-      if (!widget.phone || widget.lessons.isNotEmpty) const Wrap(spacing: 18, children: [
-        Text('● EEP', style: TextStyle(color: Color(0xff306dc5))),
-        Text('● Science', style: TextStyle(color: Color(0xff23815a))),
-        Text('● Performance Arts', style: TextStyle(color: Color(0xffb9652c)))
-      ]),
+      if (!widget.phone || widget.lessons.isNotEmpty)
+        const Wrap(spacing: 18, children: [
+          Text('● EEP', style: TextStyle(color: Color(0xff306dc5))),
+          Text('● Science', style: TextStyle(color: Color(0xff23815a))),
+          Text('● Performance Arts', style: TextStyle(color: Color(0xffb9652c)))
+        ]),
       const SizedBox(height: 12),
       if (widget.lessons.isEmpty) ...[
         if (widget.phone)
@@ -522,13 +569,15 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
               child: const Text('Import timetable'),
             ),
           )
-        else const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-                'Import and confirm a timetable to see your teaching periods here.'))
+        else
+          const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                  'Import and confirm a timetable to see your teaching periods here.'))
       ] else if (widget.todayView) ...[
-        if (!widget.phone) Text('${widget.date.day}/${widget.date.month}/${widget.date.year}',
-            style: Theme.of(context).textTheme.titleMedium),
+        if (!widget.phone)
+          Text('${widget.date.day}/${widget.date.month}/${widget.date.year}',
+              style: Theme.of(context).textTheme.titleMedium),
         if (sameDay && next == null && widget.lessons.isNotEmpty)
           Builder(builder: (context) {
             final upcoming =
@@ -564,7 +613,9 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                               : const Color(0xFFF6F9FC),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: Theme.of(context).dividerColor.withValues(alpha: .35),
+                            color: Theme.of(context)
+                                .dividerColor
+                                .withValues(alpha: .35),
                           ),
                         ),
                         child: Row(children: [
@@ -631,11 +682,9 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                                                                     context)
                                                                 .textTheme
                                                                 .labelSmall))),
-                                              for (final block
-                                                  in blocks.where(
-                                                      (b) =>
-                                                          b.first.dayOfWeek ==
-                                                          day))
+                                              for (final block in blocks.where(
+                                                  (b) =>
+                                                      b.first.dayOfWeek == day))
                                                 Positioned(
                                                     top: (block.first
                                                                 .startMinutes -

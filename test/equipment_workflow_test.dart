@@ -61,6 +61,19 @@ Student _makeStudent(String id, String first, String last, String classId) {
   );
 }
 
+class _PreviewRoster extends StudentService {
+  int requests = 0;
+  List<Student> _fixture = [];
+  @override
+  List<Student> get students => _fixture;
+  @override
+  Future<void> loadStudents(String classId) async {
+    requests++;
+    _fixture = [_makeStudent('sample', 'Sample', 'Pupil', classId)];
+    notifyListeners();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -68,7 +81,67 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  group('Phase 4 Equipment Centre — Teacher-First Flow, Shared Periods 7 & 8 & Gates',
+  test('collect into teacher custody, then assign only in the booked class',
+      () async {
+    final service = EquipmentService();
+    final booking = service
+        .reserveEquipment(
+          teacherId: 'teacher-a',
+          teacherName: 'Teacher A',
+          classId: 'sample-a',
+          className: 'Sample A',
+          dateKey: '2026-12-09',
+          period: 3,
+          type: EquipmentType.ipad,
+          quantity: 1,
+        )
+        .booking!;
+    expect(
+        service
+            .checkoutDeviceToBooking(
+              bookingId: booking.bookingId,
+              qrOrDeviceInput: 'IPAD-01',
+              actorTeacherId: 'teacher-b',
+              actorTeacherName: 'Teacher B',
+            )
+            .ok,
+        isFalse);
+    final pickup = service.checkoutDeviceToBooking(
+      bookingId: booking.bookingId,
+      qrOrDeviceInput: 'IPAD-01',
+      actorTeacherId: 'teacher-a',
+      actorTeacherName: 'Teacher A',
+    );
+    expect(pickup.ok, isTrue);
+    expect(pickup.item!.assignedTeacherId, 'teacher-a');
+    expect(pickup.item!.leadStudentId, isNull);
+    expect(pickup.booking!.studentAssignments, isEmpty);
+    expect(
+        service
+            .assignCollectedDevice(
+              bookingId: booking.bookingId,
+              deviceId: 'IPAD-01',
+              student: _makeStudent('wrong', 'Wrong', 'Class', 'sample-b'),
+              actorTeacherId: 'teacher-a',
+              actorTeacherName: 'Teacher A',
+            )
+            .ok,
+        isFalse);
+    final assigned = service.assignCollectedDevice(
+      bookingId: booking.bookingId,
+      deviceId: 'IPAD-01',
+      student: _makeStudent('right', 'Sample', 'Pupil', 'sample-a'),
+      actorTeacherId: 'teacher-a',
+      actorTeacherName: 'Teacher A',
+    );
+    expect(assigned.ok, isTrue);
+    expect(assigned.item!.leadStudentId, 'right');
+    expect(service.history.any((event) => event.action == 'assigned_in_class'),
+        isTrue);
+  });
+
+  group(
+      'Phase 4 Equipment Centre — Teacher-First Flow, Shared Periods 7 & 8 & Gates',
       () {
     test(
         'two fictional teachers sharing Periods 7 & 8 never displace confirmed bookings, QR holds zero PII, and locked return quarantines until IT repair',
@@ -266,7 +339,7 @@ void main() {
             updatedAt: DateTime(2026, 9, 1),
           ),
         );
-        final studentService = StudentService();
+        final studentService = _PreviewRoster();
         final equipmentService = EquipmentService();
 
         addTearDown(() {
@@ -301,8 +374,10 @@ void main() {
         // First screen shows Simulated notice + 8 periods + selected Period 7.
         expect(find.textContaining('Simulated demo equipment pool'),
             findsOneWidget);
-        expect(find.byKey(const ValueKey('equipment-period-7')), findsOneWidget);
-        expect(find.byKey(const ValueKey('equipment-period-8')), findsOneWidget);
+        expect(
+            find.byKey(const ValueKey('equipment-period-7')), findsOneWidget);
+        expect(
+            find.byKey(const ValueKey('equipment-period-8')), findsOneWidget);
         expect(find.textContaining('48 iPads · 15 Laptops'), findsWidgets);
 
         // Step 1: Reserve directly -> automatically transitions into Step 2 (Collect)!
@@ -315,7 +390,8 @@ void main() {
             findsOneWidget);
 
         // Step 2: Camera scanner fallback dialog -> pick IPAD-01 -> Collect.
-        final cameraBtn = find.byKey(const ValueKey('equipment-camera-scan-btn'));
+        final cameraBtn =
+            find.byKey(const ValueKey('equipment-camera-scan-btn'));
         await tester.ensureVisible(cameraBtn);
         await tester.tap(cameraBtn);
         await tester.pumpAndSettle();
@@ -325,14 +401,35 @@ void main() {
         await tester.tap(simChip);
         await tester.pumpAndSettle();
 
-        final checkoutBtn = find.byKey(const ValueKey('equipment-checkout-btn'));
+        final checkoutBtn =
+            find.byKey(const ValueKey('equipment-checkout-btn'));
         await tester.ensureVisible(checkoutBtn);
         await tester.tap(checkoutBtn);
         await tester.pumpAndSettle();
-        expect(find.textContaining('iPad 01 checked out'), findsOneWidget);
+        expect(find.textContaining('iPad 01 collected'), findsOneWidget);
+        expect(studentService.requests, 0);
+        expect(equipmentService.bookings.single.studentAssignments, isEmpty);
+        expect(find.byKey(const ValueKey('equipment-assign-IPAD-01')),
+            findsNothing);
+
+        final assign = find.byKey(const ValueKey('equipment-step-assign'));
+        await tester.ensureVisible(assign);
+        await tester.tap(assign);
+        await tester.pumpAndSettle();
+        expect(studentService.requests, 1);
+        final student = find.byKey(const ValueKey('equipment-assign-IPAD-01'));
+        await tester.ensureVisible(student);
+        await tester.tap(student);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sample Pupil').last);
+        await tester.pumpAndSettle();
+        expect(
+            equipmentService
+                .bookings.single.studentAssignments['IPAD-01']?.studentId,
+            'sample');
 
         // Switch directly to Step 3 Return -> required slot & progress ("0 of 1 returned") visible.
-        final goReturnBtn = find.byKey(const ValueKey('equipment-go-return-btn'));
+        final goReturnBtn = find.byKey(const ValueKey('equipment-step-return'));
         await tester.ensureVisible(goReturnBtn);
         await tester.tap(goReturnBtn);
         await tester.pumpAndSettle();
@@ -374,16 +471,18 @@ void main() {
         await tester.ensureVisible(repairBtn);
         await tester.tap(repairBtn);
         await tester.pumpAndSettle();
-        expect(equipmentService.functionalCapacityForType(EquipmentType.ipad), 48);
+        expect(
+            equipmentService.functionalCapacityForType(EquipmentType.ipad), 48);
       });
     }
 
     testWidgets(
         'Production build blocks EquipmentSurface direct access, Planner shortcut, and QuickNavigator entry',
         (tester) async {
-      final auth = _FakeEquipmentAuth(_makeUser('teacher-prod', 'Prod Teacher'));
+      final auth =
+          _FakeEquipmentAuth(_makeUser('teacher-prod', 'Prod Teacher'));
       final classService = ClassService();
-      final studentService = StudentService();
+      final studentService = _PreviewRoster();
       final equipmentService = EquipmentService();
 
       addTearDown(() {
@@ -398,7 +497,8 @@ void main() {
           QuickNavigatorRegistry.all.map((d) => d.id),
           isNot(contains(QuickNavigatorId.equipment)),
         );
-        expect(AppRouter.postAuthDestination(AppRoutes.osEquipment), AppRoutes.osHome);
+        expect(AppRouter.postAuthDestination(AppRoutes.osEquipment),
+            AppRoutes.osHome);
 
         await tester.pumpWidget(
           MultiProvider(
@@ -419,7 +519,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('equipment-production-blocked')),
             findsOneWidget);
-        expect(find.byKey(const ValueKey('equipment-reserve-btn')), findsNothing);
+        expect(
+            find.byKey(const ValueKey('equipment-reserve-btn')), findsNothing);
       }
     });
   });
