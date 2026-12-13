@@ -2,17 +2,31 @@
 // verifying G01-G06 and P01-P07 against firestore.staging.rules with
 // gradingPeriodBooks/** kept `allow write: if false` for clients.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { participationEmulatorConfig } from './participation-emulator-guard.mjs';
 
-const withHttp = (v) => (v.startsWith('http://') || v.startsWith('https://') ? v : `http://${v}`);
-const PROJECT_ID = process.env.GRADEFLOW_EMULATOR_PROJECT || 'demo-gradeflow-v2-staging';
-const AUTH_HOST = withHttp(process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.AUTH_EMULATOR_HOST || '127.0.0.1:19099');
-const FS_HOST = withHttp(process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18180');
-const FN_HOST = withHttp(process.env.FUNCTIONS_EMULATOR_HOST || '127.0.0.1:15001');
+const config = participationEmulatorConfig();
+const PROJECT_ID = config.project;
+const AUTH_HOST = config.auth;
+const FS_HOST = config.firestore;
+const FN_HOST = config.functions;
 const FS_BASE = `${FS_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const OWNER_HEADERS = {
   Authorization: 'Bearer owner',
   'Content-Type': 'application/json',
 };
+
+// Drain even status-only denial responses so undici does not retain their
+// sockets after the final assertion. Bound local requests to fail promptly.
+async function fetch(url, options = {}) {
+  const response = await globalThis.fetch(url, {
+    ...options, signal: AbortSignal.timeout(30_000),
+  });
+  const body = await response.arrayBuffer();
+  return new Response([204, 205, 304].includes(response.status) ? null : body, {
+    status: response.status, headers: response.headers,
+  });
+}
 
 function str(v) { return { stringValue: String(v) }; }
 function bool(v) { return { booleanValue: Boolean(v) }; }
@@ -116,11 +130,15 @@ async function callFn(name, payload, token) {
   return { status: res.status, body };
 }
 
+const fixturePaths = [];
+async function runRegression() {
 const now = new Date().toISOString();
 const stamp = Date.now();
 const teacherA = await createAuthUser(`gp-teacher-a.${stamp}@example.invalid`);
 const teacherB = await createAuthUser(`gp-teacher-b.${stamp}@example.invalid`);
 const classId = `cls-${stamp}`;
+fixturePaths.push(`users/${teacherA.uid}/classes/${classId}`,
+  `gradingPeriodBooks/${teacherA.uid}/classes/${classId}`);
 
 // Seed Teacher A's live-shaped class, roster, custom weights, assessments, scores, and exam.
 await adminSetDoc(`users/${teacherA.uid}/classes/${classId}`, {
@@ -235,7 +253,7 @@ const rollReq = {
   label: 'Term 2',
   operationId: 'op-roll-1',
   expectedRevision: 0,
-  at: '2026-12-03T01:00:00.000Z',
+  at: new Date().toISOString(),
   weights: null,
 };
 const roll1 = await callFn('rolloverGradingPeriod', rollReq, teacherA.token);
@@ -291,7 +309,7 @@ assert.equal(updSealed.status, 409);
 console.log('PASS 5: active period saves cleanly while archived period remains immutable');
 
 // 6. Participation Cloud Function records start/deduct/undo, projects score, and survives active-period edits.
-const startRes = await callFn('recordClassroomParticipation', {
+const startRequest = {
   kind: 'start',
   classId,
   periodId: 'term-2',
@@ -300,10 +318,40 @@ const startRes = await callFn('recordClassroomParticipation', {
   at: '2026-12-03T02:00:00.000Z',
   expectedRevision: 2,
   operationId: 'part-start-1',
-}, teacherA.token);
+};
+const startRes = await callFn('recordClassroomParticipation', startRequest, teacherA.token);
 assert.equal(startRes.status, 200, JSON.stringify(startRes.body));
+assert.equal(startRes.body.result.replayed, false);
+assert.equal(startRes.body.result.receipt.operationId, 'part-start-1');
+assert.equal(startRes.body.result.receipt.revision, 3);
+const receiptId = createHash('sha256').update(JSON.stringify('part-start-1')).digest('hex');
+const startReceipt = await (await adminGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/participationReceipts/${receiptId}`)).json();
+assert.equal(startReceipt.fields.operationId.stringValue, 'part-start-1');
+const startReplay = await callFn('recordClassroomParticipation', startRequest, teacherA.token);
+assert.equal(startReplay.status, 200, JSON.stringify(startReplay.body));
+assert.equal(startReplay.body.result.replayed, true);
+assert.deepEqual(startReplay.body.result.receipt, startRes.body.result.receipt);
 
-const deductRes = await callFn('recordClassroomParticipation', {
+async function readParticipation(expectedScore, expectedEvents) {
+  const response = await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/term-2`, teacherA.token);
+  assert.equal(response.status, 200);
+  const doc = await response.json();
+  const ds = JSON.parse(doc.fields.datasetJson.stringValue);
+  const participation = JSON.parse(ds.participationJson);
+  const ledger = JSON.parse(participation.lessons[0]);
+  assert.equal(ledger.scope.occurrence, 'lesson-1');
+  assert.equal(ledger.events.length, expectedEvents);
+  const binding = participation.bindings[0];
+  assert.equal(binding.scores.s1, expectedScore);
+  assert.equal(binding.scores.s2, 100);
+  assert.equal(ds.scores.find((s) => s.gradeItemId === binding.assessment && s.studentId === 's1')?.score, expectedScore);
+  assert.equal(ds.scores.find((s) => s.gradeItemId === 'term-2:quiz:1' && s.studentId === 's1')?.score, 92);
+  return ds;
+}
+// Starting a lesson is an operation receipt, not a behaviour incident.
+await readParticipation(100, 0);
+
+const deductRequest = {
   kind: 'deduct',
   classId,
   periodId: 'term-2',
@@ -314,8 +362,27 @@ const deductRes = await callFn('recordClassroomParticipation', {
   operationId: 'part-ded-1',
   studentId: 's1',
   reason: 'eating',
-}, teacherA.token);
+};
+const deductRes = await callFn('recordClassroomParticipation', deductRequest, teacherA.token);
 assert.equal(deductRes.status, 200, JSON.stringify(deductRes.body));
+await readParticipation(90, 1);
+// A fresh sign-in and repository GET must recover the committed mark.
+const signIn = await fetch(`${AUTH_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-api-key`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email: `gp-teacher-a.${stamp}@example.invalid`, password: 'SyntheticTestPassword!1', returnSecureToken: true }),
+});
+assert.equal(signIn.status, 200);
+teacherA.token = (await signIn.json()).idToken;
+await readParticipation(90, 1);
+const deductReplay = await callFn('recordClassroomParticipation', deductRequest, teacherA.token);
+assert.equal(deductReplay.status, 200);
+assert.equal(deductReplay.body.result.replayed, true);
+assert.deepEqual(deductReplay.body.result.receipt, deductRes.body.result.receipt);
+assert.equal((await callFn('recordClassroomParticipation', { ...deductRequest, reason: 'sleeping' }, teacherA.token)).status, 409);
+assert.equal((await callFn('recordClassroomParticipation', { ...deductRequest, operationId: 'stale-deduction' }, teacherA.token)).status, 409);
+assert.equal((await callFn('recordClassroomParticipation', deductRequest, teacherB.token)).status, 403);
+assert.equal((await callFn('recordClassroomParticipation', deductRequest, null)).status, 401);
+await readParticipation(90, 1);
 
 const undoRes = await callFn('recordClassroomParticipation', {
   kind: 'undo',
@@ -330,6 +397,12 @@ const undoRes = await callFn('recordClassroomParticipation', {
   targetOperationId: 'part-ded-1',
 }, teacherA.token);
 assert.equal(undoRes.status, 200, JSON.stringify(undoRes.body));
+await readParticipation(100, 2);
+const archiveAfterParticipation = await (await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/period-initial`, teacherA.token)).json();
+assert.deepEqual(JSON.parse(archiveAfterParticipation.fields.datasetJson.stringValue), sealed.dataset);
+assert.equal(JSON.parse(archiveAfterParticipation.fields.resultsJson.stringValue).s1.finalGrade, 85);
+assert.equal(JSON.parse(archiveAfterParticipation.fields.resultsJson.stringValue).s2.finalGrade, null);
+console.log('PASS 6a: start receipt/replay, empty incident history, 100 → 90 → fresh sign-in → undo 100; quiz and sealed vault unchanged');
 
 // Client updateActiveGradingPeriod attempting to drop participationJson must preserve server history.
 const stripAttempt = await callFn('updateActiveGradingPeriod', {
@@ -388,10 +461,16 @@ const backup = {
   bookDoc: await (await adminGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}`)).json(),
   periods: await adminList(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods`),
   operations: await adminList(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/operations`),
+  participationReceipts: await adminList(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/participationReceipts`),
 };
 assert.equal(backup.periods.length, 2);
 assert.ok(backup.operations.length >= 2);
+assert.equal(backup.participationReceipts.length, 10);
 const docRelPath = (fullName) => fullName.split('/documents/')[1];
+for (const d of backup.participationReceipts) {
+  assert.equal((await adminDelete(docRelPath(d.name))).status, 200);
+}
+assert.equal((await adminGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/participationReceipts/${receiptId}`)).status, 404);
 for (const d of backup.operations) {
   assert.equal((await adminDelete(docRelPath(d.name))).status, 200);
 }
@@ -410,6 +489,9 @@ for (const d of backup.periods) {
 for (const d of backup.operations) {
   await adminSetDoc(docRelPath(d.name), d.fields);
 }
+for (const d of backup.participationReceipts) {
+  await adminSetDoc(docRelPath(d.name), d.fields);
+}
 
 const restoredInitial = await (await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/period-initial`, teacherA.token)).json();
 assert.deepEqual(restoredInitial.fields, backup.periods.find((p) => p.name.endsWith('/period-initial')).fields);
@@ -418,9 +500,38 @@ assert.deepEqual(restoredTerm2.fields, backup.periods.find((p) => p.name.endsWit
 const replayAfterRestore = await callFn('rolloverGradingPeriod', rollReq, teacherA.token);
 assert.equal(replayAfterRestore.status, 200);
 assert.equal(replayAfterRestore.body.result.replayed, true);
+const participationReplayAfterRestore = await callFn('recordClassroomParticipation', deductRequest, teacherA.token);
+assert.equal(participationReplayAfterRestore.status, 200);
+assert.equal(participationReplayAfterRestore.body.result.replayed, true);
+assert.deepEqual(participationReplayAfterRestore.body.result.receipt, deductRes.body.result.receipt);
+const afterReplay = await (await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/term-2`, teacherA.token)).json();
+assert.deepEqual(afterReplay.fields, restoredTerm2.fields);
 console.log('PASS 6c: backup/wipe/restore preserves 100% period, participation, and op replay parity');
 
 // 7. Deleting the live class doc does NOT delete sealed archives; teacher retains read access.
 assert.equal((await fsDelete(`users/${teacherA.uid}/classes/${classId}`, teacherA.token)).status, 200);
 assert.equal((await fsGet(`gradingPeriodBooks/${teacherA.uid}/classes/${classId}/periods/period-initial`, teacherA.token)).status, 200);
 console.log('PASS 7: archived grading period survives class deletion');
+}
+
+// Always clean the isolated project, even when an assertion fails mid-command.
+try {
+  await runRegression();
+} finally {
+  const responses = await Promise.all([
+    fetch(`${FS_HOST}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: 'DELETE' }),
+    fetch(`${AUTH_HOST}/emulator/v1/projects/${PROJECT_ID}/accounts`, { method: 'DELETE' }),
+  ]);
+  for (const response of responses) assert.equal(response.status, 200, 'Isolated emulator cleanup failed');
+  const accounts = await (await fetch(`${AUTH_HOST}/emulator/v1/projects/${PROJECT_ID}/accounts`)).json();
+  assert.equal((accounts.users || []).length, 0);
+  assert.equal((await adminList('users')).length, 0);
+  assert.equal((await adminList('gradingPeriodBooks')).length, 0);
+  for (const path of fixturePaths) {
+    assert.equal((await adminGet(path)).status, 404);
+    for (const collection of ['periods', 'operations', 'participationReceipts', 'students', 'gradeItems', 'categories', 'exams']) {
+      assert.equal((await adminList(`${path}/${collection}`)).length, 0);
+    }
+  }
+  console.log('CLEANUP PASS: isolated emulator documents and Auth users removed');
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "release": "projects/gradeflow-20260113/releases/firebase.storage/gradeflow-20260113.firebasestorage.app",
+    "ruleset": "projects/gradeflow-20260113/rulesets/8288ad45-f3a1-48a6-8bd1-bc3f9568fd7a",
+    "updated": "2026-12-04T06:55:12.785337Z",
+    "sha256": "109014941537bc8e6bf789f822a8f09dac37a8cb25d49acfd4ac8ba050e1be2b",
+    "lines": 30,
+    "matchesStagingSource": true
+  },
+  {
+    "release": "projects/gradeflow-20260113/releases/cloud.firestore",
+    "ruleset": "projects/gradeflow-20260113/rulesets/24c003bf-fddd-4e0b-855e-469f1a11163a",
+    "updated": "2026-12-04T06:55:14.027236Z",
+    "sha256": "087256e3ebd832d749edc4c2917f2003bfe79cca61f1c4c832b2db34f3f5929b",
+    "lines": 353,
+    "matchesStagingSource": true
+  }
+]
