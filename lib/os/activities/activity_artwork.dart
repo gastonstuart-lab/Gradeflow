@@ -1,7 +1,12 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_catalog.dart';
+
+/// Asset path for each Race Arena theme's scenic 1280x720 backdrop.
+String activityRaceBackdropAsset(ActivityRaceTheme theme) =>
+    'assets/images/activities/race_bg_${theme.name}.jpg';
 
 /// Tactile 3D miniature cover art for an activity tile, with a local
 /// procedural CustomPainter fallback when assets are unavailable.
@@ -32,8 +37,9 @@ class ActivityCoverArt extends StatelessWidget {
   }
 }
 
-/// Option C Prize Wheel: brushed-gold LED bezel, glowing chase bulbs,
-/// radial labels with subtle shadow, glossy SPIN medallion, and deflecting pointer.
+/// Option C Prize Wheel: studio stand, warm golden halo, brushed-gold LED bezel,
+/// brass divider pegs, right-side-up outer-aligned labels, glossy SPIN hub,
+/// and a physically deflecting crimson pointer flapper.
 class ActivityWheelPainter extends CustomPainter {
   const ActivityWheelPainter(
     this.labels,
@@ -55,23 +61,65 @@ class ActivityWheelPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (labels.isEmpty) return;
     final c = size.center(Offset.zero);
-    final r = size.shortestSide * 0.45;
+    final r = size.shortestSide * 0.43;
     final rect = Rect.fromCircle(center: c, radius: r);
     final p = Paint()..isAntiAlias = true;
 
-    // Soft ambient shadow under the wheel.
+    // Warm golden ambient aura glow behind the wheel.
+    canvas.drawCircle(
+      c,
+      r + 16,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0x28ffdc72),
+            const Color(0x00ffdc72),
+          ],
+        ).createShader(Rect.fromCircle(center: c, radius: r + 16)),
+    );
+
+    // Grounded studio stand base peeking under the bottom bezel.
+    final standW = r * 0.86;
+    final standTop = c.dy + r * 0.80;
+    final standBot = math.min(size.height - 2.0, c.dy + r + 20.0);
+    if (standBot > standTop + 4) {
+      final neck = Path()
+        ..moveTo(c.dx - standW * 0.32, standTop)
+        ..lineTo(c.dx + standW * 0.32, standTop)
+        ..lineTo(c.dx + standW * 0.46, standBot - 6)
+        ..lineTo(c.dx - standW * 0.46, standBot - 6)
+        ..close();
+      canvas.drawPath(neck, p..color = const Color(0xff102036));
+      final baseRect = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(c.dx, standBot - 3),
+          width: standW,
+          height: 8,
+        ),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(
+        baseRect,
+        Paint()
+          ..shader = const LinearGradient(
+            colors: [Color(0xffb87b22), Color(0xffffe599), Color(0xff7d5119)],
+          ).createShader(baseRect.outerRect),
+      );
+    }
+
+    // Soft drop shadow.
     canvas.drawCircle(
       c.translate(0, 7),
-      r + 12,
+      r + 10,
       Paint()
-        ..color = const Color(0x4D040D19)
+        ..color = const Color(0x55040d19)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
     );
 
-    // Outer dark housing behind the metallic bezel.
+    // Outer housing behind bezel.
     canvas.drawCircle(c, r + 9, p..color = const Color(0xff132238));
 
-    // Coloured slices with multi-stop radial gradients and crisp dividers.
+    // Coloured slices with multi-stop radial gradients and right-side-up labels.
     final sweep = math.pi * 2 / labels.length;
     for (var i = 0; i < labels.length; i++) {
       final start = angle + i * sweep;
@@ -85,11 +133,11 @@ class ActivityWheelPainter extends CustomPainter {
           ..isAntiAlias = true
           ..shader = RadialGradient(
             colors: [
-              Color.lerp(baseColor, Colors.white, 0.18)!,
+              Color.lerp(baseColor, Colors.white, 0.20)!,
               baseColor,
-              Color.lerp(baseColor, Colors.black, 0.26)!,
+              Color.lerp(baseColor, Colors.black, 0.28)!,
             ],
-            stops: const [0.0, 0.62, 1.0],
+            stops: const [0.0, 0.60, 1.0],
           ).createShader(rect),
       );
       canvas.drawLine(
@@ -100,31 +148,49 @@ class ActivityWheelPainter extends CustomPainter {
           ..strokeWidth = 1.6,
       );
 
-      // Radial label with subtle shadow for high legibility on projectors.
-      canvas.save();
-      canvas.translate(c.dx, c.dy);
-      canvas.rotate(start + sweep / 2);
+      // Place labels across the outer 64% of each slice, flipped on the left
+      // hemisphere so every student name reads right-side up.
+      final mid = start + sweep / 2;
+      final flip = math.cos(mid) < 0;
       final fontSize = labels.length > 18
-          ? 10.0
+          ? 11.5
           : labels.length > 12
-              ? 12.5
-              : 15.0;
-      final labelStyle = TextStyle(
-        color: Colors.white,
-        fontFamily: appFontFamily,
-        fontWeight: FontWeight.w800,
-        fontSize: fontSize,
-        shadows: const [
-          Shadow(color: Color(0x9906101d), blurRadius: 4, offset: Offset(0, 1)),
-        ],
-      );
+              ? 14.5
+              : 17.5;
       final text = TextPainter(
-        text: TextSpan(text: labels[i], style: labelStyle),
+        text: TextSpan(
+          text: labels[i],
+          style: TextStyle(
+            color: Colors.white,
+            fontFamily: appFontFamily,
+            fontWeight: FontWeight.w800,
+            fontSize: fontSize,
+            shadows: const [
+              Shadow(
+                color: Color(0xb306101d),
+                blurRadius: 4,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+        ),
         maxLines: 1,
         ellipsis: '…',
         textDirection: TextDirection.ltr,
-      )..layout(maxWidth: r * 0.62);
-      text.paint(canvas, Offset(r * 0.27, -text.height / 2));
+      )..layout(maxWidth: r * 0.56);
+
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      if (flip) {
+        canvas.rotate(mid + math.pi);
+        text.paint(canvas, Offset(-r * 0.89, -text.height / 2));
+      } else {
+        canvas.rotate(mid);
+        text.paint(
+          canvas,
+          Offset(r * 0.89 - text.width, -text.height / 2),
+        );
+      }
       text.dispose();
       canvas.restore();
     }
@@ -159,14 +225,22 @@ class ActivityWheelPainter extends CustomPainter {
         ..strokeWidth = 1.8,
     );
 
-    // Subtle glass specular arc on upper-left quadrant.
+    // Physical brass divider pegs at every slice boundary.
+    for (var i = 0; i < labels.length; i++) {
+      final pegAngle = angle + i * sweep;
+      final pegPos = c + Offset(math.cos(pegAngle) * (r - 2), math.sin(pegAngle) * (r - 2));
+      canvas.drawCircle(pegPos, 3.3, Paint()..color = const Color(0xff52360e));
+      canvas.drawCircle(pegPos, 2.3, Paint()..color = const Color(0xffffe9a6));
+    }
+
+    // Subtle glass specular arc.
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r - 8),
       math.pi * 1.06,
       math.pi * 0.58,
       false,
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.30)
+        ..color = Colors.white.withValues(alpha: 0.26)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round,
@@ -182,7 +256,7 @@ class ActivityWheelPainter extends CustomPainter {
       if (lit) {
         canvas.drawCircle(
           point,
-          4.8,
+          5.0,
           Paint()
             ..color = const Color(0x66ffe89e)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
@@ -212,7 +286,7 @@ class ActivityWheelPainter extends CustomPainter {
       Paint()
         ..color = const Color(0xffffe291)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
+        ..strokeWidth = 2.2,
     );
 
     if (r * 0.17 > 18) {
@@ -236,18 +310,18 @@ class ActivityWheelPainter extends CustomPainter {
       spinLabel.dispose();
     }
 
-    // Sculpted crimson-and-gold top pointer flapper that physically tilts on divider ticks.
+    // Sculpted crimson-and-gold top pointer flapper that tilts on divider ticks.
     double flapperTilt = 0.0;
     if (spinning && sweep > 0) {
       final normalized = ((-math.pi / 2 - angle) % sweep) / sweep;
       if (normalized < 0.28) {
-        flapperTilt = -0.34 * (1.0 - normalized / 0.28);
+        flapperTilt = -0.36 * (1.0 - normalized / 0.28);
       } else if (normalized > 0.88) {
-        flapperTilt = -0.16 * ((normalized - 0.88) / 0.12);
+        flapperTilt = -0.18 * ((normalized - 0.88) / 0.12);
       }
     }
 
-    final anchor = Offset(c.dx, c.dy - r - 11);
+    final anchor = Offset(c.dx, c.dy - r - 12);
     canvas.save();
     canvas.translate(anchor.dx, anchor.dy);
     canvas.rotate(flapperTilt);
@@ -255,7 +329,7 @@ class ActivityWheelPainter extends CustomPainter {
     final pointer = Path()
       ..moveTo(-14, 0)
       ..lineTo(14, 0)
-      ..quadraticBezierTo(12, 11, 0, 29)
+      ..quadraticBezierTo(12, 11, 0, 30)
       ..quadraticBezierTo(-12, 11, -14, 0)
       ..close();
     canvas.drawPath(
@@ -269,7 +343,7 @@ class ActivityWheelPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [Color(0xfff05264), Color(0xffb82339)],
-        ).createShader(const Rect.fromLTWH(-14, 0, 28, 29)),
+        ).createShader(const Rect.fromLTWH(-14, 0, 28, 30)),
     );
     canvas.drawPath(
       pointer,
@@ -671,7 +745,6 @@ class ActivityCelebrationPainter extends CustomPainter {
     final p = Paint()..isAntiAlias = true;
     for (var i = 0; i < 84; i++) {
       final rawX = random.nextDouble();
-      // Keep the center 48% strictly clear for crisp winner readability.
       if (rawX > 0.26 && rawX < 0.74) continue;
       final x = rawX * size.width;
       final y = (random.nextDouble() * size.height * 0.78 +
@@ -685,7 +758,6 @@ class ActivityCelebrationPainter extends CustomPainter {
       canvas.translate(x, y);
       canvas.rotate(random.nextDouble() * 6 + progress * 2.4);
       if (i % 4 == 0) {
-        // Diamond sparkle
         final star = Path()
           ..moveTo(0, -4.5)
           ..lineTo(3.5, 0)
@@ -694,7 +766,6 @@ class ActivityCelebrationPainter extends CustomPainter {
           ..close();
         canvas.drawPath(star, p);
       } else {
-        // Confetti ribbon
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             const Rect.fromLTWH(-4, -2, 8, 4),
@@ -712,6 +783,7 @@ class ActivityCelebrationPainter extends CustomPainter {
       oldDelegate.progress != progress;
 }
 
+/// 3D crimson-enamel bevelled die with corner specular highlight & recessed ivory pips.
 class ActivityDiceFacePainter extends CustomPainter {
   const ActivityDiceFacePainter(this.value);
 
@@ -721,30 +793,54 @@ class ActivityDiceFacePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final p = Paint()..isAntiAlias = true;
     final face = Rect.fromLTWH(
-      size.width * 0.12,
+      size.width * 0.11,
       size.height * 0.08,
-      size.width * 0.76,
-      size.height * 0.76,
+      size.width * 0.78,
+      size.height * 0.78,
     );
-    final shadow = RRect.fromRectAndRadius(
-      face.shift(Offset(0, size.height * 0.08)),
-      const Radius.circular(20),
-    );
-    canvas.drawRRect(shadow, p..color = const Color(0xff8e222e));
+    // Ambient shadow
     canvas.drawRRect(
-      RRect.fromRectAndRadius(face, const Radius.circular(20)),
+      RRect.fromRectAndRadius(
+        face.shift(Offset(0, size.height * 0.10)),
+        const Radius.circular(24),
+      ),
+      Paint()
+        ..color = const Color(0x55040b16)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+    // 3D bottom lip
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        face.shift(Offset(0, size.height * 0.07)),
+        const Radius.circular(22),
+      ),
+      p..color = const Color(0xff7d1924),
+    );
+    // Main crimson enamel face
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(face, const Radius.circular(22)),
       p
         ..shader = const LinearGradient(
-          colors: [Color(0xffff6371), Color(0xffcc2e3d), Color(0xff9b1f2b)],
+          colors: [Color(0xffff7582), Color(0xffd62e3e), Color(0xff9b1b28)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ).createShader(face),
     );
     p.shader = null;
+    // Corner specular highlight
+    canvas.drawOval(
+      Rect.fromLTWH(
+        face.left + face.width * 0.09,
+        face.top + face.height * 0.07,
+        face.width * 0.42,
+        face.height * 0.18,
+      ),
+      p..color = Colors.white.withValues(alpha: 0.16),
+    );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(face.deflate(1.5), const Radius.circular(19)),
+      RRect.fromRectAndRadius(face.deflate(1.5), const Radius.circular(20)),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.25)
+        ..color = Colors.white.withValues(alpha: 0.28)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6,
     );
@@ -759,13 +855,13 @@ class ActivityDiceFacePainter extends CustomPainter {
     ];
     for (final dot in points) {
       canvas.drawCircle(
-        dot.translate(0, 1),
-        face.width * 0.08,
-        p..color = const Color(0x44000000),
+        dot.translate(0, 1.4),
+        face.width * 0.085,
+        p..color = const Color(0x55000000),
       );
       canvas.drawCircle(
         dot,
-        face.width * 0.075,
+        face.width * 0.078,
         p..color = const Color(0xfffff9ef),
       );
     }
@@ -810,50 +906,7 @@ class ActivityArtwork extends CustomPainter {
     p.shader = null;
     final c = size.center(Offset.zero);
     final r = math.min(size.height * 0.43, size.width * 0.27);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.10, -0.55),
-          radius: 1.15,
-          colors: [
-            Colors.white.withValues(alpha: 0.18),
-            Colors.transparent,
-            Colors.black.withValues(alpha: 0.22),
-          ],
-          stops: const [0.0, 0.48, 1.0],
-        ).createShader(rect),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(c.dx, c.dy + r * 0.88),
-        width: r * 3.8,
-        height: r * 0.28,
-      ),
-      p..color = const Color(0x33091422),
-    );
-
     if (activity == ActivityKind.wheel) {
-      canvas.drawCircle(c.translate(0, 2), r + 3, p..color = const Color(0xff16263f));
-      for (var i = 0; i < 8; i++) {
-        final color = activityPalette[i % activityPalette.length];
-        final circle = Rect.fromCircle(center: c, radius: r);
-        canvas.drawArc(
-          circle,
-          i * math.pi / 4,
-          math.pi / 4,
-          true,
-          p
-            ..shader = RadialGradient(
-              colors: [
-                Color.lerp(color, Colors.white, 0.3)!,
-                color,
-                Color.lerp(color, Colors.black, 0.22)!,
-              ],
-            ).createShader(circle),
-        );
-        p.shader = null;
-      }
       canvas.drawCircle(
         c,
         r,
@@ -877,120 +930,8 @@ class ActivityArtwork extends CustomPainter {
             .paint(canvas, Size(w, h));
         canvas.restore();
       }
-    } else if (activity == ActivityKind.teams || activity == ActivityKind.pairs) {
-      final count = activity == ActivityKind.pairs ? 2 : 3;
-      for (var i = 0; i < count; i++) {
-        final x = c.dx + (i - (count - 1) / 2) * r * 1.08;
-        final color = const [
-          Color(0xff9de7d5),
-          Color(0xffffe291),
-          Color(0xffa4c7ff),
-        ][i];
-        final body = Rect.fromCenter(
-          center: Offset(x, c.dy + r * 0.32),
-          width: r * 0.91,
-          height: r * 0.93,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(body, Radius.circular(r * 0.34)),
-          p..color = color,
-        );
-        canvas.drawCircle(Offset(x, c.dy - r * 0.48), r * 0.37, p);
-      }
-    } else if (activity == ActivityKind.scores) {
-      final cup = Rect.fromCenter(
-        center: c.translate(0, -r * 0.19),
-        width: r * 1.05,
-        height: r * 0.95,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(cup, Radius.circular(r * 0.28)),
-        p..color = const Color(0xffffdf84),
-      );
-      canvas.drawRect(
-        Rect.fromCenter(
-          center: c.translate(0, r * 0.42),
-          width: r * 0.25,
-          height: r * 0.45,
-        ),
-        p..color = const Color(0xffdba646),
-      );
-    } else if (activity == ActivityKind.order) {
-      for (var i = 0; i < 3; i++) {
-        final y = c.dy + (i - 1) * r * 0.52;
-        canvas.drawCircle(
-          Offset(c.dx - r * 0.8, y),
-          r * 0.17,
-          p..color = const Color(0xffffdf84),
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(c.dx - r * 0.47, y - r * 0.12, r * (1.5 - i * 0.22), r * 0.24),
-            const Radius.circular(4),
-          ),
-          p..color = const Color(0xffd9e7fb),
-        );
-      }
-    } else if (activity == ActivityKind.mystery) {
-      final box = Rect.fromCenter(
-        center: c.translate(0, r * 0.12),
-        width: r * 1.6,
-        height: r * 1.26,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(box, const Radius.circular(6)),
-        p..color = const Color(0xffd996cc),
-      );
-      canvas.drawRect(
-        Rect.fromCenter(center: box.center, width: r * 0.29, height: box.height),
-        p..color = const Color(0xffffdf84),
-      );
-    } else if (activity == ActivityKind.quiz) {
-      for (var i = 0; i < 4; i++) {
-        final x = c.dx + (i % 2 == 0 ? -1 : 1) * r * 0.62;
-        final y = c.dy + (i < 2 ? -1 : 1) * r * 0.47;
-        final card = Rect.fromCenter(
-          center: Offset(x, y),
-          width: r * 1.12,
-          height: r * 0.78,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(card, const Radius.circular(4)),
-          p..color = activityPalette[i],
-        );
-      }
-    } else if (activity == ActivityKind.draw) {
-      for (var i = 0; i < 3; i++) {
-        canvas.save();
-        canvas.translate(c.dx + (i - 1) * r * 0.53, c.dy);
-        canvas.rotate((i - 1) * 0.18);
-        final ticket = Rect.fromCenter(
-          center: Offset.zero,
-          width: r * 0.98,
-          height: r * 1.42,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(ticket, const Radius.circular(5)),
-          p
-            ..color = const [
-              Color(0xffd5b8ff),
-              Color(0xffffdf84),
-              Color(0xff9de7d5),
-            ][i],
-        );
-        canvas.restore();
-      }
     } else {
-      canvas.save();
-      canvas.translate(c.dx - r * 1.13, c.dy - r * 0.8);
-      canvas.rotate(-0.13);
-      ActivityDiceFacePainter(5).paint(canvas, Size(r * 1.62, r * 1.62));
-      canvas.restore();
-      canvas.drawCircle(
-        c.translate(r * 0.65, -2),
-        r * 0.63,
-        p..color = const Color(0xffffdf84),
-      );
+      canvas.drawCircle(c, r * 0.45, p..color = const Color(0x44ffffff));
     }
   }
 
@@ -999,9 +940,9 @@ class ActivityArtwork extends CustomPainter {
       oldDelegate.activity != activity;
 }
 
-/// Option A Scenic Racecourse: multi-layer parallax riverbanks, floodlit
-/// Grand Prix asphalt, or cosmic Space Sprint nebula with animated trails
-/// and frosted student name pills.
+/// Option A Scenic Racecourse: paints the rich 1280x720 scenic backdrop (with
+/// procedural fallback), animated sparkles/streams, vector star leader badge,
+/// foaming wakes/trails, and frosted student name pills.
 class ActivityCoursePainter extends CustomPainter {
   const ActivityCoursePainter(
     this.theme,
@@ -1009,8 +950,9 @@ class ActivityCoursePainter extends CustomPainter {
     this.positions,
     this.progress,
     this.leader,
-    this.running,
-  );
+    this.running, {
+    this.backdrop,
+  });
 
   final ActivityRaceTheme theme;
   final List<String> labels;
@@ -1018,33 +960,45 @@ class ActivityCoursePainter extends CustomPainter {
   final double progress;
   final int leader;
   final bool running;
+  final ui.Image? backdrop;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (labels.isEmpty || size.width < 100 || size.height < 40) return;
     final p = Paint()..isAntiAlias = true;
     final rect = Offset.zero & size;
-    final edge = math.min(28.0, math.max(16.0, size.height * 0.08));
+    final edge = math.min(64.0, math.max(24.0, size.height * 0.11));
 
-    _paintScenicBackdrop(canvas, size, rect, edge, p);
+    if (backdrop != null) {
+      paintImage(
+        canvas: canvas,
+        rect: rect,
+        image: backdrop!,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+      );
+      _paintLiveMotionOverlay(canvas, size, edge, p);
+    } else {
+      _paintFallbackBackdrop(canvas, size, rect, edge, p);
+    }
 
     final row = (size.height - edge * 2) / labels.length;
-    final spriteHeight = math.min(72.0, row * 0.92);
+    final spriteHeight = math.min(70.0, row * 0.92);
     final spriteWidth = spriteHeight * 64 / 44;
-    final tagWidth = math.min(156.0, math.max(70.0, size.width * 0.12));
-    final start = tagWidth + 14;
-    final finish = size.width - 36;
+    final tagWidth = math.min(168.0, math.max(76.0, size.width * 0.13));
+    final start = tagWidth + 16;
+    final finish = size.width - 38;
     final travel = math.max(0.0, finish - start - spriteWidth);
 
-    // Distance markers (subtle dashed guides across course).
+    // Subtle distance guide dashes.
     for (final fraction in const [0.25, 0.5, 0.75]) {
       final x = start + travel * fraction;
-      for (double y = edge + 4; y < size.height - edge - 4; y += 18) {
+      for (double y = edge + 4; y < size.height - edge - 4; y += 20) {
         canvas.drawLine(
           Offset(x, y),
           Offset(x, math.min(y + 7, size.height - edge - 4)),
           p
-            ..color = Colors.white.withValues(alpha: 0.16)
+            ..color = Colors.white.withValues(alpha: 0.18)
             ..strokeWidth = 1.4,
         );
       }
@@ -1070,10 +1024,10 @@ class ActivityCoursePainter extends CustomPainter {
       }
     }
     if (theme == ActivityRaceTheme.ducks) {
-      for (final postY in [edge - 4, size.height - edge - 4]) {
+      for (final postY in [edge - 6, size.height - edge - 4]) {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromLTWH(finish - 4, postY, 10, 10),
+            Rect.fromLTWH(finish - 4, postY, 10, 12),
             const Radius.circular(3),
           ),
           p..color = const Color(0xff7d5432),
@@ -1092,18 +1046,19 @@ class ActivityCoursePainter extends CustomPainter {
         _paintTrail(canvas, x, y, color, i, p);
       }
 
-      final bob = running && progress > 0 ? math.sin(progress * 60 + i) * 1.4 : 0.0;
+      final bob =
+          running && progress > 0 ? math.sin(progress * 60 + i) * 1.4 : 0.0;
       canvas.save();
       canvas.translate(x, y - spriteHeight / 2 + bob);
       if (isLeader) {
         canvas.drawOval(
           Rect.fromCenter(
             center: Offset(spriteWidth * 0.5, spriteHeight * 0.5),
-            width: spriteWidth + 10,
+            width: spriteWidth + 12,
             height: spriteHeight + 6,
           ),
           p
-            ..color = const Color(0x55ffe073)
+            ..color = const Color(0x66ffe073)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
         );
         p.maskFilter = null;
@@ -1114,12 +1069,12 @@ class ActivityCoursePainter extends CustomPainter {
       );
       canvas.restore();
 
-      // Frosted name pill with gold highlight for the current leader.
+      // Frosted name pill with vector golden star for leader (zero missing glyph tofu).
       final font = math.min(18.0, math.max(9.5, row * 0.45));
-      final prefix = isLeader ? '★ ' : '';
+      final starReserve = isLeader ? font * 1.05 : 0.0;
       final text = TextPainter(
         text: TextSpan(
-          text: '$prefix${labels[i]}',
+          text: labels[i],
           style: TextStyle(
             color: Colors.white,
             fontFamily: appFontFamily,
@@ -1130,9 +1085,9 @@ class ActivityCoursePainter extends CustomPainter {
         textDirection: TextDirection.ltr,
         maxLines: 1,
         ellipsis: '…',
-      )..layout(maxWidth: tagWidth - 14);
+      )..layout(maxWidth: tagWidth - 16 - starReserve);
 
-      final pillW = math.min(tagWidth, text.width + 16);
+      final pillW = math.min(tagWidth, text.width + 16 + starReserve);
       final pillH = text.height + 7;
       final tag = Rect.fromLTWH(
         math.max(4.0, x - pillW - 7),
@@ -1155,12 +1110,69 @@ class ActivityCoursePainter extends CustomPainter {
           ..strokeWidth = isLeader ? 1.8 : 1.1,
       );
       p.style = PaintingStyle.fill;
-      text.paint(canvas, Offset(tag.left + 8, y - text.height / 2));
+      if (isLeader) {
+        _drawStar(
+          canvas,
+          Offset(tag.left + 8 + font * 0.35, y),
+          font * 0.38,
+          const Color(0xffffdc72),
+        );
+      }
+      text.paint(
+        canvas,
+        Offset(tag.left + 8 + starReserve, y - text.height / 2),
+      );
       text.dispose();
     }
   }
 
-  void _paintScenicBackdrop(
+  void _drawStar(Canvas canvas, Offset center, double radius, Color color) {
+    final path = Path();
+    for (var i = 0; i < 10; i++) {
+      final r = i.isEven ? radius : radius * 0.45;
+      final a = -math.pi / 2 + i * math.pi / 5;
+      final pt = center + Offset(math.cos(a) * r, math.sin(a) * r);
+      if (i == 0) {
+        path.moveTo(pt.dx, pt.dy);
+      } else {
+        path.lineTo(pt.dx, pt.dy);
+      }
+    }
+    path.close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  void _paintLiveMotionOverlay(
+    Canvas canvas,
+    Size size,
+    double edge,
+    Paint p,
+  ) {
+    final random = math.Random(28);
+    for (var i = 0; i < 40; i++) {
+      final speed = theme == ActivityRaceTheme.cars ? 0.35 : 0.22;
+      final x = (random.nextDouble() * size.width - progress * size.width * speed) %
+          size.width;
+      final y = edge + random.nextDouble() * (size.height - 2 * edge);
+      if (theme == ActivityRaceTheme.ducks) {
+        p.color = Colors.white.withValues(alpha: 0.14);
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset(x, y), width: 22, height: 2.2),
+          p,
+        );
+      } else if (theme == ActivityRaceTheme.cars) {
+        p
+          ..color = Colors.white.withValues(alpha: 0.12)
+          ..strokeWidth = 1.4;
+        canvas.drawLine(Offset(x, y), Offset(x + 22, y), p);
+      } else {
+        p.color = Colors.white.withValues(alpha: 0.45);
+        canvas.drawCircle(Offset(x, y), 1.3, p);
+      }
+    }
+  }
+
+  void _paintFallbackBackdrop(
     Canvas canvas,
     Size size,
     Rect rect,
@@ -1194,160 +1206,17 @@ class ActivityCoursePainter extends CustomPainter {
         ).createShader(rect),
     );
     p.shader = null;
-
-    final random = math.Random(28);
     if (theme == ActivityRaceTheme.ducks) {
-      // Sunlit caustic water ribbons & ripples.
-      for (var i = 0; i < 42; i++) {
-        final rawX = random.nextDouble() * size.width;
-        final x = (rawX - progress * size.width * 0.22) % size.width;
-        final y = edge + 6 + random.nextDouble() * (size.height - 2 * edge - 12);
-        final w = 24.0 + random.nextDouble() * 48.0;
-        p.color = Colors.white.withValues(alpha: 0.08 + random.nextDouble() * 0.11);
-        canvas.drawOval(
-          Rect.fromCenter(center: Offset(x, y), width: w, height: 2.6),
-          p,
-        );
-      }
-
-      // Mossy green riverbanks top & bottom with pebbles and lily pads.
-      for (final isTop in [true, false]) {
-        final bankRect = isTop
-            ? Rect.fromLTWH(0, 0, size.width, edge)
-            : Rect.fromLTWH(0, size.height - edge, size.width, edge);
-        canvas.drawRect(
-          bankRect,
-          p
-            ..shader = LinearGradient(
-              colors: isTop
-                  ? const [Color(0xff326c3b), Color(0xff4a8f49)]
-                  : const [Color(0xff4a8f49), Color(0xff2a5d32)],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ).createShader(bankRect),
-        );
-        p.shader = null;
-
-        // Shoreline timber trim
-        final shoreY = isTop ? edge : size.height - edge;
-        canvas.drawLine(
-          Offset(0, shoreY),
-          Offset(size.width, shoreY),
-          Paint()
-            ..color = const Color(0xff795736)
-            ..strokeWidth = 2.6,
-        );
-      }
-
-      // Lily pads & blossoms tucked near top & bottom shorelines.
-      for (var i = 0; i < 10; i++) {
-        final lx = (size.width * (0.08 + i * 0.09) - progress * 45) % size.width;
-        final ly = i.isEven ? edge + 10.0 : size.height - edge - 10.0;
-        canvas.drawCircle(
-          Offset(lx, ly),
-          8.5,
-          p..color = const Color(0xff4fa858).withValues(alpha: 0.85),
-        );
-        if (i % 3 == 0) {
-          canvas.drawCircle(
-            Offset(lx + 1, ly - 1),
-            3.0,
-            p..color = const Color(0xffffe6ec),
-          );
-        }
-      }
-    } else if (theme == ActivityRaceTheme.cars) {
-      // Floodlit stadium overhead cones.
-      for (final fx in [0.22, 0.52, 0.82]) {
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(size.width * fx, size.height * 0.5),
-            width: size.width * 0.28,
-            height: size.height * 0.72,
-          ),
-          p..color = Colors.white.withValues(alpha: 0.045),
-        );
-      }
-      // Subtle scrolling asphalt speed flecks.
-      for (var i = 0; i < 60; i++) {
-        final x = (random.nextDouble() * size.width - progress * size.width * 0.28) %
-            size.width;
-        final y = edge + random.nextDouble() * (size.height - 2 * edge);
-        canvas.drawLine(
-          Offset(x, y),
-          Offset(x + 14, y),
-          p
-            ..color = Colors.white.withValues(alpha: 0.07)
-            ..strokeWidth = 1.2,
-        );
-      }
-      // Emerald trackside verge + red-and-white racing curbs.
-      final vergeH = edge * 0.52;
-      final curbH = edge * 0.48;
       canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.width, vergeH),
-        p..color = const Color(0xff1e4d3a),
+        Rect.fromLTWH(0, 0, size.width, edge * 0.72),
+        p..color = const Color(0xff3b7e39),
       );
       canvas.drawRect(
-        Rect.fromLTWH(0, size.height - vergeH, size.width, vergeH),
-        p..color = const Color(0xff1e4d3a),
+        Rect.fromLTWH(0, size.height - edge * 0.72, size.width, edge * 0.72),
+        p..color = const Color(0xff3b7e39),
       );
-      const segW = 26.0;
-      for (double x = 0; x < size.width; x += segW) {
-        final red = ((x / segW).floor()).isEven;
-        p.color = red ? const Color(0xffd23c4a) : const Color(0xffeef3f8);
-        canvas.drawRect(Rect.fromLTWH(x, vergeH, segW, curbH), p);
-        canvas.drawRect(
-          Rect.fromLTWH(x, size.height - edge, segW, curbH),
-          p,
-        );
-      }
-    } else {
-      // Deep cosmic nebula glows & 3-layer parallax starfield.
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(size.width * 0.30, edge * 1.4),
-          width: size.width * 0.45,
-          height: size.height * 0.35,
-        ),
-        p..color = const Color(0xff38b2ac).withValues(alpha: 0.14),
-      );
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(size.width * 0.72, size.height - edge * 1.2),
-          width: size.width * 0.50,
-          height: size.height * 0.36,
-        ),
-        p..color = const Color(0xff805ad5).withValues(alpha: 0.16),
-      );
-      // Distant ringed planet near top-right corner
-      final planetCenter = Offset(size.width * 0.85, edge * 1.15);
-      canvas.drawCircle(
-        planetCenter,
-        edge * 0.62,
-        p..color = const Color(0xff4da6c8).withValues(alpha: 0.38),
-      );
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: planetCenter,
-          width: edge * 1.9,
-          height: edge * 0.42,
-        ),
-        Paint()
-          ..color = const Color(0xffffe291).withValues(alpha: 0.35)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
-      );
-      // Parallax stars
-      for (var i = 0; i < 110; i++) {
-        final speed = i % 3 == 0 ? 0.24 : 0.10;
-        final x = (random.nextDouble() * size.width - progress * size.width * speed) %
-            size.width;
-        final y = 6 + random.nextDouble() * (size.height - 12);
-        p.color = Colors.white.withValues(alpha: 0.22 + random.nextDouble() * 0.55);
-        canvas.drawCircle(Offset(x, y), i % 5 == 0 ? 1.7 : 0.9, p);
-      }
     }
+    _paintLiveMotionOverlay(canvas, size, edge, p);
   }
 
   void _paintTrail(
@@ -1361,40 +1230,50 @@ class ActivityCoursePainter extends CustomPainter {
     if (theme == ActivityRaceTheme.ducks) {
       for (var j = 0; j < 3; j++) {
         final wake = Path()
-          ..moveTo(x - 3 - j * 13, y)
-          ..quadraticBezierTo(x - 14 - j * 13, y - 6 - j * 2, x - 26 - j * 13, y + 2);
+          ..moveTo(x - 3 - j * 14, y)
+          ..quadraticBezierTo(
+            x - 15 - j * 14,
+            y - 7 - j * 2,
+            x - 28 - j * 14,
+            y + 2,
+          );
         canvas.drawPath(
           wake,
           p
-            ..color = Colors.white.withValues(alpha: 0.26 - j * 0.06)
+            ..color = Colors.white.withValues(alpha: 0.34 - j * 0.08)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.2,
+            ..strokeWidth = 2.5,
         );
       }
       p.style = PaintingStyle.fill;
       canvas.drawCircle(
-        Offset(x - 8, y - 4),
-        2.0,
+        Offset(x - 10, y - 5),
+        2.2,
+        p..color = Colors.white.withValues(alpha: 0.55),
+      );
+      canvas.drawCircle(
+        Offset(x - 16, y + 4),
+        1.8,
         p..color = Colors.white.withValues(alpha: 0.45),
       );
     } else if (theme == ActivityRaceTheme.cars) {
       for (var j = 0; j < 2; j++) {
         canvas.drawLine(
-          Offset(x - 4, y - 3 + j * 6),
-          Offset(x - 30 - j * 10, y - 3 + j * 6),
+          Offset(x - 4, y - 4 + j * 8),
+          Offset(x - 38 - j * 12, y - 4 + j * 8),
           p
-            ..color = teamColor.withValues(alpha: 0.40)
-            ..strokeWidth = 2.0,
+            ..color = teamColor.withValues(alpha: 0.50)
+            ..strokeWidth = 2.4,
         );
       }
     } else {
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(x - 10, y), width: 28, height: 8),
-        p..color = const Color(0x66ffae42),
+        Rect.fromCenter(center: Offset(x - 12, y), width: 32, height: 10),
+        p..color = const Color(0x88ffae42),
       );
       canvas.drawCircle(
-        Offset(x - 26 - (index % 3) * 4, y + (index.isEven ? -3 : 3)),
-        1.8,
+        Offset(x - 28 - (index % 3) * 5, y + (index.isEven ? -3 : 3)),
+        2.1,
         p..color = const Color(0xfffff2a6),
       );
     }

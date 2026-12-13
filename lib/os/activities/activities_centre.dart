@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:gradeflow/theme.dart' show appFontFamily;
 import 'package:gradeflow/os/activities/activity_session.dart';
 import 'package:gradeflow/os/activities/race_motion.dart';
@@ -65,6 +66,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
   int _coinFlipCount = 0;
   bool _teamRace = false;
   List<double> _raceOffsets = [];
+  final Map<ActivityRaceTheme, ui.Image> _raceBackdrops = {};
 
   static const _challenges = [
     'Describe something in three sentences.',
@@ -157,6 +159,26 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         if (s.soundEnabled) _audio.finish();
       }
     });
+    unawaited(_loadRaceBackdrops());
+  }
+
+  Future<void> _loadRaceBackdrops() async {
+    for (final theme in ActivityRaceTheme.values) {
+      try {
+        final data = await rootBundle.load(activityRaceBackdropAsset(theme));
+        final codec =
+            await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final frame = await codec.getNextFrame();
+        codec.dispose();
+        if (!mounted) {
+          frame.image.dispose();
+          return;
+        }
+        setState(() => _raceBackdrops[theme] = frame.image);
+      } catch (_) {
+        // Headless widget tests without asset bundle fall back to CustomPainter.
+      }
+    }
   }
 
   @override
@@ -180,6 +202,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       raceOffsets: _busy ? const [] : List.unmodifiable(_raceOffsets),
       rotation: _busy ? 0 : _rotation,
     );
+    for (final img in _raceBackdrops.values) {
+      img.dispose();
+    }
+    _raceBackdrops.clear();
     _stage.dispose();
     _animation.dispose();
     _audio.dispose();
@@ -514,11 +540,11 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     bool compact = false,
   }) {
     final style = compact
-        ? ButtonStyle(
-            padding: const WidgetStatePropertyAll(
+        ? const ButtonStyle(
+            padding: WidgetStatePropertyAll(
               EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             ),
-            minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+            minimumSize: WidgetStatePropertyAll(Size(0, 34)),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           )
         : null;
@@ -560,15 +586,18 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     double radius = 20,
     Color? border,
     Color? color,
+    Gradient? gradient,
     bool frosted = true,
   }) {
     final useBlur = frosted && widget.workspaceWallpaper && !_project;
-    final fill = color ??
-        (useBlur
-            ? (_dark
-                ? const Color(0xb8132438)
-                : Colors.white.withValues(alpha: 0.80))
-            : _panel);
+    final fill = gradient != null
+        ? null
+        : color ??
+            (useBlur
+                ? (_dark
+                    ? const Color(0xb8132438)
+                    : Colors.white.withValues(alpha: 0.80))
+                : _panel);
     final stroke = border ??
         (useBlur
             ? (_dark ? const Color(0x38ffffff) : const Color(0xaaffffff))
@@ -577,6 +606,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       padding: padding,
       decoration: BoxDecoration(
         color: fill,
+        gradient: gradient,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: stroke),
         boxShadow: useBlur
@@ -601,10 +631,12 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     );
   }
 
-  Widget _card(Widget child, {Color? border, Color? color}) => _glassSurface(
+  Widget _card(Widget child, {Color? border, Color? color, Gradient? gradient}) =>
+      _glassSurface(
         child: child,
         border: border,
         color: color,
+        gradient: gradient,
       );
 
   Widget _heading(String title, String subtitle) => Column(
@@ -917,9 +949,6 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
       };
 
   Widget _hub(bool narrow, double viewportHeight) {
-    // Keep Option C's vertical diorama cards across desktop viewports while
-    // scaling art height proportionally so all 10 cards fit comfortably at both
-    // 1440x900 and 1280x720 (even with Presenter chrome above).
     final short = !narrow && viewportHeight < 700;
     final veryShort = !narrow && viewportHeight < 610;
     final artHeight = narrow
@@ -1246,6 +1275,65 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
     if (mounted && confirmed == true) s.resetScores();
   }
 
+  Widget _studentChip(String studentId, Color accent, {bool large = false}) {
+    final name = s.label(studentId);
+    final initial = name.trim().isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: large ? 12 : 10,
+        vertical: large ? 7 : 5,
+      ),
+      decoration: BoxDecoration(
+        color: _dark
+            ? Color.lerp(const Color(0xff182b42), accent, 0.14)
+            : Color.lerp(Colors.white, accent, 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.42)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: large ? 28 : 24,
+            height: large ? 28 : 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(accent, Colors.white, 0.22)!,
+                  Color.lerp(accent, Colors.black, 0.25)!,
+                ],
+              ),
+            ),
+            child: Text(
+              initial,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: large ? 13 : 12,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              name,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: _ink,
+                fontSize: large ? 19 : 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _teams(bool narrow) {
     final pairs = _activity == ActivityKind.pairs;
     return Column(
@@ -1299,9 +1387,28 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
         const SizedBox(height: 20),
         if (s.teams.isEmpty)
           _card(
-            Text(
-              'Generate teams to begin.',
-              style: TextStyle(color: _muted, fontSize: 22),
+            Row(
+              children: [
+                SizedBox(
+                  width: 96,
+                  height: 56,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ActivityCoverArt(
+                      activity: pairs ? ActivityKind.pairs : ActivityKind.teams,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    pairs
+                        ? 'Create discussion pairs to begin.'
+                        : 'Generate balanced teams to begin.',
+                    style: TextStyle(color: _muted, fontSize: 20),
+                  ),
+                ),
+              ],
             ),
           ),
         LayoutBuilder(
@@ -1321,71 +1428,129 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                 for (var i = 0; i < s.teams.length; i++)
                   SizedBox(
                     width: width,
-                    child: _card(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              if (pairs)
-                                Container(
-                                  width: 42,
-                                  height: 42,
-                                  decoration: BoxDecoration(
-                                    color: s.teamIdentity(i).color,
-                                    borderRadius: BorderRadius.circular(13),
-                                  ),
-                                  child: const Icon(
-                                    Icons.handshake_outlined,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              else
-                                TeamBadge(
-                                  identity: s.teamIdentity(i),
-                                  size: 48,
-                                ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  '${pairs ? 'Pair ${i + 1}' : s.teamName(i)} · ${s.teams[i].length}',
-                                  style: TextStyle(
-                                    color: _ink,
-                                    fontSize: _project ? 28 : 22,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              if (!_project && !pairs)
-                                IconButton(
-                                  tooltip: 'Edit team ${i + 1}',
-                                  onPressed: () => _editTeam(i),
-                                  icon: Icon(Icons.edit_outlined, color: _muted),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          for (final id in s.teams[i])
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 5),
-                              child: Text(
-                                s.label(id),
-                                style: TextStyle(
-                                  color: _ink,
-                                  fontSize: _project ? 27 : 22,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      border: activityPalette[i % activityPalette.length],
-                    ),
+                    child: _buildGroupCard(i, pairs),
                   ),
               ],
             );
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildGroupCard(int i, bool pairs) {
+    final identity = s.teamIdentity(i);
+    final accent = pairs ? activityPalette[i % activityPalette.length] : identity.color;
+    final members = s.teams[i];
+    final gradient = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: _dark
+          ? [
+              Color.lerp(const Color(0xff132438), accent, 0.22)!,
+              const Color(0xff0f1d30),
+            ]
+          : [
+              Color.lerp(Colors.white, accent, 0.08)!,
+              Colors.white,
+            ],
+    );
+
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  accent.withValues(alpha: _dark ? 0.28 : 0.16),
+                  accent.withValues(alpha: _dark ? 0.06 : 0.03),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: accent.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                if (pairs)
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.handshake_outlined,
+                      color: Colors.white,
+                    ),
+                  )
+                else
+                  TeamBadge(identity: identity, size: 46),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    '${pairs ? 'Pair ${i + 1}' : s.teamName(i)} · ${members.length}',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: _project ? 26 : 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (!_project && !pairs)
+                  IconButton(
+                    tooltip: 'Edit team ${i + 1}',
+                    onPressed: () => _editTeam(i),
+                    icon: Icon(Icons.edit_outlined, color: _muted),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (pairs && members.length == 2)
+            Row(
+              children: [
+                Expanded(
+                  child: _studentChip(members[0], accent, large: _project),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: accent.withValues(alpha: 0.22),
+                      border: Border.all(color: accent.withValues(alpha: 0.65)),
+                    ),
+                    child: Icon(
+                      Icons.sync_alt_rounded,
+                      size: 16,
+                      color: _dark ? Colors.white : accent,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _studentChip(members[1], accent, large: _project),
+                ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final id in members)
+                  _studentChip(id, accent, large: _project),
+              ],
+            ),
+        ],
+      ),
+      border: accent.withValues(alpha: 0.65),
+      gradient: gradient,
     );
   }
 
@@ -1511,11 +1676,17 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                       .map((n) => DropdownMenuItem(value: n, child: Text('${n}s')))
                       .toList(),
                 ),
+                if (!narrow)
+                  ChoiceChip(
+                    label: Text(_arenaView ? 'Arena view' : 'Lane view'),
+                    selected: _arenaView,
+                    onSelected: (_) =>
+                        setState(() => _arenaView = !_arenaView),
+                  ),
               ],
               FilterChip(
                 label: const Text('No repeats'),
-                selected:
-                    _customWheel ? s.customAvoidRepeats : s.avoidRepeats,
+                selected: _customWheel ? s.customAvoidRepeats : s.avoidRepeats,
                 onSelected: _busy
                     ? null
                     : (_customWheel
@@ -1574,44 +1745,63 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           ),
         const SizedBox(height: 14),
         if (wheel && pool.isNotEmpty && !narrow)
-          LayoutBuilder(
-            builder: (context, box) {
-              final hasResult = _winner != null && !_busy;
-              final diameter =
-                  math.min(520.0, math.max(180.0, viewportHeight - 245));
-              final wheelView = Center(
-                child: SizedBox.square(
-                  key: const ValueKey('activity-wheel-canvas'),
-                  dimension: math.min(
-                    diameter,
-                    hasResult ? (box.maxWidth - 16) * 0.55 : box.maxWidth,
-                  ),
-                  child: CustomPaint(
-                    painter: ActivityWheelPainter(
-                      pool.map(label).toList(),
-                      _rotation,
-                      _accent,
-                      _bg,
-                      _ink,
-                      spinning: spinning,
+          _card(
+            LayoutBuilder(
+              builder: (context, box) {
+                final hasResult = _winner != null && !_busy;
+                final diameter =
+                    math.min(500.0, math.max(200.0, viewportHeight - 280));
+                final wheelView = Center(
+                  child: MouseRegion(
+                    cursor: canStart
+                        ? SystemMouseCursors.click
+                        : SystemMouseCursors.basic,
+                    child: GestureDetector(
+                      onTap: canStart ? _start : null,
+                      child: SizedBox.square(
+                        key: const ValueKey('activity-wheel-canvas'),
+                        dimension: math.min(
+                          diameter,
+                          hasResult
+                              ? (box.maxWidth - 20) * 0.54
+                              : box.maxWidth,
+                        ),
+                        child: CustomPaint(
+                          painter: ActivityWheelPainter(
+                            pool.map(label).toList(),
+                            _rotation,
+                            _accent,
+                            _bg,
+                            _ink,
+                            spinning: spinning,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              );
-              return hasResult
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(flex: 11, child: wheelView),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          flex: 9,
-                          child: _winnerBanner(label(_winner!), narrow: false),
-                        ),
-                      ],
-                    )
-                  : wheelView;
-            },
+                );
+                return hasResult
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(flex: 11, child: wheelView),
+                          const SizedBox(width: 20),
+                          Expanded(
+                            flex: 9,
+                            child: _winnerBanner(label(_winner!), narrow: false),
+                          ),
+                        ],
+                      )
+                    : wheelView;
+              },
+            ),
+            gradient: _dark
+                ? const RadialGradient(
+                    center: Alignment(0, -0.15),
+                    radius: 0.95,
+                    colors: [Color(0xff193352), Color(0xff0f1c30)],
+                  )
+                : null,
           )
         else ...[
           if (_winner != null && !_busy) ...[
@@ -1619,39 +1809,79 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
             const SizedBox(height: 12),
           ],
           if (wheel && pool.isNotEmpty)
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 340),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: CustomPaint(
-                    key: const ValueKey('activity-wheel-canvas'),
-                    painter: ActivityWheelPainter(
-                      pool.map(label).toList(),
-                      _rotation,
-                      _accent,
-                      _bg,
-                      _ink,
-                      spinning: spinning,
+            _card(
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: GestureDetector(
+                      onTap: canStart ? _start : null,
+                      child: CustomPaint(
+                        key: const ValueKey('activity-wheel-canvas'),
+                        painter: ActivityWheelPainter(
+                          pool.map(label).toList(),
+                          _rotation,
+                          _accent,
+                          _bg,
+                          _ink,
+                          spinning: spinning,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
         ],
-        if (race) _raceTrack(pool, label, narrow, laneHeight),
+        if (race)
+          !narrow && _arenaView && pool.isNotEmpty && pool.length <= 24
+              ? SizedBox(
+                  height: math.max(
+                    380.0,
+                    math.min(500.0, viewportHeight - 235),
+                  ),
+                  child: _sharedCourse(pool, label),
+                )
+              : _raceTrack(pool, label, narrow, laneHeight),
         if (_activity == ActivityKind.draw && (_winner == null || _busy))
           _card(
-            Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: const SizedBox(
-                  width: 380,
-                  height: 210,
-                  child: ActivityCoverArt(activity: ActivityKind.draw),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: const SizedBox(
+                      width: 400,
+                      height: 220,
+                      child: ActivityCoverArt(activity: ActivityKind.draw),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 14),
+                Text(
+                  'Fair, no-repeat classroom raffle',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Tap "Draw a name" above to pick the next student.',
+                  style: TextStyle(color: _muted, fontSize: 13.5),
+                ),
+              ],
             ),
+            gradient: _dark
+                ? const RadialGradient(
+                    center: Alignment(0, -0.3),
+                    radius: 0.9,
+                    colors: [Color(0xff1e334d), Color(0xff101c2f)],
+                  )
+                : null,
           ),
       ],
     );
@@ -1802,14 +2032,17 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                     final wheel = Center(
                       child: AspectRatio(
                         aspectRatio: 1,
-                        child: CustomPaint(
-                          painter: ActivityWheelPainter(
-                            pool.map(label).toList(),
-                            _rotation,
-                            _accent,
-                            _bg,
-                            _ink,
-                            spinning: _busy,
+                        child: GestureDetector(
+                          onTap: canStart ? _start : null,
+                          child: CustomPaint(
+                            painter: ActivityWheelPainter(
+                              pool.map(label).toList(),
+                              _rotation,
+                              _accent,
+                              _bg,
+                              _ink,
+                              spinning: _busy,
+                            ),
                           ),
                         ),
                       ),
@@ -2011,6 +2244,7 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                     progress,
                     inRace || finished ? leader : -1,
                     _busy,
+                    backdrop: _raceBackdrops[_raceTheme],
                   ),
                 ),
               ),
@@ -2266,153 +2500,366 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
               ],
             ),
           const SizedBox(height: 16),
-          for (var i = 0; i < s.order.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _card(
-                Row(
+          if (s.order.isEmpty)
+            _card(
+              Row(
+                children: [
+                  SizedBox(
+                    width: 96,
+                    height: 56,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: const ActivityCoverArt(
+                        activity: ActivityKind.order,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      'Generate a presentation queue to begin.',
+                      style: TextStyle(color: _muted, fontSize: 19),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            // Speaker #1 spotlight stage card
+            _card(
+              Row(
+                children: [
+                  Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          _accent.withValues(alpha: 0.35),
+                          _accent.withValues(alpha: 0.12),
+                        ],
+                      ),
+                      border: Border.all(color: _accent, width: 1.6),
+                    ),
+                    child: Icon(
+                      Icons.record_voice_over_rounded,
+                      color: _accent,
+                      size: 30,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _accent.withValues(alpha: 0.22),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: _accent),
+                              ),
+                              child: Text(
+                                'ON STAGE NOW',
+                                style: TextStyle(
+                                  color: _accent,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '#01',
+                              style: TextStyle(
+                                color: _muted,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          s.label(s.order.first),
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              border: _accent,
+              gradient: _dark
+                  ? const LinearGradient(
+                      colors: [Color(0xff173452), Color(0xff102036)],
+                    )
+                  : null,
+            ),
+            if (s.order.length > 1) ...[
+              const SizedBox(height: 14),
+              Text(
+                'UP NEXT',
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.4,
+                ),
+              ),
+              const SizedBox(height: 8),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final cols = box.maxWidth >= 680 ? 2 : 1;
+                  final width = (box.maxWidth - (cols - 1) * 12) / cols;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    children: [
+                      for (var i = 1; i < s.order.length; i++)
+                        SizedBox(
+                          width: width,
+                          child: _card(
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor:
+                                      activityPalette[i % activityPalette.length]
+                                          .withValues(alpha: 0.22),
+                                  foregroundColor:
+                                      activityPalette[i % activityPalette.length],
+                                  child: Text(
+                                    '${i + 1}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    s.label(s.order[i]),
+                                    style: TextStyle(
+                                      color: _ink,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ],
+        ],
+      );
+
+  Widget _scores(bool narrow) {
+    if (_project && s.teams.isNotEmpty) {
+      return CompetitionLeaderboard(session: s);
+    }
+    final maxScore = s.scores.isEmpty
+        ? 0
+        : s.scores.reduce((a, b) => a > b ? a : b);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _heading(
+          'Team scoreboard',
+          'Lesson-local points, separate from grades and participation.',
+        ),
+        const SizedBox(height: 16),
+        if (s.teams.isEmpty)
+          _button(
+            'Create teams first',
+            () => _open(ActivityKind.teams),
+            primary: true,
+          ),
+        if (!_project && s.teams.isNotEmpty)
+          _button(
+            'Reset scores',
+            _resetCompetitionScores,
+            icon: Icons.refresh,
+          ),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, box) {
+            final cols = box.maxWidth >= 820 ? 2 : 1;
+            final width = (box.maxWidth - (cols - 1) * 14) / cols;
+            final indices = _project
+                ? s.rankedTeams
+                : List.generate(s.teams.length, (i) => i);
+            return Wrap(
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                for (final i in indices)
+                  SizedBox(
+                    width: width,
+                    child: _scoreCard(i, maxScore, narrow),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _scoreCard(int i, int maxScore, bool narrow) {
+    final identity = s.teamIdentity(i);
+    final score = s.scores[i];
+    final rank = s.teamRank(i);
+    final leading = rank == 1 && score > 0;
+    final edge = leading ? const Color(0xffffd77c) : identity.color;
+    final fraction = maxScore <= 0 ? 0.0 : (score / maxScore).clamp(0.0, 1.0);
+
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              TeamBadge(
+                identity: identity,
+                size: _project ? 58 : 48,
+                leading: leading,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${i + 1}'.padLeft(2, '0'),
+                      _project ? '#$rank · ${s.teamName(i)}' : s.teamName(i),
                       style: TextStyle(
-                        color: _accent,
-                        fontSize: 27,
-                        fontWeight: FontWeight.bold,
+                        color: _ink,
+                        fontSize: narrow ? 19 : 22,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Icon(
-                      Icons.record_voice_over_rounded,
-                      color: activityPalette[i % activityPalette.length],
-                      size: 24,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        s.label(s.order[i]),
-                        style: TextStyle(color: _ink, fontSize: 26),
-                      ),
-                    ),
-                    if (i == 0)
-                      Text(
-                        'NOW',
+                    if (leading)
+                      const Text(
+                        'LEADING',
                         style: TextStyle(
-                          color: _accent,
-                          fontWeight: FontWeight.bold,
+                          color: Color(0xffffd77c),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
                         ),
                       ),
                   ],
                 ),
               ),
-            ),
-        ],
-      );
-
-  Widget _scores(bool narrow) => _project && s.teams.isNotEmpty
-      ? CompetitionLeaderboard(session: s)
-      : Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'Team scoreboard',
-              'Lesson-local points, separate from grades and participation.',
-            ),
-            const SizedBox(height: 16),
-            if (s.teams.isEmpty)
-              _button(
-                'Create teams first',
-                () => _open(ActivityKind.teams),
-                primary: true,
-              ),
-            if (!_project && s.teams.isNotEmpty)
-              _button(
-                'Reset scores',
-                _resetCompetitionScores,
-                icon: Icons.refresh,
-              ),
-            const SizedBox(height: 16),
-            for (final i in (_project
-                ? s.rankedTeams
-                : List.generate(s.teams.length, (i) => i)))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _card(
-                  Wrap(
-                    spacing: 20,
-                    runSpacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+              Semantics(
+                container: true,
+                label: '${s.teamName(i)} score: $score',
+                excludeSemantics: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: identity.color.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: identity.color.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
                     children: [
-                      SizedBox(
-                        width: narrow ? 125 : 240,
-                        child: Row(
-                          children: [
-                            TeamBadge(
-                              identity: s.teamIdentity(i),
-                              size: _project ? 58 : 44,
-                              leading: s.teamRank(i) == 1 && s.scores[i] > 0,
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                _project
-                                    ? '#${s.teamRank(i)} · ${s.teamName(i)}'
-                                    : s.teamName(i),
-                                style: TextStyle(
-                                  color: _ink,
-                                  fontSize: narrow ? 19 : 28,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
+                      Text(
+                        '$score',
+                        style: TextStyle(
+                          color: _ink,
+                          fontSize: 36,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
-                      Semantics(
-                        container: true,
-                        label: '${s.teamName(i)} score: ${s.scores[i]}',
-                        excludeSemantics: true,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 15,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color:
-                                s.teamIdentity(i).color.withValues(alpha: 0.13),
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                          child: Text(
-                            '${s.scores[i]}',
-                            style: TextStyle(
-                              color: _ink,
-                              fontSize: 46,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'PTS',
+                        style: TextStyle(
+                          color: _muted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                      if (!_project) ...[
-                        _button(
-                          'Edit team',
-                          () => _editTeam(i),
-                          icon: Icons.edit_outlined,
-                        ),
-                        _button('−1', () => s.score(i, -1)),
-                        _button(
-                          '+1',
-                          () => s.score(i, 1),
-                          primary: true,
-                          semanticLabel: 'Add one point to team ${i + 1}',
-                        ),
-                        _button('+5', () => s.score(i, 5)),
-                      ],
                     ],
                   ),
-                  border: s.teamIdentity(i).color,
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: LinearProgressIndicator(
+              value: fraction,
+              minHeight: 6,
+              backgroundColor: _border,
+              color: edge,
+            ),
+          ),
+          if (!_project) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _button(
+                  'Edit team',
+                  () => _editTeam(i),
+                  icon: Icons.edit_outlined,
+                  compact: true,
+                ),
+                _button('−1', () => s.score(i, -1), compact: true),
+                _button(
+                  '+1',
+                  () => s.score(i, 1),
+                  primary: true,
+                  semanticLabel: 'Add one point to team ${i + 1}',
+                  compact: true,
+                ),
+                _button('+5', () => s.score(i, 5), compact: true),
+              ],
+            ),
           ],
-        );
+        ],
+      ),
+      border: edge,
+      gradient: _dark
+          ? LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.lerp(const Color(0xff14253b), identity.color, 0.24)!,
+                const Color(0xff0f1c30),
+              ],
+            )
+          : null,
+    );
+  }
 
   Widget _mystery(bool narrow) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -2466,8 +2913,10 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                       borderRadius: BorderRadius.circular(20),
                       onTap: () => setState(() => _revealed.add(i)),
                       child: _card(
-                        SizedBox(
-                          height: narrow ? 150 : 180,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: narrow ? 156 : 190,
+                          ),
                           child: AnimatedSwitcher(
                             duration: reduceMotion
                                 ? Duration.zero
@@ -2481,42 +2930,75 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                               ),
                             ),
                             child: _revealed.contains(i)
-                                ? Center(
+                                ? Column(
                                     key: ValueKey('mystery-open-$i'),
-                                    child: Text(
-                                      entries[i],
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color: _ink,
-                                        fontSize: narrow ? 18 : 24,
-                                        fontWeight: FontWeight.bold,
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (!narrow) ...[
+                                        const Icon(
+                                          Icons.auto_awesome_rounded,
+                                          color: Color(0xffffdc72),
+                                          size: 26,
+                                        ),
+                                        const SizedBox(height: 8),
+                                      ],
+                                      Text(
+                                        entries[i],
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: _ink,
+                                          fontSize: narrow ? 16 : 22,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                   )
-                                : Center(
+                                : SizedBox(
                                     key: ValueKey('mystery-closed-$i'),
+                                    height: narrow ? 156 : 190,
                                     child: Column(
-                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
-                                        SizedBox(
-                                          width: 128,
-                                          height: 76,
+                                        Expanded(
                                           child: ClipRRect(
                                             borderRadius:
                                                 BorderRadius.circular(14),
-                                            child: const ActivityCoverArt(
-                                              activity: ActivityKind.mystery,
+                                            child: const SizedBox(
+                                              width: double.infinity,
+                                              child: ActivityCoverArt(
+                                                activity: ActivityKind.mystery,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          'Box ${i + 1}',
-                                          style: TextStyle(
-                                            color: _ink,
-                                            fontSize: 22,
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Box ${i + 1}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: _ink,
+                                                  fontSize: narrow ? 17 : 20,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                            if (!narrow)
+                                              Text(
+                                                'Tap to open',
+                                                style: TextStyle(
+                                                  color: _muted,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ],
                                     ),
@@ -2524,6 +3006,20 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
                           ),
                         ),
                         border: activityPalette[i % activityPalette.length],
+                        gradient: _dark
+                            ? LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  Color.lerp(
+                                    const Color(0xff162740),
+                                    activityPalette[i % activityPalette.length],
+                                    _revealed.contains(i) ? 0.30 : 0.14,
+                                  )!,
+                                  const Color(0xff0f1c2e),
+                                ],
+                              )
+                            : null,
                       ),
                     ),
                   ),
@@ -2544,113 +3040,233 @@ class _ActivitiesCentreState extends State<ActivitiesCentre>
           'Chance tools',
           'Roll a die or flip a coin to make a quick decision.',
         ),
-        const SizedBox(height: 24),
-        _card(
-          Center(
-            child: Column(
+        const SizedBox(height: 20),
+        LayoutBuilder(
+          builder: (context, box) {
+            final cols = box.maxWidth >= 660 ? 2 : 1;
+            final width = (box.maxWidth - (cols - 1) * 16) / cols;
+            return Wrap(
+              spacing: 16,
+              runSpacing: 16,
               children: [
-                TweenAnimationBuilder<double>(
-                  key: ValueKey('die-anim-$_dieRollCount'),
-                  tween: Tween(begin: 0, end: 1),
-                  duration: reduceMotion || _dieRollCount == 0
-                      ? Duration.zero
-                      : const Duration(milliseconds: 380),
-                  curve: Curves.easeOutBack,
-                  builder: (_, t, child) {
-                    final angle = (1 - t) * 0.45;
-                    final scale = 0.88 + 0.12 * t;
-                    return Transform.rotate(
-                      angle: angle,
-                      child: Transform.scale(scale: scale, child: child),
-                    );
-                  },
-                  child: SizedBox(
-                    width: 124,
-                    height: 124,
-                    child: CustomPaint(
-                      painter: ActivityDiceFacePainter(_die ?? 6),
+                SizedBox(
+                  width: width,
+                  child: _card(
+                    Column(
+                      children: [
+                        Text(
+                          'DICE ROLLER',
+                          style: TextStyle(
+                            color: _muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: 176,
+                          height: 176,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: _dark
+                                  ? const [
+                                      Color(0xff1e3554),
+                                      Color(0xff0e1a2c),
+                                    ]
+                                  : [
+                                      _accent.withValues(alpha: 0.14),
+                                      _accent.withValues(alpha: 0.03),
+                                    ],
+                            ),
+                          ),
+                          child: TweenAnimationBuilder<double>(
+                            key: ValueKey('die-anim-$_dieRollCount'),
+                            tween: Tween(begin: 0, end: 1),
+                            duration: reduceMotion || _dieRollCount == 0
+                                ? Duration.zero
+                                : const Duration(milliseconds: 380),
+                            curve: Curves.easeOutBack,
+                            builder: (_, t, child) {
+                              final angle = (1 - t) * 0.45;
+                              final scale = 0.88 + 0.12 * t;
+                              return Transform.rotate(
+                                angle: angle,
+                                child: Transform.scale(scale: scale, child: child),
+                              );
+                            },
+                            child: SizedBox(
+                              width: 136,
+                              height: 136,
+                              child: CustomPaint(
+                                painter: ActivityDiceFacePainter(_die ?? 6),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          _die == null ? 'Ready to roll' : '$_die',
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _button(
+                          'Roll dice',
+                          () => setState(() {
+                            _die = _random.nextInt(6) + 1;
+                            _dieRollCount++;
+                          }),
+                          primary: true,
+                          icon: Icons.casino_outlined,
+                        ),
+                      ],
                     ),
+                    gradient: _dark
+                        ? const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xff162942), Color(0xff0f1c2e)],
+                          )
+                        : null,
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  _die == null ? 'Ready to roll' : '$_die',
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                _button(
-                  'Roll dice',
-                  () => setState(() {
-                    _die = _random.nextInt(6) + 1;
-                    _dieRollCount++;
-                  }),
-                  primary: true,
-                ),
-                const SizedBox(height: 28),
-                TweenAnimationBuilder<double>(
-                  key: ValueKey('coin-anim-$_coinFlipCount'),
-                  tween: Tween(begin: 0, end: 1),
-                  duration: reduceMotion || _coinFlipCount == 0
-                      ? Duration.zero
-                      : const Duration(milliseconds: 420),
-                  curve: Curves.easeOutCubic,
-                  builder: (_, t, child) {
-                    final flip = (1 - t) * math.pi * 2;
-                    return Transform(
-                      alignment: Alignment.center,
-                      transform: Matrix4.identity()
-                        ..setEntry(3, 2, 0.002)
-                        ..rotateY(flip),
-                      child: child,
-                    );
-                  },
-                  child: Container(
-                    width: 100,
-                    height: 100,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const RadialGradient(
-                        colors: [Color(0xffffefab), Color(0xffd7a238)],
-                      ),
-                      border: Border.all(
-                        color: const Color(0xffa97022),
-                        width: 4,
-                      ),
+                SizedBox(
+                  width: width,
+                  child: _card(
+                    Column(
+                      children: [
+                        Text(
+                          'COIN FLIP',
+                          style: TextStyle(
+                            color: _muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: 176,
+                          height: 176,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: _dark
+                                  ? const [
+                                      Color(0xff2d271c),
+                                      Color(0xff0e1a2c),
+                                    ]
+                                  : [
+                                      const Color(0x28d7a238),
+                                      const Color(0x08d7a238),
+                                    ],
+                            ),
+                          ),
+                          child: TweenAnimationBuilder<double>(
+                            key: ValueKey('coin-anim-$_coinFlipCount'),
+                            tween: Tween(begin: 0, end: 1),
+                            duration: reduceMotion || _coinFlipCount == 0
+                                ? Duration.zero
+                                : const Duration(milliseconds: 420),
+                            curve: Curves.easeOutCubic,
+                            builder: (_, t, child) {
+                              final flip = (1 - t) * math.pi * 2;
+                              return Transform(
+                                alignment: Alignment.center,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, 0.002)
+                                  ..rotateY(flip),
+                                child: child,
+                              );
+                            },
+                            child: Container(
+                              width: 128,
+                              height: 128,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: const RadialGradient(
+                                  center: Alignment(-0.25, -0.3),
+                                  colors: [
+                                    Color(0xfffff5be),
+                                    Color(0xffe6b647),
+                                    Color(0xffa97022),
+                                  ],
+                                ),
+                                border: Border.all(
+                                  color: const Color(0xffffe599),
+                                  width: 4,
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x44040a14),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: Container(
+                                  width: 96,
+                                  height: 96,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: const Color(0x66845c23),
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    _coin == 'Tails'
+                                        ? Icons.star_rounded
+                                        : Icons.account_balance_rounded,
+                                    size: 52,
+                                    color: const Color(0xff784f18),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          _coin ?? 'Ready to flip',
+                          style: TextStyle(
+                            color: _accent,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _button(
+                          'Flip coin',
+                          () => setState(() {
+                            _coin = _random.nextBool() ? 'Heads' : 'Tails';
+                            _coinFlipCount++;
+                          }),
+                          primary: true,
+                          icon: Icons.monetization_on_outlined,
+                        ),
+                      ],
                     ),
-                    child: Icon(
-                      _coin == 'Tails'
-                          ? Icons.star_rounded
-                          : Icons.account_balance_rounded,
-                      size: 48,
-                      color: const Color(0xff845c23),
-                    ),
+                    gradient: _dark
+                        ? const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xff162942), Color(0xff0f1c2e)],
+                          )
+                        : null,
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _coin ?? 'Ready to flip',
-                  style: TextStyle(
-                    color: _accent,
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                _button(
-                  'Flip coin',
-                  () => setState(() {
-                    _coin = _random.nextBool() ? 'Heads' : 'Tails';
-                    _coinFlipCount++;
-                  }),
-                  primary: true,
                 ),
               ],
-            ),
-          ),
+            );
+          },
         ),
       ],
     );

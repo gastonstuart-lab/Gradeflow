@@ -6,8 +6,8 @@ import 'package:gradeflow/os/activities/presentation_audio.dart';
 import 'package:gradeflow/os/activities/quiz_session.dart';
 import 'package:gradeflow/os/activities/team_badge.dart';
 
-/// Option B Broadcast Quiz Arena: circular countdown ring, frosted question
-/// banner, and colour + shape + letter answer tiles. Lesson-local only.
+/// Option B Broadcast Quiz Arena: studio setup lobby, circular countdown ring,
+/// frosted question banner, and colour + shape + letter answer tiles.
 class QuizArena extends StatefulWidget {
   const QuizArena({
     super.key,
@@ -144,97 +144,203 @@ class _QuizArenaState extends State<QuizArena> {
 
   Widget _setup(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (widget.stage)
-          const Text('Return to teacher controls to prepare questions.')
-        else ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                onPressed: q.questions.length >= 30 ? null : () => _edit(),
-                icon: const Icon(Icons.add),
-                label: const Text('Add question'),
-              ),
-              OutlinedButton.icon(
-                onPressed: q.questions.isNotEmpty
-                    ? null
-                    : () {
-                        q.replaceQuestions([
-                          QuizQuestion(
-                            prompt: 'Which state of matter is ice?',
-                            answers: const ['Solid', 'Liquid', 'Gas', 'Plasma'],
-                            correct: 0,
-                          ),
-                          QuizQuestion(
-                            prompt: 'Plants need light for photosynthesis.',
-                            answers: const ['True', 'False'],
-                            correct: 0,
-                          ),
-                          QuizQuestion(
-                            prompt: 'Which word is an adjective?',
-                            answers: const [
-                              'Quickly',
-                              'Beautiful',
-                              'Run',
-                              'Yesterday',
-                            ],
-                            correct: 1,
-                          ),
-                        ]);
-                      },
-                icon: const Icon(Icons.auto_awesome),
-                label: const Text('Try sample quiz'),
-              ),
-              DropdownButton<int>(
-                value: _duration,
-                onChanged: (v) => setState(() => _duration = v ?? 20),
-                items: [10, 15, 20, 30, 45, 60, 90, 120]
-                    .map(
-                      (v) => DropdownMenuItem(
-                        value: v,
-                        child: Text('${v}s per question'),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (q.questions.isEmpty)
-            const Text(
-              'Create your own multiple-choice or true/false questions to begin.',
-            ),
-          for (var i = 0; i < q.questions.length; i++)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: scheme.surface.withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: scheme.outline.withValues(alpha: 0.35),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final compact = MediaQuery.sizeOf(context).width < 520;
+    return Container(
+      padding: EdgeInsets.all(compact ? 14 : 20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? const [Color(0xee152942), Color(0xee0f1d31)]
+              : [
+                  scheme.surface.withValues(alpha: 0.96),
+                  scheme.surface.withValues(alpha: 0.88),
+                ],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: dark
+              ? const Color(0x445ec7e6)
+              : scheme.outline.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.stage)
+            const Text('Return to teacher controls to prepare questions.')
+          else ...[
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: q.questions.length >= 30 ? null : () => _edit(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add question'),
                 ),
-              ),
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: scheme.primary.withValues(alpha: 0.16),
-                  foregroundColor: scheme.primary,
-                  child: Text(
-                    '${i + 1}',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                OutlinedButton.icon(
+                  onPressed: q.questions.isNotEmpty
+                      ? null
+                      : () {
+                          q.replaceQuestions([
+                            QuizQuestion(
+                              prompt: 'Which state of matter is ice?',
+                              answers: const [
+                                'Solid',
+                                'Liquid',
+                                'Gas',
+                                'Plasma',
+                              ],
+                              correct: 0,
+                            ),
+                            QuizQuestion(
+                              prompt: 'Plants need light for photosynthesis.',
+                              answers: const ['True', 'False'],
+                              correct: 0,
+                            ),
+                            QuizQuestion(
+                              prompt: 'Which word is an adjective?',
+                              answers: const [
+                                'Quickly',
+                                'Beautiful',
+                                'Run',
+                                'Yesterday',
+                              ],
+                              correct: 1,
+                            ),
+                          ]);
+                        },
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('Try sample quiz'),
+                ),
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: scheme.outline.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      value: _duration,
+                      onChanged: (v) => setState(() => _duration = v ?? 20),
+                      items: [10, 15, 20, 30, 45, 60, 90, 120]
+                          .map(
+                            (v) => DropdownMenuItem(
+                              value: v,
+                              child: Text('${v}s per question'),
+                            ),
+                          )
+                          .toList(),
+                    ),
                   ),
                 ),
-                title: Text(
-                  q.questions[i].prompt,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (q.questions.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: EdgeInsets.all(compact ? 14 : 20),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: scheme.outline.withValues(alpha: 0.25),
+                  ),
                 ),
-                subtitle: Text('${q.questions[i].answers.length} options'),
-                trailing: Wrap(
+                child: Row(
                   children: [
+                    Icon(Icons.quiz_outlined, size: 32, color: scheme.primary),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Text(
+                        'Create your own multiple-choice or true/false questions to begin, or load the 3-question sample deck.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            for (var i = 0; i < q.questions.length; i++)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: dark
+                      ? const Color(0xcc1a314d)
+                      : scheme.surface.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: scheme.outline.withValues(alpha: 0.32),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: scheme.primary.withValues(alpha: 0.18),
+                      foregroundColor: scheme.primary,
+                      child: Text(
+                        '${i + 1}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            q.questions[i].prompt,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '${q.questions[i].answers.length} options',
+                                style: TextStyle(
+                                  color: scheme.onSurface.withValues(alpha: 0.7),
+                                  fontSize: 12,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x2234d399),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: const Color(0x6634d399),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Answer: ${q.questions[i].answers[q.questions[i].correct]}',
+                                  style: const TextStyle(
+                                    color: Color(0xff5eead4),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                     IconButton(
                       tooltip: 'Edit question ${i + 1}',
                       onPressed: () => _edit(i),
@@ -251,24 +357,24 @@ class _QuizArenaState extends State<QuizArena> {
                   ],
                 ),
               ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: q.questions.isEmpty
+                  ? null
+                  : () {
+                      _lastRemaining = -1;
+                      _sound();
+                      q.start(
+                        duration: _duration,
+                        teamGeneration: s.teamGeneration,
+                      );
+                    },
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Start quiz'),
             ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: q.questions.isEmpty
-                ? null
-                : () {
-                    _lastRemaining = -1;
-                    _sound();
-                    q.start(
-                      duration: _duration,
-                      teamGeneration: s.teamGeneration,
-                    );
-                  },
-            icon: const Icon(Icons.play_arrow),
-            label: const Text('Start quiz'),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -292,7 +398,6 @@ class _QuizArenaState extends State<QuizArena> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Top header bar: question progress + Option B glowing countdown ring.
         Row(
           children: [
             Expanded(
@@ -348,8 +453,6 @@ class _QuizArenaState extends State<QuizArena> {
           ],
         ),
         const SizedBox(height: 14),
-
-        // Frosted glass question banner with subtle specular top edge.
         Container(
           padding: EdgeInsets.all(widget.stage ? 24 : 18),
           decoration: BoxDecoration(
@@ -404,8 +507,6 @@ class _QuizArenaState extends State<QuizArena> {
           ),
         ),
         const SizedBox(height: 14),
-
-        // 2x2 Option B colour + shape + letter answer tiles.
         LayoutBuilder(
           builder: (context, box) {
             final cols = box.maxWidth < 520 ? 1 : 2;
@@ -526,7 +627,6 @@ class _QuizArenaState extends State<QuizArena> {
           },
         ),
         const SizedBox(height: 16),
-
         if (revealed) ...[
           AnimatedContainer(
             duration: motion,

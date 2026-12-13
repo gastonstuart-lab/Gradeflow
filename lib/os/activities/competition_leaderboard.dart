@@ -17,14 +17,14 @@ class CompetitionLeaderboard extends StatelessWidget {
 
     return Container(
       key: const ValueKey('competition-leaderboard'),
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
             Color(0xee163052),
-            Color(0xee0e1a2e),
+            Color(0xee0d182b),
             Color(0xee152c44),
           ],
         ),
@@ -41,17 +41,27 @@ class CompetitionLeaderboard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'CLASSROOM LIVE  /  COMPETITION',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Color(0xff9cdbeb),
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 2.0,
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0x225ec7e6),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0x555ec7e6)),
+              ),
+              child: const Text(
+                'CLASSROOM LIVE  /  COMPETITION',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xff9cdbeb),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2.0,
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           const Text(
             'Classroom Championship',
             textAlign: TextAlign.center,
@@ -72,8 +82,9 @@ class CompetitionLeaderboard extends StatelessWidget {
           const SizedBox(height: 22),
           LayoutBuilder(
             builder: (context, box) {
+              // Avoid an awkward orphan card when 4 teams are active.
               final columns = box.maxWidth >= 850
-                  ? 3
+                  ? (ranked.length == 4 ? 2 : 3)
                   : box.maxWidth >= 520
                       ? 2
                       : 1;
@@ -126,7 +137,7 @@ class CompetitionLeaderboard extends StatelessWidget {
               ]
             : null,
       ),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -134,7 +145,7 @@ class CompetitionLeaderboard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               TeamBadge(identity: identity, size: 74, leading: leading),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -162,7 +173,7 @@ class CompetitionLeaderboard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Semantics(
             container: true,
             label: '${identity.name} score: $score',
@@ -191,7 +202,7 @@ class CompetitionLeaderboard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 9),
+          const SizedBox(height: 10),
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: fraction),
             duration: reduceMotion
