@@ -108,6 +108,10 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
     }
   }
 
+  List<SharedEquipmentCustodyItem> get _heldItems => widget.booking.custodyItems
+      .where((item) => item.state != 'returned')
+      .toList(growable: false);
+
   SharedEquipmentCustodyItem? _matchedCustodyItem() {
     final id = resourceId(device.text);
     if (id == null) return null;
@@ -187,6 +191,16 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                       onSelected: (_) => setState(() {
                         action = item.key;
                         feedback = null;
+                        if (action != 'pickup' &&
+                            device.text.trim().isEmpty &&
+                            _heldItems.length == 1) {
+                          final only = _heldItems.first.deviceId;
+                          device.value = TextEditingValue(
+                            text: only,
+                            selection:
+                                TextSelection.collapsed(offset: only.length),
+                          );
+                        }
                       }),
                     ),
                 ],
@@ -200,6 +214,40 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (action != 'pickup' && _heldItems.isNotEmpty) ...[
+                Text(
+                  action == 'assign'
+                      ? 'Collected devices (tap to assign without re-scanning):'
+                      : 'Collected devices (tap to return):',
+                  style: TextStyle(
+                    color: OSColors.textSecondary(dark),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final held in _heldItems)
+                      ChoiceChip(
+                        label: Text(_formatDeviceLabel(held.deviceId)),
+                        selected: resourceId(device.text) == held.deviceId,
+                        onSelected: (_) => setState(() {
+                          device.value = TextEditingValue(
+                            text: held.deviceId,
+                            selection: TextSelection.collapsed(
+                              offset: held.deviceId.length,
+                            ),
+                          );
+                          feedback = null;
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
               TextField(
                 controller: device,
                 onChanged: (_) => setState(() {}),
@@ -208,15 +256,17 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                   border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: scanning ? null : scan,
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: Text(scanning ? 'Scanning...' : 'Scan label'),
+              if (action == 'pickup' || _heldItems.isEmpty) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: scanning ? null : scan,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: Text(scanning ? 'Scanning...' : 'Scan label'),
+                  ),
                 ),
-              ),
+              ],
               if (scanning) ...[
                 const SizedBox(height: 8),
                 const LinearProgressIndicator(),

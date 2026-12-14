@@ -51,6 +51,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   String? manualClassId;
   final counts = <String, int>{'ipad': 1, 'laptop': 0};
   String? teacher, message;
+  bool messageIsError = false;
   IsolatedEquipmentBookingAdapter? gateway;
   SharedEquipmentDay? day;
   bool busy = false;
@@ -130,6 +131,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
       }
     } catch (_) {
       message = 'Could not sign in to the equipment emulator.';
+      messageIsError = true;
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -147,6 +149,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         setState(() {
           day = null;
           message = e.message;
+          messageIsError = true;
           if (e.code == 'denied') pending = null;
         });
       }
@@ -155,6 +158,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         setState(() {
           day = null;
           message = 'Availability unavailable. Refresh to retry.';
+          messageIsError = true;
         });
       }
     } finally {
@@ -169,9 +173,11 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     });
     try {
       message = await operation();
+      messageIsError = false;
       pending = null;
     } on SharedEquipmentFailure catch (e) {
       message = e.message;
+      messageIsError = true;
       if (['capacity', 'conflict', 'denied'].contains(e.code)) pending = null;
     } finally {
       if (mounted) setState(() => busy = false);
@@ -621,14 +627,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
       );
 
   Widget _buildMessageBanner(bool dark, String text, bool ambient) {
-    final lower = text.toLowerCase();
-    final isIssue = lower.contains('unable') ||
-        lower.contains('changed') ||
-        lower.contains('could not') ||
-        lower.contains('closed') ||
-        lower.contains('not match') ||
-        lower.contains('unavailable');
-    final accent = isIssue ? OSColors.coral : OSColors.green;
+    final accent = messageIsError ? OSColors.coral : OSColors.green;
     return equipmentCard(
       dark: dark,
       frosted: ambient,
@@ -638,7 +637,9 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
       child: Row(
         children: [
           Icon(
-            isIssue ? Icons.info_outline_rounded : Icons.check_circle_outline,
+            messageIsError
+                ? Icons.error_outline_rounded
+                : Icons.check_circle_outline,
             color: accent,
             size: 19,
           ),

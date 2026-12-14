@@ -141,6 +141,65 @@ void main() {
     expect(result?['action'],'assign');
   });
 
+  testWidgets('assign in class lets teacher pick collected device without re-scanning',
+      (tester) async {
+    const booking = SharedEquipmentBooking(
+      id: 'assign-no-rescan',
+      date: '2026-12-10',
+      periods: [1],
+      classId: 'class-1',
+      quantities: SharedEquipmentCounts(ipad: 1, laptop: 0),
+      status: 'collected',
+      custodyItems: [
+        SharedEquipmentCustodyItem(
+          deviceId: 'IPAD-01',
+          type: 'ipad',
+          state: 'collected',
+          assignedSlot: 'A01',
+        ),
+      ],
+      roster: [
+        SharedEquipmentStudent(id: 'student-1', label: 'First sample'),
+      ],
+    );
+    Map<String, dynamic>? result;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            result = await showDialog<Map<String, dynamic>>(
+              context: context,
+              builder: (_) => const EquipmentCustodyDialog(booking: booking),
+            );
+          },
+          child: const Text('Open'),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assign in class'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan label'), findsNothing);
+    expect(find.text('iPad 01'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('First sample').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    expect(result, {
+      'action': 'assign',
+      'deviceId': 'IPAD-01',
+      'bookingId': 'assign-no-rescan',
+      'studentId': 'student-1',
+    });
+  });
+
   testWidgets('scan label populates device field on success and submits pickup',
       (tester) async {
     const booking = SharedEquipmentBooking(
