@@ -1,9 +1,13 @@
-import 'dart:convert';
-
 import 'package:gradeflow/models/class_note_item.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gradeflow/services/user_cloud_list_sync.dart';
 
 class ClassNoteService {
+  ClassNoteService({
+    UserCloudListSync cloudSync = const UserCloudListSync(),
+  }) : _cloudSync = cloudSync;
+
+  final UserCloudListSync _cloudSync;
+
   static String _key(String classId, String userId) =>
       'class_notes_v1:$userId:$classId';
 
@@ -11,17 +15,13 @@ class ClassNoteService {
     required String classId,
     required String userId,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key(classId, userId));
-    if (raw == null || raw.trim().isEmpty) return const [];
-
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return const [];
-
-    return decoded
-        .whereType<Map>()
-        .map((item) => ClassNoteItem.fromJson(Map<String, dynamic>.from(item)))
-        .toList();
+    final rawItems = await _cloudSync.load(
+      userId: userId,
+      localKey: _key(classId, userId),
+      collection: 'classNotes',
+      docId: classId,
+    );
+    return rawItems.map(ClassNoteItem.fromJson).toList();
   }
 
   Future<void> save({
@@ -29,16 +29,25 @@ class ClassNoteService {
     required String userId,
     required List<ClassNoteItem> items,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     final data = items.map((item) => item.toJson()).toList();
-    await prefs.setString(_key(classId, userId), jsonEncode(data));
+    await _cloudSync.save(
+      userId: userId,
+      localKey: _key(classId, userId),
+      collection: 'classNotes',
+      docId: classId,
+      items: data,
+    );
   }
 
   Future<void> clear({
     required String classId,
     required String userId,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key(classId, userId));
+    await _cloudSync.clear(
+      userId: userId,
+      localKey: _key(classId, userId),
+      collection: 'classNotes',
+      docId: classId,
+    );
   }
 }

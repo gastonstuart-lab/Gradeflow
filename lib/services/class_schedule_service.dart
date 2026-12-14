@@ -1,11 +1,16 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:gradeflow/models/class_schedule_item.dart';
 import 'package:gradeflow/services/file_import_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gradeflow/services/user_cloud_list_sync.dart';
 
 class ClassScheduleService {
+  ClassScheduleService({
+    UserCloudListSync cloudSync = const UserCloudListSync(),
+  }) : _cloudSync = cloudSync;
+
+  final UserCloudListSync _cloudSync;
+
   static String _key(String classId, {String? userId}) {
     if (userId == null || userId.trim().isEmpty) {
       return 'class_schedule_v1:$classId';
@@ -17,23 +22,16 @@ class ClassScheduleService {
     String classId, {
     String? userId,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     final scopedKey = _key(classId, userId: userId);
     final legacyKey = _key(classId);
-    final raw = prefs.getString(scopedKey) ??
-        (scopedKey == legacyKey ? null : prefs.getString(legacyKey));
-    if (raw == null || raw.trim().isEmpty) return const [];
-
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return const [];
-    final items = decoded
-        .whereType<Map>()
-        .map((m) => ClassScheduleItem.fromJson(Map<String, dynamic>.from(m)))
-        .toList();
-    if (scopedKey != legacyKey && prefs.getString(scopedKey) == null) {
-      await prefs.setString(scopedKey, raw);
-    }
-    return items;
+    final rawItems = await _cloudSync.load(
+      userId: userId ?? '',
+      localKey: scopedKey,
+      collection: 'classSchedules',
+      docId: classId,
+      legacyLocalKey: scopedKey == legacyKey ? null : legacyKey,
+    );
+    return rawItems.map(ClassScheduleItem.fromJson).toList();
   }
 
   Future<void> save(
@@ -41,21 +39,28 @@ class ClassScheduleService {
     List<ClassScheduleItem> items, {
     String? userId,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     final data = items.map((i) => i.toJson()).toList();
-    await prefs.setString(_key(classId, userId: userId), jsonEncode(data));
+    await _cloudSync.save(
+      userId: userId ?? '',
+      localKey: _key(classId, userId: userId),
+      collection: 'classSchedules',
+      docId: classId,
+      items: data,
+    );
   }
 
   Future<void> clear(
     String classId, {
     String? userId,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     final scopedKey = _key(classId, userId: userId);
-    await prefs.remove(scopedKey);
-    if (scopedKey != _key(classId)) {
-      await prefs.remove(_key(classId));
-    }
+    await _cloudSync.clear(
+      userId: userId ?? '',
+      localKey: scopedKey,
+      collection: 'classSchedules',
+      docId: classId,
+      legacyLocalKey: scopedKey == _key(classId) ? null : _key(classId),
+    );
   }
 
   List<ClassScheduleItem> parseFromBytes(Uint8List bytes) {

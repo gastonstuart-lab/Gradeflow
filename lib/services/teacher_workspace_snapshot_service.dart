@@ -97,19 +97,11 @@ class TeacherWorkspaceSnapshotService {
   Future<List<TeacherWorkspaceReminderSnapshot>> _loadReminders(
     String userId,
   ) async {
-    final scopedKey = _dashboardPreferencesService.scopedKey(
-      baseKey: 'dashboard_reminders_v1',
+    final list = await _dashboardPreferencesService.readSyncedReminders(
       userId: userId,
     );
 
-    final list = await _dashboardPreferencesService.readScopedJsonList(
-      scopedKey: scopedKey,
-      legacyKey: 'dashboard_reminders',
-      migrationFlagKey: 'dashboard_reminders_migrated_v1',
-    );
-
-    return list.whereType<Map>().map((rawItem) {
-      final item = Map<String, dynamic>.from(rawItem);
+    return list.map((item) {
       final classIds = (item['classIds'] as List?)
               ?.map((value) => value?.toString() ?? '')
               .where((value) => value.trim().isNotEmpty)
