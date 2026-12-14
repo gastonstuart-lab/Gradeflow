@@ -103,9 +103,9 @@ try {
   assert.equal(simultaneous.filter(x=>x.status==='fulfilled').length,1);
   assert.equal(simultaneous.filter(x=>x.status==='rejected'&&x.reason.code==='capacity').length,1);
   const winner=simultaneous.find(x=>x.status==='fulfilled').value.booking;
-  assert.deepEqual((await availability('teacher-a',[1])).slots,[{period:1,remaining:{ipad:0,laptop:1}}]);
+  assert.deepEqual((await availability('teacher-a',[1])).slots,[{period:1,remaining:{ipad:0,laptop:1},startMinute:480,endMinute:530}]);
   await assert.rejects(reserve('teacher-a','all-or-nothing',[1,2],1,1),rejects('capacity'));
-  assert.deepEqual((await availability('teacher-b',[2])).slots,[{period:2,remaining:{ipad:1,laptop:1}}]);
+  assert.deepEqual((await availability('teacher-b',[2])).slots,[{period:2,remaining:{ipad:1,laptop:1},startMinute:540,endMinute:590}]);
   assert.equal((await root.collection('equipmentPilotSlots').doc(day+'-p2').get()).exists,false);
   const mixed=await reserve('teacher-a','mixed',[2,3],1,1);
   const retry=await reserve('teacher-a','mixed',[3,2],1,1);
@@ -121,7 +121,7 @@ try {
   assert.equal((await reserve('teacher-a','mixed',[2,3],1,1)).booking.status,'cancelled');
   assert.equal((await cancel('teacher-a','cancel-mixed',mixed.booking.id)).replayed,true);
   assert.deepEqual((await availability('teacher-a',[2,3])).slots,
-    [2,3].map(period=>({period,remaining:{ipad:1,laptop:1}})));
+    [2,3].map(period=>({period,remaining:{ipad:1,laptop:1},startMinute:480+(period-1)*60,endMinute:530+(period-1)*60})));
   assert.ok(winner.id);
   const viewA=await snapshot('teacher-a'), viewB=await snapshot('teacher-b');
   assert.equal(viewA.slots.length,8);
