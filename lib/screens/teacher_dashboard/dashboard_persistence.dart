@@ -72,11 +72,6 @@ extension TeacherDashboardPersistence on _TeacherDashboardScreenState {
     return userId;
   }
 
-  String _remindersPrefsKey() => _dashboardPreferencesService.scopedKey(
-        baseKey: 'dashboard_reminders_v1',
-        userId: _dashboardStorageUserId(),
-      );
-
   String _timetablePrefsKey() => _dashboardPreferencesService.scopedKey(
         baseKey: 'dashboard_timetables_v1',
         userId: _dashboardStorageUserId(),
