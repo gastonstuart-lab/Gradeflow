@@ -684,4 +684,85 @@ void main() {
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, Colors.transparent);
   });
+
+  testWidgets('unmatched period with synced timetable allows choosing own active class and reserving',
+      (tester) async {
+    final reservedCommands = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'reserve') {
+          reservedCommands.add(Map<String, dynamic>.from(command));
+          return {
+            'replayed': false,
+            'booking': {
+              'id': 'bk-unmatched',
+              'teacherId': 't1',
+              'classId': command['classId'],
+              'date': command['date'],
+              'periods': command['periods'],
+              'quantities': command['quantities'],
+              'status': 'reserved',
+            },
+          };
+        }
+        return {
+          'date': '2026-12-10',
+          'bookingOpen': true,
+          'slots': [
+            {
+              'period': 1,
+              'remaining': {'ipad': 5, 'laptop': 2},
+            },
+            {
+              'period': 2,
+              'remaining': {'ipad': 1, 'laptop': 0},
+            },
+          ],
+          'bookings': [],
+          'lessons': [
+            {'period': 1, 'classId': 'cls-1', 'label': '7A · Math'},
+          ],
+          'ownClasses': [
+            {'classId': 'cls-1', 'label': '7A · Math'},
+            {'classId': 'cls-2', 'label': '9B · Science'},
+          ],
+        };
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-10',
+          period: 2,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'No timetable lesson matches P2. Choose one of your active classes below.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('9B · Science').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Linked class: 9B · Science'), findsOneWidget);
+    final reserveBtn = find.text('Reserve devices');
+    await tester.ensureVisible(reserveBtn);
+    await tester.tap(reserveBtn);
+    await tester.pumpAndSettle();
+
+    expect(reservedCommands, hasLength(1));
+    expect(reservedCommands.single['classId'], 'cls-2');
+    expect(reservedCommands.single['periods'], [2]);
+    expect(find.text('Booking reserved'), findsOneWidget);
+  });
 }

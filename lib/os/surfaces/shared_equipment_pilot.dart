@@ -190,26 +190,55 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     if (snapshot == null || snapshot.date != date || periods.isEmpty) {
       return null;
     }
-    if (snapshot.lessons.isEmpty && snapshot.ownClasses.isNotEmpty) {
+    final matched =
+        snapshot.lessons.where((l) => periods.contains(l.period)).toList();
+    if (matched.isNotEmpty) {
+      final firstClassId = matched.first.classId;
+      if (matched.any((l) => l.classId != firstClassId)) {
+        return null;
+      }
+      if (plannerClassId != null && plannerClassId != firstClassId) {
+        return null;
+      }
+      return matched.first;
+    }
+    if (snapshot.ownClasses.isNotEmpty) {
       final preferredId = manualClassId ?? plannerClassId;
       final chosen = snapshot.ownClasses
               .where((c) => c.classId == preferredId)
               .firstOrNull ??
-          snapshot.ownClasses.first;
+          (snapshot.ownClasses.length == 1
+              ? snapshot.ownClasses.first
+              : null);
+      if (chosen == null) return null;
       return SharedEquipmentLesson(
         period: (periods.toList()..sort()).first,
         classId: chosen.classId,
         label: chosen.label,
       );
     }
-    final lessons =
-        snapshot.lessons.where((l) => periods.contains(l.period)).toList();
-    if (lessons.length != periods.length ||
-        lessons.any((l) => l.classId != lessons.first.classId) ||
-        (plannerClassId != null && plannerClassId != lessons.first.classId)) {
-      return null;
+    return null;
+  }
+
+  String _unmatchedPeriodReason(SharedEquipmentDay snapshot) {
+    if (periods.isEmpty) {
+      return 'Select one or more periods above to reserve equipment.';
     }
-    return lessons.first;
+    final matched =
+        snapshot.lessons.where((l) => periods.contains(l.period)).toList();
+    if (matched.isNotEmpty) {
+      final firstClassId = matched.first.classId;
+      if (matched.any((l) => l.classId != firstClassId)) {
+        return 'Selected periods are linked to different classes. Pick periods for one class.';
+      }
+      if (plannerClassId != null && plannerClassId != firstClassId) {
+        return 'Selected period is linked to ${matched.first.label}, which differs from your Planner class.';
+      }
+    }
+    if (snapshot.ownClasses.isEmpty) {
+      return 'No active classes found in your account. Add or restore a class in Classes first.';
+    }
+    return 'No timetable lesson matches P${(periods.toList()..sort()).join(', ')}. Choose one of your active classes below.';
   }
 
   void reserve() {
@@ -744,7 +773,8 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                                         fontSize: 12.5,
                                       ),
                                     ),
-                                    if (currentDay.lessons.isEmpty &&
+                                    if (!currentDay.lessons.any(
+                                            (l) => periods.contains(l.period)) &&
                                         currentDay.ownClasses.length > 1) ...[
                                       const SizedBox(height: 8),
                                       DropdownButtonFormField<String>(
@@ -782,22 +812,64 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                             ),
                           ],
                         )
-                      : Row(
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Icon(
-                              Icons.warning_amber_rounded,
-                              color: OSColors.amber,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Choose periods linked to the same confirmed class. If the Planner link does not match, choose the correct periods.',
-                                style: TextStyle(
-                                  color: OSColors.text(dark),
-                                  fontSize: 12.5,
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.warning_amber_rounded,
+                                  color: OSColors.amber,
                                 ),
-                              ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _unmatchedPeriodReason(currentDay),
+                                    style: TextStyle(
+                                      color: OSColors.text(dark),
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
+                            if (periods.isNotEmpty &&
+                                !currentDay.lessons.any(
+                                    (l) => periods.contains(l.period)) &&
+                                currentDay.ownClasses.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              DropdownButtonFormField<String>(
+                                initialValue: currentDay.ownClasses.any(
+                                        (c) => c.classId == manualClassId)
+                                    ? manualClassId
+                                    : null,
+                                isDense: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Class for this booking',
+                                  border: OutlineInputBorder(),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                ),
+                                items: [
+                                  for (final cls in currentDay.ownClasses)
+                                    DropdownMenuItem(
+                                      value: cls.classId,
+                                      child: Text(
+                                        cls.label,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                ],
+                                onChanged: editable
+                                    ? (value) {
+                                        if (value == null) return;
+                                        setState(() => manualClassId = value);
+                                      }
+                                    : null,
+                              ),
+                            ],
                           ],
                         ),
                 ),
