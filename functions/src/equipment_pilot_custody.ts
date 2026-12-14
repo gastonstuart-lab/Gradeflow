@@ -61,15 +61,20 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
   if (!booking || booking.teacherId !== uid || booking.id !== c.bookingId) {
     throw new EquipmentReservationError("denied", "Booking is not yours.");
   }
-  const clsRef=root.firestore.collection("users").doc(uid).collection("classes").doc(booking.classId);
-  const cls=(await tx.get(clsRef)).data();
-  if(!cls||cls.teacherId!==uid||cls.classId!==booking.classId)
-    throw new EquipmentReservationError("denied","Current class ownership is required.");
-  if(c.action!=="return"&&(cls.isArchived===true||cls.isDeleted===true))
-    throw new EquipmentReservationError("denied","An active class is required.");
+  if (typeof booking.classId === "string" && booking.classId.length > 0) {
+    const clsRef = root.firestore.collection("users").doc(uid).collection("classes").doc(booking.classId);
+    const cls = (await tx.get(clsRef)).data();
+    if (!cls || cls.teacherId !== uid || cls.classId !== booking.classId)
+      throw new EquipmentReservationError("denied", "Current class ownership is required.");
+    if (c.action !== "return" && (cls.isArchived === true || cls.isDeleted === true))
+      throw new EquipmentReservationError("denied", "An active class is required.");
+  }
   const asset = config.inventory.find((i:DocumentData) => i.id === c.deviceId);
-  if (!asset || typeof asset.slot !== "string") reject("Unknown device or charging slot.");
-  if(config.inventory.some((i:DocumentData)=>i.id!==asset.id&&i.slot===asset.slot)) reject("Charging slots must be unique.");
+  if (!asset) reject("Unknown device.");
+  if (typeof asset.slot === "string" &&
+      config.inventory.some((i:DocumentData) => i.id !== asset.id && i.slot === asset.slot)) {
+    reject("Charging slots must be unique.");
+  }
   const activeRef = root.collection("equipmentPilotCustody").doc(c.deviceId);
   const active = (await tx.get(activeRef)).data();
   const items: Entry[] = [...(booking.items ?? [])];
@@ -97,7 +102,7 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     }
     const dueAt=Timestamp.fromMillis(now.getTime()+((slots[end].end-clock.minute)*60-clock.second)*1000);
     const entry:Entry={deviceId:c.deviceId,type:asset.type,state:"collected",segment,dueAt,
-      assignedSlot:asset.slot,
+      ...(typeof asset.slot==="string"?{assignedSlot:asset.slot}:{}),
       history:prior?[...prior.history??[],{...prior,history:[]}]:[]};
     if(index<0) items.push(entry); else items[index]=entry;
     tx.create(activeRef,{bookingId:booking.id,teacherId:uid,type:asset.type,dueAt,at:FieldValue.serverTimestamp()});
@@ -107,8 +112,18 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     if (active?.bookingId !== booking.id || active?.teacherId !== uid || index < 0 ||
         items[index].state === "returned") reject("Device is outside your custody.");
     if (c.action === "assign") {
-      const student = await tx.get(clsRef.collection("students").doc(c.studentId!));
-      if (student.data()?.classId !== booking.classId || student.data()?.studentId!==c.studentId ||
+      const periodClassId = booking.periodClasses?.[String(prior.segment)] ?? booking.classId;
+      if (typeof periodClassId !== "string" || !periodClassId) {
+        throw new EquipmentReservationError("denied", "This booking has no class assigned for pupil checkout.");
+      }
+      const assignClsRef = root.firestore.collection("users").doc(uid).collection("classes").doc(periodClassId);
+      const assignCls = (await tx.get(assignClsRef)).data();
+      if (!assignCls || assignCls.teacherId !== uid || assignCls.classId !== periodClassId ||
+          assignCls.isArchived === true || assignCls.isDeleted === true) {
+        throw new EquipmentReservationError("denied", "An active class is required.");
+      }
+      const student = await tx.get(assignClsRef.collection("students").doc(c.studentId!));
+      if (student.data()?.classId !== periodClassId || student.data()?.studentId!==c.studentId ||
           student.data()?.isArchived===true || student.data()?.isDeleted===true) {
         throw new EquipmentReservationError("denied","Student is outside this class.");
       }
@@ -116,7 +131,8 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
       items[index] = {...prior,state:"assigned",studentId:c.studentId};
     } else {
       if (!["good","damaged","locked"].includes(c.condition!)) reject("Choose a return condition; missing devices cannot be returned.");
-      items[index] = {...prior,state:"returned",condition:c.condition,assignedSlot:asset.slot,
+      items[index] = {...prior,state:"returned",condition:c.condition,
+        ...(typeof asset.slot==="string"?{assignedSlot:asset.slot}:{}),
         placementVerified:false};
       tx.delete(activeRef);
       if (c.condition !== "good") {
@@ -140,12 +156,16 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     };
     tx.set(d.bookingRef,{...updated,custodyTimes});
     tx.create(root.collection("equipmentPilotEvents").doc(d.receipt.id),{...c,teacherId:uid,
-      ...(c.action==="return"?{assignedSlot:asset.slot,placementVerified:false,
+      ...(c.action==="return"?{
+        ...(typeof asset.slot==="string"?{assignedSlot:asset.slot}:{}),
+        placementVerified:false,
         overdue:prior.dueAt.toMillis()<now.getTime()}:{}),at:FieldValue.serverTimestamp()});
   }
   tx.create(d.receipt,{teacherId:uid,digest:d.digest,bookingId:booking.id,action:c.action,
     deviceId:c.deviceId,
-    ...(c.action==="return"?{condition:c.condition,assignedSlot:asset.slot,placementVerified:false}:{}),
+    ...(c.action==="return"?{condition:c.condition,
+      ...(typeof asset.slot==="string"?{assignedSlot:asset.slot}:{}),
+      placementVerified:false}:{}),
     changed,at:FieldValue.serverTimestamp()});
   return updated;
 }

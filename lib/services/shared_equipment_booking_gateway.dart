@@ -60,7 +60,8 @@ class SharedEquipmentBooking {
     required this.id,
     required this.date,
     required this.periods,
-    required this.classId,
+    this.classId,
+    this.periodClasses = const {},
     required this.quantities,
     required this.status,
     this.custody = const [],
@@ -70,7 +71,8 @@ class SharedEquipmentBooking {
   final String id;
   final String date;
   final List<int> periods;
-  final String classId;
+  final String? classId;
+  final Map<int, String> periodClasses;
   final SharedEquipmentCounts quantities;
   final String status;
   final List<String> custody;
@@ -140,7 +142,8 @@ abstract interface class SharedEquipmentBookingGateway {
     required String operationId,
     required String date,
     required List<int> periods,
-    required String classId,
+    String? classId,
+    Map<int, String>? periodClasses,
     required SharedEquipmentCounts quantities,
   });
 
@@ -162,13 +165,17 @@ class SharedEquipmentInventoryItem {
 
 class SharedEquipmentInventory {
   const SharedEquipmentInventory({
-    required this.items, required this.heldDeviceIds, required this.replayed,
+    required this.items,
+    required this.heldDeviceIds,
+    required this.replayed,
     this.categories = SharedEquipmentCategory.defaults,
+    this.addedIds = const [],
   });
   final List<SharedEquipmentCategory> categories;
   final List<SharedEquipmentInventoryItem> items;
   final Set<String> heldDeviceIds;
   final bool replayed;
+  final List<String> addedIds;
 }
 
 class SharedEquipmentCustodyInfo {
@@ -215,8 +222,9 @@ class SharedAdminBookingSummary {
 
 class SharedAdminOutstanding {
   const SharedAdminOutstanding({required this.deviceId,required this.teacherId,
-    required this.classId,required this.date,required this.dueAt,required this.overdue});
-  final String deviceId,teacherId,classId,date;
+    this.classId,required this.date,required this.dueAt,required this.overdue});
+  final String deviceId,teacherId,date;
+  final String? classId;
   final DateTime dueAt;
   final bool overdue;
 }
@@ -369,11 +377,24 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
             : null,
       );
     }).toList(growable: false);
+    final rawPeriodClasses = data['periodClasses'];
+    final periodClasses = <int, String>{};
+    if (rawPeriodClasses is Map) {
+      for (final entry in rawPeriodClasses.entries) {
+        final p = int.tryParse(entry.key.toString());
+        if (p != null && entry.value is String && (entry.value as String).isNotEmpty) {
+          periodClasses[p] = entry.value as String;
+        }
+      }
+    }
     return SharedEquipmentBooking(
       id: _string(data['id']),
       date: _string(data['date']),
       periods: _array(data['periods']).map(_number).toList(growable: false),
-      classId: _string(data['classId']),
+      classId: data['classId'] is String && (data['classId'] as String).isNotEmpty
+          ? data['classId'] as String
+          : null,
+      periodClasses: periodClasses,
       quantities: _counts(data['quantities']),
       status: _string(data['status']),
       roster: _array(data['roster'] ?? []).map((raw) {
@@ -431,7 +452,8 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     required String operationId,
     required String date,
     required List<int> periods,
-    required String classId,
+    String? classId,
+    Map<int, String>? periodClasses,
     required SharedEquipmentCounts quantities,
   }) async {
     final result = await _send({
@@ -439,7 +461,11 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       'operationId': operationId,
       'date': date,
       'periods': periods,
-      'classId': classId,
+      if (classId != null && classId.isNotEmpty) 'classId': classId,
+      if (periodClasses != null && periodClasses.isNotEmpty)
+        'periodClasses': {
+          for (final entry in periodClasses.entries) '${entry.key}': entry.value,
+        },
       'quantities': quantities.quantities,
     });
     return _booking(result['booking']);
@@ -463,9 +489,6 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
         throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
       }
       final slot = data['slot'] == null ? null : _string(data['slot']);
-      if (status == 'ready' && slot == null) {
-        throw const SharedEquipmentFailure('invalid', 'Inventory slot missing.');
-      }
       return SharedEquipmentInventoryItem(
         id: _string(data['id']), type: type, status: status, slot: slot,
       );
@@ -476,8 +499,12 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
         result['replayed'] is! bool) {
       throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
     }
+    final addedIds = result['addedIds'] is List
+        ? (result['addedIds'] as List).map(_string).toList(growable: false)
+        : const <String>[];
     return SharedEquipmentInventory(items: items, heldDeviceIds: held,
-        replayed: result['replayed'] as bool, categories: categories);
+        replayed: result['replayed'] as bool, categories: categories,
+        addedIds: addedIds);
   }
 
   static DateTime _timestamp(Object? value) {
@@ -528,12 +555,12 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       final action = _string(event['action']);
       final teacher = role == 'teacher';
       if (!(teacher ? ['pickup','assign','return'].contains(action)
-          : role == 'admin' && ['adminAddItem','adminSetUnavailable','adminRepair'].contains(action))) {
+          : role == 'admin' && ['adminAddItem','adminAddBatch','adminSetUnavailable','adminRepair'].contains(action))) {
         throw const SharedEquipmentFailure('invalid', 'Invalid history event.');
       }
       return SharedEquipmentHistoryEvent(action:action,actorId:_string(event['actorId']),
         actorRole:role,at:_timestamp(event['at']),
-        classId:teacher?_string(event['classId']):null,
+        classId:teacher && event['classId'] is String ? event['classId'] as String : null,
         date:teacher?_string(event['date']):null,
         periods:teacher?_historyPeriods(event['periods']):const [],
         condition:event['condition']==null?null:_string(event['condition']),
@@ -566,7 +593,10 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       }
       return SharedAdminBookingSummary(teacherId:_string(b['teacherId']),
         booking:SharedEquipmentBooking(id:_string(b['id']),date:date,
-          periods:_historyPeriods(b['periods']),classId:_string(b['classId']),
+          periods:_historyPeriods(b['periods']),
+          classId:b['classId'] is String && (b['classId'] as String).isNotEmpty
+              ? b['classId'] as String
+              : null,
           quantities:_counts(b['quantities']),status:_string(b['status'])));
     }).toList(growable:false);
     return SharedAdminDay(date:date,schoolToday:_string(data['schoolToday']),
@@ -574,7 +604,10 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       bookings:bookings,bookingOpen:open,outstanding:holds.map((raw){
         final h=_object(raw);
         return SharedAdminOutstanding(deviceId:_string(h['deviceId']),teacherId:_string(h['teacherId']),
-          classId:_string(h['classId']),date:_string(h['date']),dueAt:_timestamp(h['dueAt']),
+          classId:h['classId'] is String && (h['classId'] as String).isNotEmpty
+              ? h['classId'] as String
+              : null,
+          date:_string(h['date']),dueAt:_timestamp(h['dueAt']),
           overdue:_boolean(h['overdue']));
       }).toList(growable:false));
   }

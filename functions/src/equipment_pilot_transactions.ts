@@ -56,7 +56,7 @@ function periods(value: unknown): number[] {
 }
 type Command = CustodyCommand
   | {action:"reserve"; operationId:string; schoolKey:string; date:string; periods:number[];
-      classId:string; quantities:EquipmentQuantities}
+      classId?:string; periodClasses?:Record<string,string>; quantities:EquipmentQuantities}
   | {action:"cancel"; operationId:string; schoolKey:string; bookingId:string}
   | {action:"availability"; schoolKey:string; date:string; periods:number[]}
   | {action:"day"; schoolKey:string; date:string};
@@ -71,9 +71,23 @@ function command(raw: unknown): Command {
       ...(x.action === "return" ? {condition:id(x.condition)} : {})};
   }
   if (x.action === "reserve") {
-    assertKeys(x, ["action","operationId","schoolKey","date","periods","classId","quantities"]);
+    assertKeys(x, ["action","operationId","schoolKey","date","periods","classId","periodClasses","quantities"]);
+    const ps = periods(x.periods);
+    const classId = typeof x.classId === "string" && x.classId.trim() ? id(x.classId.trim()) : undefined;
+    let periodClasses: Record<string, string> | undefined;
+    if (x.periodClasses !== undefined) {
+      const rawMap = record(x.periodClasses);
+      const entries: [string, string][] = [];
+      for (const [k, v] of Object.entries(rawMap)) {
+        const p = Number(k);
+        if (!Number.isInteger(p) || !ps.includes(p)) fail("invalid", "Period class must match a selected period.");
+        if (typeof v === "string" && v.trim()) entries.push([String(p), id(v.trim())]);
+      }
+      if (entries.length > 0) periodClasses = Object.fromEntries(entries);
+    }
     return {action:x.action, operationId:id(x.operationId), schoolKey, date:date(x.date),
-      periods:periods(x.periods), classId:id(x.classId), quantities:qty(x.quantities)};
+      periods:ps, ...(classId ? {classId} : {}), ...(periodClasses ? {periodClasses} : {}),
+      quantities:qty(x.quantities)};
   }
   if (x.action === "cancel") {
     assertKeys(x, ["action","operationId","schoolKey","bookingId"]);
@@ -89,8 +103,9 @@ function command(raw: unknown): Command {
   }
   return fail("invalid", "Unknown operation.");
 }
-type Booking = {id:string; teacherId:string; classId:string; date:string; periods:number[];
-  quantities:EquipmentQuantities; items?:unknown[];status:"reserved"|"cancelled"|"collected"|"completed"};
+type Booking = {id:string; teacherId:string; classId?:string; periodClasses?:Record<string,string>;
+  date:string; periods:number[]; quantities:EquipmentQuantities; items?:unknown[];
+  status:"reserved"|"cancelled"|"collected"|"completed"};
 type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
 type LinkedLesson = {period:number;classId:string;label:string};
 type OwnClass = {classId:string;label:string};
@@ -137,14 +152,24 @@ function linkedClassIds(timetable:DocumentData|undefined,config:DocumentData,uid
     const slot=config.periods[p-1];
     if(!slot||slot.period!==p||!Number.isInteger(slot.start)||!Number.isInteger(slot.end)||
        slot.start<0||slot.end>1440||slot.end<=slot.start) continue;
-    const matches=version.lessons.filter((l:DocumentData)=>
+    const exactMatches=version.lessons.filter((l:DocumentData)=>
       l?.day===weekday&&l.start===slot.start&&l.end===slot.end);
-    // An ambiguous link or an unlinked lesson cannot be silently chosen.
-    if(matches.length!==1) continue;
-    const key=matches[0].classId;
-    if(typeof key!=="string"||!idPattern.test(key)||
-       ["__proto__","constructor","prototype"].includes(key)) continue;
-    linked.set(p,key);
+    let candidateClassIds = exactMatches
+      .map((l:DocumentData)=>l?.classId)
+      .filter((k:unknown):k is string=>typeof k==="string"&&idPattern.test(k)&&!["__proto__","constructor","prototype"].includes(k));
+    if(exactMatches.length===0) {
+      // Fallback when timetable lesson times differ slightly from bell slots:
+      // accept a single unambiguous overlapping lesson with a valid classId.
+      const overlapping=version.lessons.filter((l:DocumentData)=>
+        l?.day===weekday&&Number.isInteger(l.start)&&Number.isInteger(l.end)&&
+        l.start<slot.end&&l.end>slot.start);
+      candidateClassIds = overlapping
+        .map((l:DocumentData)=>l?.classId)
+        .filter((k:unknown):k is string=>typeof k==="string"&&idPattern.test(k)&&!["__proto__","constructor","prototype"].includes(k));
+    }
+    const unique=new Set(candidateClassIds);
+    if(unique.size!==1) continue;
+    linked.set(p,candidateClassIds[0]);
   }
   return linked;
 }
@@ -152,21 +177,21 @@ function activeClass(data:DocumentData|undefined,uid:string,classId:string):bool
   return !!data&&data.teacherId===uid&&data.classId===classId&&
     data.isArchived!==true&&data.isDeleted!==true;
 }
-function assertLesson(classData:DocumentData|undefined,timetable:DocumentData|undefined,
+function assertLesson(classesById:Map<string,DocumentData|undefined>,timetable:DocumentData|undefined,
   config:DocumentData,uid:string,c:Extract<Command,{action:"reserve"}>):void {
-  if(!activeClass(classData,uid,c.classId))
-    fail("denied","Class is unavailable or outside this teacher's account.");
-  // When no cloud timetable has been synced yet, any verified active class
-  // owned by this teacher may reserve. When a timetable is synced, linked
-  // periods must match their lesson's class, while unmatched periods allow
-  // any verified active class owned by this teacher.
+  for(const cid of classesById.keys()) {
+    if(!activeClass(classesById.get(cid),uid,cid))
+      fail("denied","Class is unavailable or outside this teacher's account.");
+  }
   if(timetable===undefined) return;
   const linked=linkedClassIds(timetable,config,uid,c.date);
-  if(c.periods.some(p=>{
+  for(const p of c.periods) {
     const linkedClass=linked.get(p);
-    return linkedClass!==undefined&&linkedClass!==c.classId;
-  }))
-    fail("denied","Selected period is linked to a different class.");
+    if(linkedClass===undefined) continue;
+    const chosen=c.periodClasses?.[String(p)]??c.classId;
+    if(chosen!==undefined&&chosen!==linkedClass)
+      fail("denied","Selected period is linked to a different class.");
+  }
 }
 function slotState(data:DocumentData|undefined, schoolId:string, day:string, period:number,
   capacity:EquipmentQuantities):EquipmentSlotState {
@@ -375,7 +400,21 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
           const b = doc.data() as Booking;
           if (b.teacherId !== uid || b.date !== c.date || b.id !== doc.id)
             fail("conflict","Booking integrity failure.");
-          return {id:b.id,teacherId:b.teacherId,classId:b.classId,date:b.date,roster:await rosterFor(b.classId),
+          const classIdsForRoster = new Set<string>([
+            ...(typeof b.classId === "string" && b.classId ? [b.classId] : []),
+            ...(b.periodClasses ? Object.values(b.periodClasses) : []),
+          ]);
+          const combinedRoster: {id:string;label:string}[] = [];
+          const seenStudents = new Set<string>();
+          for (const cid of classIdsForRoster) {
+            for (const s of await rosterFor(cid)) {
+              if (seenStudents.add(s.id)) combinedRoster.push(s);
+            }
+          }
+          return {id:b.id,teacherId:b.teacherId,
+            ...(b.classId?{classId:b.classId}:{}),
+            ...(b.periodClasses?{periodClasses:b.periodClasses}:{}),
+            date:b.date,roster:combinedRoster,
             periods:b.periods,quantities:b.quantities,status:b.status,items:(b.items ?? []).map(raw=>{
               const item=raw as DocumentData;
               const asset=config!.inventory.find((a:DocumentData)=>a.id===item.deviceId);
@@ -438,13 +477,23 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
       if (c.action === "reserve") {
         if (bookingSnap.exists) fail("conflict","Booking ID already exists.");
         if (!bookingOpen(config!,c.date)) fail("denied","School booking calendar is closed for this date.");
-        const [cls,tt] = await Promise.all([
-          tx.get(db.collection("users").doc(uid).collection("classes").doc(c.classId)),
-          tx.get(db.collection("users").doc(uid).collection("teacherTimetableSync").doc("current")),
+        const requestedClassIds = new Set<string>([
+          ...(c.classId ? [c.classId] : []),
+          ...(c.periodClasses ? Object.values(c.periodClasses) : []),
         ]);
-        assertLesson(cls.data(),tt.data(),config!,uid,c);
-        booking = {id:bookingId,teacherId:uid,classId:c.classId,date:c.date,
-          periods:c.periods,quantities:c.quantities,status:"reserved"};
+        const [tt, ...classSnaps] = await Promise.all([
+          tx.get(db.collection("users").doc(uid).collection("teacherTimetableSync").doc("current")),
+          ...[...requestedClassIds].map(cid => tx.get(db.collection("users").doc(uid).collection("classes").doc(cid))),
+        ]);
+        const classesById = new Map<string, DocumentData | undefined>();
+        [...requestedClassIds].forEach((cid, i) => classesById.set(cid, classSnaps[i].data()));
+        assertLesson(classesById,tt.data(),config!,uid,c);
+        const uniqueClasses = [...requestedClassIds];
+        const singleClassId = uniqueClasses.length === 1 ? uniqueClasses[0] : undefined;
+        booking = {id:bookingId,teacherId:uid,
+          ...(singleClassId ? {classId:singleClassId} : {}),
+          ...(c.periodClasses ? {periodClasses:c.periodClasses} : {}),
+          date:c.date,periods:c.periods,quantities:c.quantities,status:"reserved"};
       } else {
         const existing = bookingSnap.data() as Booking|undefined;
         if (!existing || existing.teacherId !== uid) fail("denied","Booking is not yours.");
