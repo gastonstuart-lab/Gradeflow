@@ -31,27 +31,27 @@ export async function checkCustodySafety(app,users){
   const win=winner==='teacher-a'?a:b,lose=loser==='teacher-a'?a:b;
   await custody(loser,'pickup','other-ipad',lose.id,'IPAD-02');
   await custody('teacher-a','pickup','mixed-laptop',a.id,'LAPTOP-01');
-  await custody('teacher-a','return','partial',a.id,'LAPTOP-01',{slot:'L01',condition:'good'});
+  await custody('teacher-a','return','partial',a.id,'LAPTOP-01',{condition:'good'});
   assert.equal((await root.collection('equipmentPilotBookings').doc(a.id).get()).data().status,'collected');
   const slots=await command('teacher-a',{action:'availability',date:'2026-12-10',periods:[1,2,3]});
   assert.deepEqual(slots.slots.map(s=>s.remaining.ipad),[0,0,0]);
   const late=(await reserve('teacher-a','future',[4],0,1)).booking;
   await assert.rejects(custody('teacher-a','pickup','too-early',late.id,'LAPTOP-01'),e=>e.code==='denied');
-  await assert.rejects(custody(winner,'return','other-booking',lose.id,'IPAD-01',{slot:'A01',condition:'good'}),e=>e.code==='denied');
-  await custody(winner,'return','win-return',win.id,'IPAD-01',{slot:'A01',condition:'good'});
+  await assert.rejects(custody(winner,'return','other-booking',lose.id,'IPAD-01',{condition:'good'}),e=>e.code==='denied');
+  await custody(winner,'return','win-return',win.id,'IPAD-01',{condition:'good'});
   // Non-contiguous booking: return before the gap, then collect a fresh episode.
   const grouped=(await reserve('teacher-a','segments',[4,6])).booking;
   now=new Date('2026-12-10T11:15:00Z');
   await custody('teacher-a','pickup','segment-one',grouped.id,'IPAD-01');
   const first=(await root.collection('equipmentPilotCustody').doc('IPAD-01').get()).data();
   assert.equal(first.dueAt.toDate().toISOString(),'2026-12-10T11:50:00.000Z');
-  await custody('teacher-a','return','segment-one-return',grouped.id,'IPAD-01',{slot:'A01',condition:'good'});
+  await custody('teacher-a','return','segment-one-return',grouped.id,'IPAD-01',{condition:'good'});
   await assert.rejects(custody('teacher-a','pickup','repeat-same-segment',grouped.id,'IPAD-01'),e=>e.code==='conflict');
   now=new Date('2026-12-10T13:15:00Z');
   await custody('teacher-a','pickup','segment-two',grouped.id,'IPAD-01');
   const second=(await root.collection('equipmentPilotBookings').doc(grouped.id).get()).data().items[0];
   assert.equal(second.segment,6);assert.equal(second.history[0].segment,4);
-  await custody('teacher-a','return','segment-two-return',grouped.id,'IPAD-01',{slot:'A01',condition:'locked'});
+  await custody('teacher-a','return','segment-two-return',grouped.id,'IPAD-01',{condition:'locked'});
   assert.equal((await root.collection('equipmentPilotBookings').doc(grouped.id).get()).data().status,'completed');
   console.log('PASS custody safety: competing pickup, partial mixed return, multi-period counts, future pickup denial, separate collection groups and locked quarantine');
 }

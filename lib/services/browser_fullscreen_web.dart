@@ -6,16 +6,22 @@ import 'package:web/web.dart' as web;
 bool get browserFullscreenAvailable =>
     web.document.fullscreenEnabled;
 
-Future<bool> toggleBrowserFullscreen() async {
+bool get browserFullscreenActive => web.document.fullscreenElement != null;
+
+Future<bool> toggleBrowserFullscreen() => setBrowserFullscreen(!browserFullscreenActive);
+
+/// Idempotent: exiting an immersive activity must not toggle fullscreen on.
+Future<bool> setBrowserFullscreen(bool enabled) async {
   try {
-    if (web.document.fullscreenElement != null) {
+    if (browserFullscreenActive == enabled) return true;
+    if (!enabled) {
       await web.document.exitFullscreen().toDart;
-      return true;
+      return !browserFullscreenActive;
     }
     final element = web.document.documentElement;
     if (element == null) return false;
     await element.requestFullscreen().toDart;
-    return web.document.fullscreenElement != null;
+    return browserFullscreenActive;
   } catch (_) {
     return false;
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { isolatedEquipmentPilot, PILOT_PROJECT } from '../lib/equipment_pilot_transactions.js';
+import { isolatedEquipmentPilot, isolatedEquipmentStagingProtocol, equipmentStagingPermitted, stagingEquipmentPilot, EQUIPMENT_STAGING_PROJECT, PILOT_PROJECT } from '../lib/equipment_pilot_transactions.js';
 
 const app=initializeApp({projectId:PILOT_PROJECT});
 let lessonNow=new Date('2026-12-10T08:15:00Z');
@@ -19,8 +19,75 @@ const availability=(name,ps)=>run(users[name],{action:'availability',schoolKey:'
 const snapshot=(name,date=day)=>run(users[name],{action:'day',schoolKey:'demo-school',date});
 const rejects=(code)=>e=>e?.code===code;
 try {
+  const validEnv={GCLOUD_PROJECT:EQUIPMENT_STAGING_PROJECT,GRADEFLOW_EQUIPMENT_STAGING_ENABLED:'true'};
+  assert.equal(equipmentStagingPermitted(EQUIPMENT_STAGING_PROJECT,validEnv),true);
+  for(const env of [{},{...validEnv,GCLOUD_PROJECT:'gradeflow-20260113'},
+    {...validEnv,GOOGLE_CLOUD_PROJECT:'gradeflow-20260113'},
+    {...validEnv,FIRESTORE_EMULATOR_HOST:'127.0.0.1:18186'},
+    {...validEnv,FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:19096'},
+    {...validEnv,FUNCTIONS_EMULATOR:'true'}])
+    assert.equal(equipmentStagingPermitted(EQUIPMENT_STAGING_PROJECT,env),false);
+  assert.equal(equipmentStagingPermitted('gradeflow-20260113',validEnv),false);
+  assert.throws(()=>stagingEquipmentPilot(app),rejects('denied'));
+  const runStaged=isolatedEquipmentStagingProtocol(app,()=>lessonNow);
+  const staged=(token,body)=>runStaged(token,{expectedUid:token===users['teacher-b']?'teacher-b':'teacher-a',...body});
+  const fixtureConfig=root.collection('equipmentPilot').doc('config');
+  const fixtureAccess=db.collection('communicationAccess').doc('teacher-a');
+  await assert.rejects(staged(users['teacher-a'],{action:'context'}),rejects('denied'));
+  await fixtureAccess.update({equipmentStagingFixture:true});
+  await assert.rejects(staged(users['teacher-a'],{action:'context'}),rejects('denied'));
+  await fixtureConfig.update({equipmentStagingFixture:true});
+  const context=await staged(users['teacher-a'],{action:'context'});
+  assert.deepEqual(context,{schoolKey:'demo-school',teacher:true,administrator:false,schoolToday:day});
+  assert.equal((await staged(users['teacher-a'],{action:'day',date:day,expectedSchool:'demo-school'})).slots.length,8);
+  await assert.rejects(staged(users['teacher-a'],{action:'day',date:day,schoolKey:'other-school'}),rejects('invalid'));
+  await assert.rejects(staged(users['teacher-a'],{action:'context',uid:'teacher-b'}),rejects('invalid'));
+  await assert.rejects(staged(users['teacher-a'],{action:'adminInventory',expectedSchool:'demo-school'}),rejects('denied'));
+  await assert.rejects(staged(users['teacher-a'],{action:'day',date:day,expectedSchool:'other-school'}),rejects('denied'));
+  await assert.rejects(staged(undefined,{action:'context'}),rejects('denied'));
+  await assert.rejects(staged(users['teacher-b'],{action:'context'}),rejects('denied'));
+  await assert.rejects(staged(users['teacher-a'],{action:'context',expectedUid:'teacher-b'}),rejects('denied'));
+  const secondAccess=db.collection('communicationAccess').doc('teacher-b');
+  const secondGrant=root.collection('equipmentPilotGrants').doc('teacher-b');
+  const secondAdmin=root.collection('equipmentPilotAdminGrants').doc('teacher-b');
+  await secondAccess.update({equipmentStagingFixture:true,role:'admin'});
+  await secondGrant.update({active:false});
+  await secondAdmin.set({active:true,adminId:'teacher-b'});
+  assert.deepEqual(await staged(users['teacher-b'],{action:'context'}),
+    {schoolKey:'demo-school',teacher:false,administrator:true,schoolToday:day});
+  assert.equal((await staged(users['teacher-b'],{action:'adminDay',expectedSchool:'demo-school',date:day})).slots.length,8);
+  await assert.rejects(staged(users['teacher-b'],{action:'day',expectedSchool:'demo-school',date:day}),rejects('denied'));
+  await secondAdmin.update({active:false});
+  await assert.rejects(staged(users['teacher-b'],{action:'context'}),rejects('denied'));
+  await secondAdmin.delete();
+  await secondGrant.update({active:true});
+  await secondAccess.update({equipmentStagingFixture:false,role:'teacher'});
+  await fixtureAccess.update({equipmentStagingFixture:false});
+  await assert.rejects(staged(users['teacher-a'],{action:'day',date:day}),rejects('denied'));
+  await fixtureConfig.update({equipmentStagingFixture:false});
+  console.log('PASS staging protocol: fixed project/enable guard, verified identity, derived school, fixture and grant denial');
   for(const name of ['inactive','ungranted','outside']) await assert.rejects(availability(name,[1]),rejects('denied'));
   await assert.rejects(run(undefined,{action:'availability',schoolKey:'demo-school',date:day,periods:[1]}),rejects('denied'));
+  const teacherA=await snapshot('teacher-a');
+  assert.equal(teacherA.lessons.length,8);
+  assert.ok(teacherA.lessons.every(l=>l.classId==='class-teacher-a'));
+  const teacherB=await snapshot('teacher-b');
+  assert.ok(teacherB.lessons.every(l=>l.classId==='class-teacher-b'));
+  assert.deepEqual((await snapshot('teacher-a','2026-12-11')).lessons,[]);
+  // Ambiguous period mapping and archived class must not enable reservation.
+  const timetableRef=db.doc('users/teacher-a/teacherTimetableSync/current');
+  const tt=(await timetableRef.get()).data();
+  const version=tt.versions[0];
+  await timetableRef.update({versions:[{...version,lessons:[...version.lessons,
+    {...version.lessons[0],classId:'class-teacher-b'}]}]});
+  assert.ok(!(await snapshot('teacher-a')).lessons.some(l=>l.period===1));
+  await assert.rejects(reserve('teacher-a','ambiguous',[1]),rejects('denied'));
+  await timetableRef.set(tt);
+  const classRef=db.doc('users/teacher-a/classes/class-teacher-a');
+  await classRef.update({isArchived:true});
+  assert.deepEqual((await snapshot('teacher-a')).lessons,[]);
+  await assert.rejects(reserve('teacher-a','archived',[1]),rejects('denied'));
+  await classRef.update({isArchived:false});
   const simultaneous=await Promise.allSettled([reserve('teacher-a','race-a',[1]),reserve('teacher-b','race-b',[1])]);
   assert.equal(simultaneous.filter(x=>x.status==='fulfilled').length,1);
   assert.equal(simultaneous.filter(x=>x.status==='rejected'&&x.reason.code==='capacity').length,1);
@@ -91,22 +158,37 @@ try {
   await custody(owner,'assign','assign-student',{studentId:'student-'+owner});
   await db.doc('users/'+owner+'/classes/class-'+owner).update({isArchived:true});
   await assert.rejects(custody(owner,'assign','archived-roster',{studentId:'student-'+owner}),rejects('denied'));
-  await assert.rejects(custody(owner,'return','wrong-slot',{slot:'L01',condition:'good'}),rejects('conflict'));
+  const daySnap=await snapshot(owner);
+  assert.equal(daySnap.bookings.find(b=>b.id===winner.id).items[0].assignedSlot,'A01');
   lessonNow=new Date('2026-12-10T16:00:00Z');
   assert.equal((await snapshot(owner)).bookings.find(b=>b.id===winner.id).items[0].overdue,true);
   const [returned] = await Promise.all([
-    custody(owner,'return','return-damaged',{slot:'A01',condition:'damaged'}),
-    custody(owner,'return','repeat-return',{slot:'A01',condition:'damaged'}),
+    custody(owner,'return','return-damaged',{condition:'damaged'}),
+    custody(owner,'return','repeat-return',{condition:'damaged'}),
   ]);
   assert.equal((await root.collection('equipmentPilotCustody').get()).size,0);
   const returns=await root.collection('equipmentPilotEvents').where('action','==','return').get();
-  assert.equal(returns.size,1);assert.equal(returns.docs[0].data().overdue,true);
+  assert.equal(returns.size,1);
+  assert.equal(returns.docs[0].data().deviceId,'IPAD-01');
+  assert.equal(returns.docs[0].data().teacherId,owner);
+  assert.ok(returns.docs[0].data().at);
+  assert.equal(returns.docs[0].data().condition,'damaged');
+  assert.equal(returns.docs[0].data().assignedSlot,'A01');
+  assert.equal(returns.docs[0].data().placementVerified,false);
+  assert.equal(returns.docs[0].data().overdue,true);
+  const receipts=await root.collection('equipmentPilotReceipts').where('action','==','return').get();
+  assert.ok(receipts.size>=1);
+  assert.ok(receipts.docs.every(d=>d.data().deviceId==='IPAD-01'&&d.data().teacherId===owner&&Boolean(d.data().at)&&d.data().condition==='damaged'&&d.data().placementVerified===false));
   assert.equal(returned.booking.status,'completed');
   assert.equal((await custody(owner,'pickup','collect')).booking.status,'completed');
   assert.equal((await snapshot(owner)).bookings.find(b=>b.id===winner.id).items[0].state,'returned');
   assert.equal((await availability(peer,[8])).slots[0].remaining.ipad,0);
-  console.log('PASS: custody, roster ownership, slot verification, damaged-device quarantine, delayed pickup replay');
+  console.log('PASS: custody, roster ownership, assigned-slot unverified return receipt, damaged-device quarantine, delayed pickup replay');
   console.log('PASS: authenticated concurrent last-unit reservation, atomic mixed/range booking, replay, ownership, membership, quarantine capacity, and direct-client denial');
   const {checkCustodySafety}=await import('./equipment_custody_safety.mjs');
   await checkCustodySafety(app,users);
+  const {checkAdminInventory}=await import('./equipment_admin_inventory.mjs');
+  await checkAdminInventory(app,users);
+  const {checkTaipeiCalendar}=await import('./equipment_taipei_calendar.mjs');
+  await checkTaipeiCalendar(app,users);
 }finally{await deleteApp(app);}

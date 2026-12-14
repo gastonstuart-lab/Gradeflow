@@ -1,5 +1,5 @@
 import {DocumentData, DocumentReference, FieldValue, Timestamp, Transaction} from "firebase-admin/firestore";
-import {EquipmentReservationError, EquipmentSlotState} from "./equipment_reservations";
+import {EquipmentReservationError, EquipmentSlotState, validResourceType} from "./equipment_reservations";
 
 export type CustodyCommand = {
   action: "pickup" | "assign" | "return";
@@ -8,12 +8,12 @@ export type CustodyCommand = {
   bookingId: string;
   deviceId: string;
   studentId?: string;
-  slot?: string;
   condition?: string;
 };
 
-type Entry = {deviceId:string;type:"ipad"|"laptop";state:"collected"|"assigned"|"returned";
-  studentId?:string;segment:number;dueAt:Timestamp;condition?:string;history?:Entry[]};
+type Entry = {deviceId:string;type:string;state:"collected"|"assigned"|"returned";
+  studentId?:string;segment:number;dueAt:Timestamp;condition?:string;assignedSlot?:string;
+  placementVerified?:boolean;history?:Entry[]};
 type Dependencies = {
   tx: Transaction; root: DocumentReference; configRef: DocumentReference;
   config: DocumentData; bookingRef: DocumentReference; booking: DocumentData | undefined;
@@ -39,9 +39,9 @@ export function schoolClock(config:DocumentData,now:Date) {
 export function withPhysicalHolds(state:EquipmentSlotState,holds:DocumentData[]):EquipmentSlotState {
   const capacity={...state.capacity};
   for(const hold of holds) {
-    if((hold.type!=="ipad"&&hold.type!=="laptop")||typeof hold.bookingId!=="string") reject("Custody integrity failure.");
+    if(!validResourceType(hold.type)||!Object.hasOwn(capacity,hold.type)||typeof hold.bookingId!=="string") reject("Custody integrity failure.");
     if(state.bookings[hold.bookingId]?.status!=="reserved") {
-      const type=hold.type as "ipad"|"laptop";
+      const type=hold.type;
       capacity[type]=Math.max(0,capacity[type]-1);
     }
   }
@@ -51,8 +51,8 @@ export function withPhysicalHolds(state:EquipmentSlotState,holds:DocumentData[])
 function complete(booking:DocumentData,items:Entry[]):boolean {
   const starts=(booking.periods as number[]).filter((p,i,all)=>i===0||p!==all[i-1]+1);
   const episodes=items.flatMap(i=>[i,...i.history??[]]);
-  return starts.every(segment=>(["ipad","laptop"] as const).every(type=>
-    episodes.filter(i=>i.segment===segment&&i.type===type&&i.state==="returned").length>=booking.quantities[type]));
+  return starts.every(segment=>Object.entries(booking.quantities as Record<string,number>).every(([type,n])=>
+    episodes.filter(i=>i.segment===segment&&i.type===type&&i.state==="returned").length>=n));
 }
 
 /** Runs inside the same authenticated school-grant transaction as reservations. */
@@ -91,16 +91,18 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     while(end+1<ps.length&&ps[end+1]===ps[end]+1) end++;
     const segment=ps[start];
     if(prior&&prior.segment===segment) reject("This device was already returned for this period group.");
-    if (items.filter(i => i.segment===segment && i.type === asset.type).length >= booking.quantities[asset.type]) {
+    if (!validResourceType(asset.type)||!Object.hasOwn(booking.quantities,asset.type)||
+        items.filter(i => i.segment===segment && i.type === asset.type).length >= booking.quantities[asset.type]) {
       reject("The confirmed quantity has already been collected.");
     }
     const dueAt=Timestamp.fromMillis(now.getTime()+((slots[end].end-clock.minute)*60-clock.second)*1000);
     const entry:Entry={deviceId:c.deviceId,type:asset.type,state:"collected",segment,dueAt,
+      assignedSlot:asset.slot,
       history:prior?[...prior.history??[],{...prior,history:[]}]:[]};
     if(index<0) items.push(entry); else items[index]=entry;
     tx.create(activeRef,{bookingId:booking.id,teacherId:uid,type:asset.type,dueAt,at:FieldValue.serverTimestamp()});
     }
-  } else if(c.action==="return"&&prior?.state==="returned"&&!active&&c.slot===asset.slot&&c.condition===prior.condition) changed=false;
+  } else if(c.action==="return"&&prior?.state==="returned"&&!active&&c.condition===prior.condition) changed=false;
   else {
     if (active?.bookingId !== booking.id || active?.teacherId !== uid || index < 0 ||
         items[index].state === "returned") reject("Device is outside your custody.");
@@ -113,9 +115,9 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
       changed=prior.studentId!==c.studentId;
       items[index] = {...prior,state:"assigned",studentId:c.studentId};
     } else {
-      if (c.slot !== asset.slot) reject("Charging slot does not match this device.");
       if (!["good","damaged","locked"].includes(c.condition!)) reject("Choose a return condition; missing devices cannot be returned.");
-      items[index] = {...prior,state:"returned",condition:c.condition};
+      items[index] = {...prior,state:"returned",condition:c.condition,assignedSlot:asset.slot,
+        placementVerified:false};
       tx.delete(activeRef);
       if (c.condition !== "good") {
         tx.update(d.configRef,{inventory:config.inventory.map((i:DocumentData) =>
@@ -138,9 +140,12 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     };
     tx.set(d.bookingRef,{...updated,custodyTimes});
     tx.create(root.collection("equipmentPilotEvents").doc(d.receipt.id),{...c,teacherId:uid,
-      ...(c.action==="return"?{overdue:prior.dueAt.toMillis()<now.getTime()}:{}),at:FieldValue.serverTimestamp()});
+      ...(c.action==="return"?{assignedSlot:asset.slot,placementVerified:false,
+        overdue:prior.dueAt.toMillis()<now.getTime()}:{}),at:FieldValue.serverTimestamp()});
   }
   tx.create(d.receipt,{teacherId:uid,digest:d.digest,bookingId:booking.id,action:c.action,
+    deviceId:c.deviceId,
+    ...(c.action==="return"?{condition:c.condition,assignedSlot:asset.slot,placementVerified:false}:{}),
     changed,at:FieldValue.serverTimestamp()});
   return updated;
 }

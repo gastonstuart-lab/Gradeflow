@@ -8,9 +8,22 @@ library;
 enum SharedBookingAction { day, availability, reserve, cancel }
 
 class SharedEquipmentCounts {
-  const SharedEquipmentCounts({required this.ipad, required this.laptop});
+  const SharedEquipmentCounts({required this.ipad, required this.laptop,
+    this.additional = const {}});
   final int ipad;
   final int laptop;
+  final Map<String, int> additional;
+  int forType(String type) => type == 'ipad' ? ipad : type == 'laptop' ? laptop : additional[type] ?? 0;
+  Map<String,int> get quantities => {'ipad':ipad, 'laptop':laptop, ...additional};
+}
+
+class SharedEquipmentCategory {
+  const SharedEquipmentCategory({required this.id, required this.label});
+  final String id, label;
+  static const defaults = [
+    SharedEquipmentCategory(id:'ipad', label:'iPad'),
+    SharedEquipmentCategory(id:'laptop', label:'Laptop'),
+  ];
 }
 
 class SharedEquipmentSlot {
@@ -24,6 +37,24 @@ class SharedEquipmentSlot {
   final bool bookingOpen;
 }
 
+class SharedEquipmentCustodyItem {
+  const SharedEquipmentCustodyItem({
+    required this.deviceId,
+    required this.type,
+    required this.state,
+    this.studentId,
+    this.assignedSlot,
+    this.overdue = false,
+    this.condition,
+    this.placementVerified,
+  });
+
+  final String deviceId, type, state;
+  final String? studentId, assignedSlot, condition;
+  final bool overdue;
+  final bool? placementVerified;
+}
+
 class SharedEquipmentBooking {
   const SharedEquipmentBooking({
     required this.id,
@@ -33,6 +64,7 @@ class SharedEquipmentBooking {
     required this.quantities,
     required this.status,
     this.custody = const [],
+    this.custodyItems = const [],
     this.roster = const [],
   });
   final String id;
@@ -42,6 +74,7 @@ class SharedEquipmentBooking {
   final SharedEquipmentCounts quantities;
   final String status;
   final List<String> custody;
+  final List<SharedEquipmentCustodyItem> custodyItems;
   final List<SharedEquipmentStudent> roster;
 }
 
@@ -51,13 +84,30 @@ class SharedEquipmentStudent {
   final String label;
 }
 
+class SharedEquipmentLesson {
+  const SharedEquipmentLesson({required this.period, required this.classId, required this.label});
+  final int period;
+  final String classId, label;
+}
+
+class SharedEquipmentClassOption {
+  const SharedEquipmentClassOption({required this.classId, required this.label});
+  final String classId, label;
+}
+
 class SharedEquipmentDay {
   const SharedEquipmentDay({
     required this.date,
     required this.slots,
     required this.ownBookings,
     required this.bookingOpen,
+    this.categories = SharedEquipmentCategory.defaults,
+    this.lessons = const [],
+    this.ownClasses = const [],
   });
+  final List<SharedEquipmentCategory> categories;
+  final List<SharedEquipmentLesson> lessons;
+  final List<SharedEquipmentClassOption> ownClasses;
   final String date;
   final List<SharedEquipmentSlot> slots;
   final List<SharedEquipmentBooking> ownBookings;
@@ -101,12 +151,94 @@ abstract interface class SharedEquipmentBookingGateway {
   });
 }
 
+class SharedEquipmentInventoryItem {
+  const SharedEquipmentInventoryItem({
+    required this.id, required this.type, required this.status, this.slot,
+  });
+  final String id, type, status;
+  final String? slot;
+  String get qrPayload => 'GF-EQ:$id';
+}
+
+class SharedEquipmentInventory {
+  const SharedEquipmentInventory({
+    required this.items, required this.heldDeviceIds, required this.replayed,
+    this.categories = SharedEquipmentCategory.defaults,
+  });
+  final List<SharedEquipmentCategory> categories;
+  final List<SharedEquipmentInventoryItem> items;
+  final Set<String> heldDeviceIds;
+  final bool replayed;
+}
+
+class SharedEquipmentCustodyInfo {
+  const SharedEquipmentCustodyInfo({
+    required this.teacherId, required this.classId, required this.date,
+    required this.periods, required this.collectedAt, required this.dueAt,
+    required this.overdue,
+  });
+  final String teacherId, classId, date;
+  final List<int> periods;
+  final DateTime collectedAt, dueAt;
+  final bool overdue;
+}
+
+class SharedEquipmentHistoryEvent {
+  const SharedEquipmentHistoryEvent({
+    required this.action, required this.actorId, required this.actorRole,
+    required this.at, this.classId, this.date, this.periods = const [],
+    this.condition, this.placementVerified, this.reason, this.status,
+  });
+  final String action, actorId, actorRole;
+  final DateTime at;
+  final String? classId, date, condition, reason, status;
+  final bool? placementVerified;
+  final List<int> periods;
+}
+
+class SharedEquipmentItemHistory {
+  const SharedEquipmentItemHistory({
+    required this.deviceId, required this.currentCustody,
+    required this.events, required this.truncated,
+  });
+  final String deviceId;
+  final SharedEquipmentCustodyInfo? currentCustody;
+  final List<SharedEquipmentHistoryEvent> events;
+  final bool truncated;
+}
+
+class SharedAdminBookingSummary {
+  const SharedAdminBookingSummary({required this.teacherId,required this.booking});
+  final String teacherId;
+  final SharedEquipmentBooking booking;
+}
+
+class SharedAdminOutstanding {
+  const SharedAdminOutstanding({required this.deviceId,required this.teacherId,
+    required this.classId,required this.date,required this.dueAt,required this.overdue});
+  final String deviceId,teacherId,classId,date;
+  final DateTime dueAt;
+  final bool overdue;
+}
+
+class SharedAdminDay {
+  const SharedAdminDay({required this.date,required this.schoolToday,required this.timeZone,
+    required this.categories,required this.slots,required this.bookings,
+    required this.outstanding,required this.bookingOpen});
+  final String date,schoolToday,timeZone;
+  final List<SharedEquipmentCategory> categories;
+  final List<SharedEquipmentSlot> slots;
+  final List<SharedAdminBookingSummary> bookings;
+  final List<SharedAdminOutstanding> outstanding;
+  final bool bookingOpen;
+}
+
 typedef EquipmentPilotRequest = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> command,
 );
 
 /// Protocol adapter only. The injected request MUST be a verified,
-/// emulator-only authenticated transport. This does not enable production.
+/// separately gated authenticated emulator or staging transport. This does not enable production.
 class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
   const IsolatedEquipmentBookingAdapter({
     required this.schoolKey,
@@ -151,10 +283,63 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
 
   static SharedEquipmentCounts _counts(Object? value) {
     final data = _object(value);
+    if (data.isEmpty || data.length > 24) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid resource counts.');
+    }
     return SharedEquipmentCounts(
-      ipad: _number(data['ipad']),
-      laptop: _number(data['laptop']),
+      ipad: _number(data['ipad'] ?? 0),
+      laptop: _number(data['laptop'] ?? 0),
+      additional: {for (final entry in data.entries)
+        if (entry.key != 'ipad' && entry.key != 'laptop')
+          _resourceType(entry.key): _number(entry.value)},
     );
+  }
+
+  static String _resourceType(Object? value) {
+    final type = _string(value);
+    if (!RegExp(r'^[a-z][a-z0-9_-]{0,39}$').hasMatch(type) ||
+        ['constructor','prototype','__proto__'].contains(type)) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid resource category.');
+    }
+    return type;
+  }
+
+  static List<SharedEquipmentCategory> _categories(Object? raw) {
+    if (raw == null) return SharedEquipmentCategory.defaults;
+    final categories = _array(raw).map((value) {
+      final data = _object(value);
+      return SharedEquipmentCategory(id:_resourceType(data['id']),label:_string(data['label']));
+    }).toList(growable:false);
+    final ids = categories.map((c) => c.id).toSet();
+    if (ids.length != categories.length || !ids.containsAll(['ipad','laptop']) || ids.length > 24) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid resource category list.');
+    }
+    return categories;
+  }
+
+  static List<SharedEquipmentLesson> _lessons(Object? value) {
+    if (value == null) return const [];
+    final lessons = _array(value).map((raw) {
+      final lesson = _object(raw);
+      return SharedEquipmentLesson(period:_number(lesson['period']),
+        classId:_string(lesson['classId']), label:_string(lesson['label']));
+    }).toList(growable:false);
+    if (lessons.length > 8 || lessons.map((l)=>l.period).toSet().length != lessons.length ||
+        lessons.any((l)=>l.period < 1 || l.period > 8)) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid linked lesson response.');
+    }
+    return lessons;
+  }
+
+  static List<SharedEquipmentClassOption> _ownClasses(Object? value) {
+    if (value == null) return const [];
+    return _array(value).map((raw) {
+      final cls = _object(raw);
+      return SharedEquipmentClassOption(
+        classId: _string(cls['classId']),
+        label: _string(cls['label']),
+      );
+    }).toList(growable: false);
   }
 
   static SharedEquipmentSlot _slot(Object? value, bool bookingOpen) {
@@ -168,6 +353,22 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
 
   static SharedEquipmentBooking _booking(Object? value) {
     final data = _object(value);
+    final rawItems = _array(data['items'] ?? []);
+    final custodyItems = rawItems.map((raw) {
+      final item = _object(raw);
+      return SharedEquipmentCustodyItem(
+        deviceId: _string(item['deviceId']),
+        type: item['type'] is String ? item['type'] as String : '',
+        state: _string(item['state']),
+        studentId: item['studentId'] is String ? item['studentId'] as String : null,
+        assignedSlot: item['assignedSlot'] is String ? item['assignedSlot'] as String : null,
+        overdue: item['overdue'] == true,
+        condition: item['condition'] is String ? item['condition'] as String : null,
+        placementVerified: item['placementVerified'] is bool
+            ? item['placementVerified'] as bool
+            : null,
+      );
+    }).toList(growable: false);
     return SharedEquipmentBooking(
       id: _string(data['id']),
       date: _string(data['date']),
@@ -180,12 +381,12 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
         return SharedEquipmentStudent(
             id: _string(student['id']), label: _string(student['label']));
       }).toList(growable: false),
-      custody: _array(data['items'] ?? []).map((raw) {
-        final item = _object(raw);
-        final student = item['studentId'];
-        return '${_string(item['deviceId'])} · ${_string(item['state'])}'
-            '${student == null ? "" : " · ${_string(student)}"}'
-            '${item['overdue'] == true ? " · overdue" : ""}';
+      custodyItems: custodyItems,
+      custody: custodyItems.map((item) {
+        final student = item.studentId;
+        return '${item.deviceId} · ${item.state}'
+            '${student == null ? "" : " · $student"}'
+            '${item.overdue ? " · overdue" : ""}';
       }).toList(growable: false),
     );
   }
@@ -197,6 +398,9 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     return SharedEquipmentDay(
       date: _string(result['date']),
       bookingOpen: open,
+      categories: _categories(result['categories']),
+      lessons: _lessons(result['lessons']),
+      ownClasses: _ownClasses(result['ownClasses']),
       slots: _array(result['slots'])
           .map((v) => _slot(v, open))
           .toList(growable: false),
@@ -236,7 +440,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       'date': date,
       'periods': periods,
       'classId': classId,
-      'quantities': {'ipad': quantities.ipad, 'laptop': quantities.laptop},
+      'quantities': quantities.quantities,
     });
     return _booking(result['booking']);
   }
@@ -246,6 +450,141 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     final result = await _send({...command, 'operationId': operationId});
     return _booking(result['booking']);
   }
+
+  static SharedEquipmentInventory _inventory(Map<String, dynamic> result) {
+    final categories = _categories(result['categories']);
+    final categoryIds = categories.map((c) => c.id).toSet();
+    final items = _array(result['inventory']).map((raw) {
+      final data = _object(raw);
+      final type = _string(data['type']);
+      final status = _string(data['status']);
+      if (!categoryIds.contains(type) ||
+          !['ready', 'maintenance', 'quarantined'].contains(status)) {
+        throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
+      }
+      final slot = data['slot'] == null ? null : _string(data['slot']);
+      if (status == 'ready' && slot == null) {
+        throw const SharedEquipmentFailure('invalid', 'Inventory slot missing.');
+      }
+      return SharedEquipmentInventoryItem(
+        id: _string(data['id']), type: type, status: status, slot: slot,
+      );
+    }).toList(growable: false);
+    final held = _array(result['heldDeviceIds']).map(_string).toSet();
+    final ids = items.map((item) => item.id).toSet();
+    if (ids.length != items.length || !ids.containsAll(held) ||
+        result['replayed'] is! bool) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
+    }
+    return SharedEquipmentInventory(items: items, heldDeviceIds: held,
+        replayed: result['replayed'] as bool, categories: categories);
+  }
+
+  static DateTime _timestamp(Object? value) {
+    final raw = _string(value);
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null || !parsed.isUtc || !raw.endsWith('Z')) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid history timestamp.');
+    }
+    return parsed;
+  }
+
+  static bool _boolean(Object? value) {
+    if (value is bool) return value;
+    throw const SharedEquipmentFailure('invalid', 'Invalid history response.');
+  }
+
+  static List<int> _historyPeriods(Object? value) {
+    final periods = _array(value).map(_number).toList(growable: false);
+    if (periods.isEmpty || periods.length > 8 || periods.toSet().length != periods.length ||
+        periods.any((p) => p < 1 || p > 8)) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid history periods.');
+    }
+    return periods;
+  }
+
+  Future<SharedEquipmentItemHistory> loadItemHistory(String deviceId) async {
+    final result = await _send({'action':'adminItemHistory','deviceId':deviceId});
+    if (result['deviceId'] != deviceId || !result.containsKey('currentCustody')) {
+      throw const SharedEquipmentFailure('invalid', 'Equipment history was not confirmed.');
+    }
+    SharedEquipmentCustodyInfo? current;
+    if (result['currentCustody'] != null) {
+      final data = _object(result['currentCustody']);
+      current = SharedEquipmentCustodyInfo(
+        teacherId:_string(data['teacherId']), classId:_string(data['classId']),
+        date:_string(data['date']), periods:_historyPeriods(data['periods']),
+        collectedAt:_timestamp(data['collectedAt']), dueAt:_timestamp(data['dueAt']),
+        overdue:_boolean(data['overdue']),
+      );
+    }
+    final rawEvents = _array(result['events']);
+    if (rawEvents.length > 25) {
+      throw const SharedEquipmentFailure('invalid', 'Invalid history limit.');
+    }
+    final events = rawEvents.map((raw) {
+      final event = _object(raw);
+      final role = _string(event['actorRole']);
+      final action = _string(event['action']);
+      final teacher = role == 'teacher';
+      if (!(teacher ? ['pickup','assign','return'].contains(action)
+          : role == 'admin' && ['adminAddItem','adminSetUnavailable','adminRepair'].contains(action))) {
+        throw const SharedEquipmentFailure('invalid', 'Invalid history event.');
+      }
+      return SharedEquipmentHistoryEvent(action:action,actorId:_string(event['actorId']),
+        actorRole:role,at:_timestamp(event['at']),
+        classId:teacher?_string(event['classId']):null,
+        date:teacher?_string(event['date']):null,
+        periods:teacher?_historyPeriods(event['periods']):const [],
+        condition:event['condition']==null?null:_string(event['condition']),
+        placementVerified:event['placementVerified'] is bool
+            ? event['placementVerified'] as bool
+            : null,
+        reason:teacher?null:_string(event['reason']),
+        status:teacher?null:_string(event['status']),
+      );
+    }).toList(growable:false);
+    return SharedEquipmentItemHistory(deviceId:deviceId,currentCustody:current,
+      events:events,truncated:_boolean(result['truncated']));
+  }
+
+  Future<SharedAdminDay> loadAdminDay(String date) async {
+    final data=await _send({'action':'adminDay','date':date});
+    if(data['date']!=date) throw const SharedEquipmentFailure('invalid','Overview date mismatch.');
+    final open=_boolean(data['bookingOpen']);
+    final slots=_array(data['slots']).map((s)=>_slot(s,open)).toList(growable:false);
+    final records=_array(data['bookings']);
+    final holds=_array(data['outstanding']);
+    if(slots.length!=8 || slots.map((s)=>s.period).toSet().length!=8 ||
+        slots.any((s)=>s.period<1||s.period>8)||records.length>200||holds.length>200) {
+      throw const SharedEquipmentFailure('invalid','Invalid equipment overview.');
+    }
+    final bookings=records.map((raw){
+      final b=_object(raw);
+      if(!['reserved','collected','completed','cancelled'].contains(b['status'])) {
+        throw const SharedEquipmentFailure('invalid','Invalid booking status.');
+      }
+      return SharedAdminBookingSummary(teacherId:_string(b['teacherId']),
+        booking:SharedEquipmentBooking(id:_string(b['id']),date:date,
+          periods:_historyPeriods(b['periods']),classId:_string(b['classId']),
+          quantities:_counts(b['quantities']),status:_string(b['status'])));
+    }).toList(growable:false);
+    return SharedAdminDay(date:date,schoolToday:_string(data['schoolToday']),
+      timeZone:_string(data['timeZone']),categories:_categories(data['categories']),slots:slots,
+      bookings:bookings,bookingOpen:open,outstanding:holds.map((raw){
+        final h=_object(raw);
+        return SharedAdminOutstanding(deviceId:_string(h['deviceId']),teacherId:_string(h['teacherId']),
+          classId:_string(h['classId']),date:_string(h['date']),dueAt:_timestamp(h['dueAt']),
+          overdue:_boolean(h['overdue']));
+      }).toList(growable:false));
+  }
+
+  Future<SharedEquipmentInventory> loadInventory() async =>
+      _inventory(await _send({'action': 'adminInventory'}));
+
+  Future<SharedEquipmentInventory> changeInventory(
+      Map<String, dynamic> command, {required String operationId}) async =>
+      _inventory(await _send({...command, 'operationId': operationId}));
 
   @override
   Future<void> cancel({

@@ -1,5 +1,7 @@
 /** Isolated Equipment pilot. Not exported from functions/src/index.ts. */
-import {changeCustody, CustodyCommand, withPhysicalHolds} from "./equipment_pilot_custody";
+import {changeCustody, CustodyCommand, withPhysicalHolds, schoolClock} from "./equipment_pilot_custody";
+import {AdminResponse, parseAdminCommand, runAdminCommand} from "./equipment_pilot_admin";
+import {categoriesFor, ResourceCategory} from "./equipment_pilot_catalog";
 import {createHash} from "node:crypto";
 import {App} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
@@ -7,9 +9,12 @@ import {getFirestore, FieldValue, DocumentData, Transaction} from "firebase-admi
 import {
   EquipmentQuantities, EquipmentSlotState, EquipmentReservationError,
   equipmentSlotKey, remainingEquipment, reserveEquipmentInSlot, cancelEquipmentInSlot,
+  PILOT_MAX_ITEMS, PILOT_MAX_TYPES, validResourceType,
 } from "./equipment_reservations";
 
 export const PILOT_PROJECT = "demo-gradeflow-equipment";
+export const EQUIPMENT_STAGING_PROJECT = "gradeflow-staging-20261204";
+export const EQUIPMENT_LIVE_PROJECT = "gradeflow-20260113";
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 function fail(code: "invalid" | "denied" | "conflict" | "capacity", message: string): never {
@@ -29,12 +34,14 @@ function assertKeys(obj: Record<string, unknown>, keys: string[]): void {
 }
 function qty(value: unknown): EquipmentQuantities {
   const x = record(value);
-  assertKeys(x, ["ipad", "laptop"]);
-  if (typeof x.ipad !== "number" || typeof x.laptop !== "number" ||
-      !Number.isSafeInteger(x.ipad) || !Number.isSafeInteger(x.laptop) ||
-      x.ipad < 0 || x.laptop < 0 || x.ipad > 48 || x.laptop > 15 ||
-      x.ipad + x.laptop === 0) fail("invalid", "Invalid equipment counts.");
-  return {ipad: x.ipad, laptop: x.laptop};
+  const entries=Object.entries(x).sort(([a],[b])=>a.localeCompare(b));
+  if(entries.length>PILOT_MAX_TYPES||entries.some(([k,v])=>!validResourceType(k)||
+      typeof v!=="number"||!Number.isSafeInteger(v)||v<0||v>PILOT_MAX_ITEMS))
+    fail("invalid","Invalid equipment counts.");
+  const quantities=Object.fromEntries(entries) as EquipmentQuantities;
+  const total=Object.values(quantities).reduce((a,b)=>a+b,0);
+  if(total<1||total>PILOT_MAX_ITEMS) fail("invalid","Invalid equipment counts.");
+  return quantities;
 }
 function date(value: unknown): string {
   if (typeof value !== "string") fail("invalid", "Invalid date.");
@@ -57,11 +64,11 @@ function command(raw: unknown): Command {
   const x = record(raw);
   const schoolKey = id(x.schoolKey);
   if (x.action === "pickup" || x.action === "assign" || x.action === "return") {
-    const extra = x.action === "assign" ? ["studentId"] : x.action === "return" ? ["slot","condition"] : [];
+    const extra = x.action === "assign" ? ["studentId"] : x.action === "return" ? ["condition"] : [];
     assertKeys(x,["action","schoolKey","operationId","bookingId","deviceId",...extra]);
     return {action:x.action,schoolKey,operationId:id(x.operationId),bookingId:id(x.bookingId),
       deviceId:id(x.deviceId),...(x.action === "assign" ? {studentId:id(x.studentId)} : {}),
-      ...(x.action === "return" ? {slot:id(x.slot),condition:id(x.condition)} : {})};
+      ...(x.action === "return" ? {condition:id(x.condition)} : {})};
   }
   if (x.action === "reserve") {
     assertKeys(x, ["action","operationId","schoolKey","date","periods","classId","quantities"]);
@@ -85,27 +92,26 @@ function command(raw: unknown): Command {
 type Booking = {id:string; teacherId:string; classId:string; date:string; periods:number[];
   quantities:EquipmentQuantities; items?:unknown[];status:"reserved"|"cancelled"|"collected"|"completed"};
 type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
-type Response = {booking:Booking; replayed:boolean} | Availability |
-  (Availability & {bookings:Booking[]; bookingOpen:boolean});
+type LinkedLesson = {period:number;classId:string;label:string};
+type OwnClass = {classId:string;label:string};
+type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
+  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
-      !Array.isArray(config.inventory) || config.inventory.length > 63)
+      !Array.isArray(config.inventory) || config.inventory.length > PILOT_MAX_ITEMS)
     fail("denied", "Verified pilot inventory is unavailable.");
   const seen = new Set<string>();
-  const counts = {ipad:0,laptop:0};
-  const totals = {ipad:0,laptop:0};
+  const counts:Record<string,number> = Object.fromEntries(categoriesFor(config).map(c=>[c.id,0]));
   for (const raw of config.inventory) {
     const item = record(raw);
     const key = id(item.id);
-    if (seen.has(key) || (item.type !== "ipad" && item.type !== "laptop") ||
+    if (seen.has(key) || !validResourceType(item.type) || !Object.hasOwn(counts,item.type) ||
         (item.status !== "ready" && item.status !== "quarantined" && item.status !== "maintenance"))
       fail("conflict", "Invalid inventory configuration.");
     seen.add(key);
-    totals[item.type]++;
     if (item.status === "ready") counts[item.type]++;
   }
-  if (totals.ipad > 48 || totals.laptop > 15) fail("conflict", "Inventory exceeds pilot limits.");
   return counts;
 }
 // The school controls its booking window and closed dates. This pilot uses a
@@ -118,27 +124,44 @@ function bookingOpen(config:DocumentData, day:string):boolean {
   const closed = config.closedDates.map(date);
   return day >= from && day <= to && !closed.includes(day);
 }
-function assertLesson(classData:DocumentData|undefined, timetable:DocumentData|undefined,
-  config:DocumentData, uid:string, c:Extract<Command,{action:"reserve"}>):void {
-  if (!classData || classData.teacherId !== uid || classData.classId !== c.classId ||
-      classData.isArchived === true || classData.isDeleted === true)
-    fail("denied", "Class is unavailable or outside this teacher's account.");
-  if (timetable?.ownerId !== uid || timetable?.schemaVersion !== 1 ||
-      !Array.isArray(timetable.versions) || !Array.isArray(config.periods) ||
-      config.periods.length !== 8) fail("denied", "Confirmed timetable or period configuration missing.");
-  const version = timetable.versions.find((v:DocumentData) => v?.id === timetable.selectedId);
-  if (!version || !Array.isArray(version.lessons)) fail("denied", "No confirmed timetable.");
-  // Date-only arithmetic: Monday = 0; no browser or server timezone dependency.
-  const weekday = (new Date(c.date+"T00:00:00Z").getUTCDay()+6)%7;
-  for (const p of c.periods) {
-    const slot = config.periods[p-1];
-    if (!slot || slot.period !== p || !Number.isInteger(slot.start) ||
-        !Number.isInteger(slot.end) || slot.start < 0 || slot.end > 1440 ||
-        slot.end <= slot.start ||
-        !version.lessons.some((l:DocumentData) => l?.classId === c.classId &&
-          l.day === weekday && l.start === slot.start && l.end === slot.end))
-      fail("denied", "No matching linked lesson in the selected period.");
+/** One unambiguous, exactly linked class per school period; missing timetable stays read-only. */
+function linkedClassIds(timetable:DocumentData|undefined,config:DocumentData,uid:string,day:string):Map<number,string> {
+  const linked=new Map<number,string>();
+  if(timetable?.ownerId!==uid||timetable?.schemaVersion!==1||
+     !Array.isArray(timetable.versions)||!Array.isArray(config.periods)||config.periods.length!==8)
+    return linked;
+  const version=timetable.versions.find((v:DocumentData)=>v?.id===timetable.selectedId);
+  if(!version||!Array.isArray(version.lessons)||version.lessons.length>1000) return linked;
+  const weekday=(new Date(day+"T00:00:00Z").getUTCDay()+6)%7;
+  for(let p=1;p<=8;p++) {
+    const slot=config.periods[p-1];
+    if(!slot||slot.period!==p||!Number.isInteger(slot.start)||!Number.isInteger(slot.end)||
+       slot.start<0||slot.end>1440||slot.end<=slot.start) continue;
+    const matches=version.lessons.filter((l:DocumentData)=>
+      l?.day===weekday&&l.start===slot.start&&l.end===slot.end);
+    // An ambiguous link or an unlinked lesson cannot be silently chosen.
+    if(matches.length!==1) continue;
+    const key=matches[0].classId;
+    if(typeof key!=="string"||!idPattern.test(key)||
+       ["__proto__","constructor","prototype"].includes(key)) continue;
+    linked.set(p,key);
   }
+  return linked;
+}
+function activeClass(data:DocumentData|undefined,uid:string,classId:string):boolean {
+  return !!data&&data.teacherId===uid&&data.classId===classId&&
+    data.isArchived!==true&&data.isDeleted!==true;
+}
+function assertLesson(classData:DocumentData|undefined,timetable:DocumentData|undefined,
+  config:DocumentData,uid:string,c:Extract<Command,{action:"reserve"}>):void {
+  if(!activeClass(classData,uid,c.classId))
+    fail("denied","Class is unavailable or outside this teacher's account.");
+  // When no cloud timetable has been synced yet, any verified active class
+  // owned by this teacher may reserve; synced timetables enforce exact periods.
+  if(timetable===undefined) return;
+  const linked=linkedClassIds(timetable,config,uid,c.date);
+  if(c.periods.some(p=>linked.get(p)!==c.classId))
+    fail("denied","No matching linked lesson in the selected period.");
 }
 function slotState(data:DocumentData|undefined, schoolId:string, day:string, period:number,
   capacity:EquipmentQuantities):EquipmentSlotState {
@@ -153,18 +176,143 @@ function slotState(data:DocumentData|undefined, schoolId:string, day:string, per
   return {slot,capacity,bookings};
 }
 
-/** Only accepts verified Auth-emulator ID tokens, and can only use the dedicated local project. */
-export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()) {
+function assertLocalPilot(app:App):void {
   if (app.options.projectId !== PILOT_PROJECT ||
       process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:18186" ||
       process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:19096")
     throw new Error("Equipment pilot must run on its dedicated local emulators.");
-  const db = getFirestore(app);
-  return async (token: string | undefined, raw:unknown):Promise<Response> => {
-    if (!token) fail("denied","Sign in is required.");
-    let uid:string;
-    try { uid = id((await getAuth(app).verifyIdToken(token,true)).uid); }
-    catch { return fail("denied","Sign in is required."); }
+}
+
+/** Pure fail-closed guard. Never accepts an arbitrary project or emulator. */
+export function equipmentStagingPermitted(projectId:unknown,env:Record<string,string|undefined>):boolean {
+  return projectId===EQUIPMENT_STAGING_PROJECT &&
+    env.GCLOUD_PROJECT===EQUIPMENT_STAGING_PROJECT &&
+    (env.GOOGLE_CLOUD_PROJECT===undefined||env.GOOGLE_CLOUD_PROJECT===EQUIPMENT_STAGING_PROJECT) &&
+    env.GRADEFLOW_EQUIPMENT_STAGING_ENABLED==="true" &&
+    env.FIRESTORE_EMULATOR_HOST===undefined && env.FIREBASE_AUTH_EMULATOR_HOST===undefined &&
+    env.FUNCTIONS_EMULATOR===undefined;
+}
+/** Pure fail-closed guard for owner-authorized live production Equipment callable. */
+export function equipmentLivePermitted(projectId:unknown,env:Record<string,string|undefined>):boolean {
+  return projectId===EQUIPMENT_LIVE_PROJECT &&
+    env.GCLOUD_PROJECT===EQUIPMENT_LIVE_PROJECT &&
+    (env.GOOGLE_CLOUD_PROJECT===undefined||env.GOOGLE_CLOUD_PROJECT===EQUIPMENT_LIVE_PROJECT) &&
+    env.GRADEFLOW_EQUIPMENT_LIVE_ENABLED==="true" &&
+    env.FIRESTORE_EMULATOR_HOST===undefined && env.FIREBASE_AUTH_EMULATOR_HOST===undefined &&
+    env.FUNCTIONS_EMULATOR===undefined;
+}
+function assertStaging(app:App):void {
+  if(!equipmentStagingPermitted(app.options.projectId,process.env))
+    fail("denied","Equipment staging is not enabled on this project.");
+}
+function assertLive(app:App):void {
+  if(!equipmentLivePermitted(app.options.projectId,process.env))
+    fail("denied","Equipment Centre is not enabled on this project.");
+}
+async function verifiedUid(app:App,token:string|undefined):Promise<string> {
+  if (!token) fail("denied","Sign in is required.");
+  try { return id((await getAuth(app).verifyIdToken(token,true)).uid); }
+  catch { return fail("denied","Sign in is required."); }
+}
+function stagingInventory(config:DocumentData|undefined):EquipmentQuantities {
+  if(config?.equipmentStagingFixture!==true)
+    fail("denied","Fictional staging inventory is required.");
+  return verifiedInventory(config);
+}
+
+/** Only accepts verified Auth-emulator ID tokens on the dedicated local project. */
+export function isolatedEquipmentPilot(app:App,clock:()=>Date=()=>new Date()) {
+  assertLocalPilot(app);
+  return async (token:string|undefined,raw:unknown):Promise<Response>=>{
+    assertLocalPilot(app);
+    return runEquipment(app,await verifiedUid(app,token),raw,clock,false);
+  };
+}
+
+type StagingContext={schoolKey:string;teacher:boolean;administrator:boolean;schoolToday:string};
+type StagingResponse=Response|StagingContext;
+
+/** Derive school from current membership; never trust school, UID, or role in input. */
+async function runAuthenticatedProtocol(app:App,uid:string,raw:unknown,clock:()=>Date,
+  staging:boolean):Promise<StagingResponse>{
+  const incoming=record(raw);
+  if(incoming.expectedUid!==uid) fail("denied","Account changed. Reopen Equipment Centre.");
+  const {expectedUid: _expectedUid,...input}=incoming;
+  if(Object.hasOwn(input,"schoolKey")||Object.hasOwn(input,"teacherId")||
+     Object.hasOwn(input,"adminId")||Object.hasOwn(input,"uid")||Object.hasOwn(input,"role"))
+    fail("invalid","Identity is supplied by the server.");
+  const db=getFirestore(app);
+  const accessRef=db.collection("communicationAccess").doc(uid);
+  const context=await db.runTransaction(async tx=>{
+    const membership=(await tx.get(accessRef)).data();
+    if(membership?.active!==true||(staging&&membership.equipmentStagingFixture!==true)||
+       !["teacher","admin","deptLead"].includes(membership.role))
+      fail("denied",staging
+        ?"Active fictional school membership is required."
+        :"Active school membership is required.");
+    const schoolKey=id(membership.schoolKey);
+    const root=db.collection("schools").doc(schoolKey);
+    const [teacher,admin,configSnap]=await Promise.all([
+      tx.get(root.collection("equipmentPilotGrants").doc(uid)),
+      tx.get(root.collection("equipmentPilotAdminGrants").doc(uid)),
+      tx.get(root.collection("equipmentPilot").doc("config"))]);
+    const config=configSnap.data();
+    (staging?stagingInventory:verifiedInventory)(config);
+    const teacherAllowed=teacher.data()?.active===true&&teacher.data()?.teacherId===uid;
+    const adminAllowed=["admin","deptLead"].includes(membership.role)&&
+      admin.data()?.active===true&&admin.data()?.adminId===uid;
+    if(!teacherAllowed&&!adminAllowed)
+      fail("denied",staging?"Equipment staging grant is required.":"Equipment Centre access grant is required.");
+    return {schoolKey,teacher:teacherAllowed,administrator:adminAllowed,
+      schoolToday:schoolClock(config!,clock()).day};
+  });
+  if(input.action==="context"){
+    assertKeys(input,["action"]);
+    return context;
+  }
+  // The transaction rechecks membership, grant and config on
+  // every operation, including exact retries after a lost response.
+  // An expected school is only a session fence, never an authority. A
+  // school reassignment cannot silently redirect an outstanding operation.
+  if(input.expectedSchool!==context.schoolKey)
+    fail("denied","School access changed. Reopen Equipment Centre.");
+  const {expectedSchool: _expectedSchool,...operation}=input;
+  return runEquipment(app,uid,{...operation,schoolKey:context.schoolKey},clock,staging);
+}
+
+/** Authenticated staging implementation. Not registered in the production entry. */
+export function stagingEquipmentPilot(app:App,clock:()=>Date=()=>new Date()){
+  assertStaging(app);
+  return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
+    assertStaging(app);
+    return runAuthenticatedProtocol(app,await verifiedUid(app,token),raw,clock,true);
+  };
+}
+
+/** Authenticated live implementation gated by project ID and kill switch env. */
+export function liveEquipmentPilot(app:App,clock:()=>Date=()=>new Date()){
+  assertLive(app);
+  return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
+    assertLive(app);
+    return runAuthenticatedProtocol(app,await verifiedUid(app,token),raw,clock,false);
+  };
+}
+
+/** Test the same staging protocol using real emulator Auth and Firestore only. */
+export function isolatedEquipmentStagingProtocol(app:App,clock:()=>Date=()=>new Date()){
+  assertLocalPilot(app);
+  return async(token:string|undefined,raw:unknown):Promise<StagingResponse>=>{
+    assertLocalPilot(app);
+    return runAuthenticatedProtocol(app,await verifiedUid(app,token),raw,clock,true);
+  };
+}
+
+async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
+  staging:boolean):Promise<Response>{
+    const db=getFirestore(app);
+    const verify=staging?stagingInventory:verifiedInventory;
+    const admin = parseAdminCommand(raw);
+    if (admin) return runAdminCommand(db,uid,admin,clock(),verify,staging);
     const c = command(raw);
     const root = db.collection("schools").doc(c.schoolKey);
     const configRef = root.collection("equipmentPilot").doc("config");
@@ -176,13 +324,14 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
         tx.get(accessRef),tx.get(grantRef),tx.get(configRef)]);
       const membership = access.data();
       if (membership?.active !== true || membership.schoolKey !== c.schoolKey ||
+          (staging && membership.equipmentStagingFixture !== true) ||
           !["teacher","deptLead","admin"].includes(membership.role) ||
           grant.data()?.active !== true || grant.data()?.teacherId !== uid)
         fail("denied","Active equipment pilot school access is required.");
       const config = configSnap.data();
-      const capacity = verifiedInventory(config);
-      const held=await tx.get(root.collection("equipmentPilotCustody").limit(64));
-      if(held.size>63) fail("conflict","Custody exceeds pilot inventory.");
+      const capacity = verify(config);
+      const held=await tx.get(root.collection("equipmentPilotCustody").limit(PILOT_MAX_ITEMS+1));
+      if(held.size>PILOT_MAX_ITEMS) fail("conflict","Custody exceeds pilot inventory.");
       const holds=held.docs.map(d=>d.data());
       const physicalSlot=(data:DocumentData|undefined,day:string,p:number)=>
         withPhysicalHolds(slotState(data,c.schoolKey,day,p,capacity),holds);
@@ -224,11 +373,43 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
           return {id:b.id,teacherId:b.teacherId,classId:b.classId,date:b.date,roster:await rosterFor(b.classId),
             periods:b.periods,quantities:b.quantities,status:b.status,items:(b.items ?? []).map(raw=>{
               const item=raw as DocumentData;
-              return {...item,overdue:item.state!=="returned"&&typeof item.dueAt?.toMillis==="function"&&
-                item.dueAt.toMillis()<clock().getTime()};
+              const asset=config!.inventory.find((a:DocumentData)=>a.id===item.deviceId);
+              const assignedSlot=typeof asset?.slot==="string"?asset.slot:item.assignedSlot;
+              return {...item,
+                ...(typeof assignedSlot==="string"?{assignedSlot}:{}),
+                overdue:item.state!=="returned"&&typeof item.dueAt?.toMillis==="function"&&
+                  item.dueAt.toMillis()<clock().getTime()};
             })};
         }))).sort((a,b) => a.periods[0]-b.periods[0] || a.id.localeCompare(b.id));
-        return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date)};
+        const teacherRoot=db.collection("users").doc(uid);
+        const timetable=(await tx.get(teacherRoot.collection("teacherTimetableSync").doc("current"))).data();
+        const linked=linkedClassIds(timetable,config!,uid,c.date);
+        const classes=new Map<string,DocumentData|undefined>();
+        for(const classId of new Set(linked.values()))
+          classes.set(classId,(await tx.get(teacherRoot.collection("classes").doc(classId))).data());
+        const lessons:LinkedLesson[]=[];
+        for(const [period,classId] of linked) {
+          const cls=classes.get(classId);
+          if(!activeClass(cls,uid,classId)) continue;
+          const label=[cls!.className,cls!.subject].filter(v=>typeof v==="string"&&v.trim())
+            .join(" · ").trim().slice(0,160);
+          lessons.push({period,classId,label:label||classId});
+        }
+        const ownClasses:OwnClass[]=[];
+        if(timetable===undefined) {
+          const ownClassDocs=await tx.get(teacherRoot.collection("classes").limit(100));
+          for(const doc of ownClassDocs.docs) {
+            const cls=doc.data();
+            if(!activeClass(cls,uid,doc.id)) continue;
+            const label=[cls.className,cls.subject].filter(v=>typeof v==="string"&&v.trim())
+              .join(" · ").trim().slice(0,160);
+            ownClasses.push({classId:doc.id,label:label||doc.id});
+          }
+          ownClasses.sort((a,b)=>a.label.localeCompare(b.label)||a.classId.localeCompare(b.classId));
+        }
+        return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date),
+          categories:categoriesFor(config!),lessons,
+          ...(ownClasses.length>0?{ownClasses}:{})};
       }
       const opKey = hash(uid+":"+c.operationId);
       const digest = hash(JSON.stringify(c));
@@ -283,5 +464,4 @@ export function isolatedEquipmentPilot(app: App, clock:()=>Date = ()=>new Date()
         {teacherId:uid,bookingId,action:c.action,at:FieldValue.serverTimestamp()});
       return {booking,replayed:false};
     });
-  };
 }

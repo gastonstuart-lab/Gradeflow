@@ -258,15 +258,13 @@ void main() {
       await tester.tap(find.text('Return'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'IPAD-01');
-      await tester.enterText(find.byType(TextField).last, 'A01');
-      await tester.tap(find.text('Confirm'));
+      await tester.tap(find.text('Confirm return'));
       await tester.pumpAndSettle();
 
       expect(result, {
         'action': 'return',
         'deviceId': 'IPAD-01',
         'bookingId': 'scan-fail',
-        'slot': 'A01',
         'condition': 'good',
       });
     });

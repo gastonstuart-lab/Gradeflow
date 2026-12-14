@@ -1,5 +1,5 @@
 /** Equipment pilot: pure reservation rules, intentionally not registered as a callable. */
-export type DeviceType = "ipad" | "laptop";
+export type DeviceType = string;
 export type EquipmentQuantities = Readonly<Record<DeviceType, number>>;
 
 export interface EquipmentSlot {
@@ -45,7 +45,12 @@ export class EquipmentReservationError extends Error {
   }
 }
 
-const types = ["ipad", "laptop"] as const;
+export const PILOT_MAX_ITEMS = 200;
+export const PILOT_MAX_TYPES = 24;
+export function validResourceType(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][a-z0-9_-]{0,39}$/.test(value) &&
+    !["constructor","prototype","__proto__"].includes(value);
+}
 const identifier = /^[a-zA-Z0-9_:-]{1,100}$/;
 
 function validId(value: string): boolean {
@@ -64,8 +69,10 @@ export function equipmentSlotKey(slot: EquipmentSlot): string {
 }
 
 function assertValues(quantities: EquipmentQuantities): void {
-  if (!quantities || types.some((type) =>
-    !Number.isSafeInteger(quantities[type]) || quantities[type] < 0)) {
+  if (!quantities || typeof quantities !== "object" || Array.isArray(quantities) ||
+      Object.keys(quantities).length > PILOT_MAX_TYPES ||
+      Object.entries(quantities).some(([type,n]) => !validResourceType(type) ||
+        !Number.isSafeInteger(n) || n < 0 || n > PILOT_MAX_ITEMS)) {
     throw new EquipmentReservationError("invalid", "Device quantities must be whole numbers.");
   }
 }
@@ -82,9 +89,15 @@ export function remainingEquipment(state: EquipmentSlotState): EquipmentQuantiti
   const remaining = {...state.capacity};
   for (const booking of Object.values(state.bookings)) {
     if (booking.status !== "reserved") continue;
-    for (const type of types) remaining[type] -= booking.quantities[type];
+    assertValues(booking.quantities);
+    for (const [type,quantity] of Object.entries(booking.quantities)) {
+      if (!Object.hasOwn(remaining,type)) {
+        throw new EquipmentReservationError("conflict", "Booking category no longer exists.");
+      }
+      remaining[type] -= quantity;
+    }
   }
-  return {ipad: Math.max(0, remaining.ipad), laptop: Math.max(0, remaining.laptop)};
+  return Object.fromEntries(Object.entries(remaining).map(([type,n])=>[type,Math.max(0,n)]));
 }
 
 export function reserveEquipmentInSlot(
@@ -95,13 +108,14 @@ export function reserveEquipmentInSlot(
   authorize(state, actor);
   assertValues(command.quantities);
   if (!validId(command.id) || !validId(command.classId) ||
-      types.every((type) => command.quantities[type] === 0)) {
+      Object.values(command.quantities).every(n => n === 0)) {
     throw new EquipmentReservationError("invalid", "Invalid booking or empty selection.");
   }
   const prior = Object.hasOwn(state.bookings, command.id) ? state.bookings[command.id] : undefined;
   if (prior !== undefined) {
     if (prior.teacherId !== actor.id || prior.classId !== command.classId ||
-        types.some((type) => prior.quantities[type] !== command.quantities[type])) {
+        [...new Set([...Object.keys(prior.quantities), ...Object.keys(command.quantities)])]
+          .some(type => (prior.quantities[type] ?? 0) !== (command.quantities[type] ?? 0))) {
       throw new EquipmentReservationError("conflict", "Booking token was already used.");
     }
     // A retried original request returns even a subsequently cancelled booking,
@@ -109,14 +123,14 @@ export function reserveEquipmentInSlot(
     return {state, booking: prior};
   }
   const remaining = remainingEquipment(state);
-  if (types.some((type) => command.quantities[type] > remaining[type])) {
+  if (Object.entries(command.quantities).some(([type,n]) => !Object.hasOwn(remaining,type) || n > remaining[type])) {
     throw new EquipmentReservationError("capacity", "Availability changed. Review both device counts.");
   }
   const booking: SlotBooking = {
     id: command.id,
     teacherId: actor.id,
     classId: command.classId,
-    quantities: {ipad: command.quantities.ipad, laptop: command.quantities.laptop},
+    quantities: {...command.quantities},
     status: "reserved",
   };
   return {state: {...state, bookings: {...state.bookings, [booking.id]: booking}}, booking};

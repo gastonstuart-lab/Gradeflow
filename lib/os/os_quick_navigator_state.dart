@@ -4,6 +4,8 @@ library;
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:gradeflow/config/equipment_live_safety.dart';
+import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
@@ -53,7 +55,7 @@ class QuickNavigatorId {
 class QuickNavigatorRegistry {
   QuickNavigatorRegistry._();
 
-  static const List<QuickNavigatorDestination> all = [
+  static List<QuickNavigatorDestination> get all => [
     QuickNavigatorDestination(
       id: QuickNavigatorId.home,
       label: 'Home',
@@ -108,7 +110,9 @@ class QuickNavigatorRegistry {
       icon: Icons.move_to_inbox_rounded,
       route: AppRoutes.osInbox,
     ),
-    if (GradeFlowExistingProjectPreview.enabled)
+    if (GradeFlowExistingProjectPreview.enabled ||
+        EquipmentStagingSafety.routeAvailable ||
+        EquipmentLiveSafety.routeAvailable)
       QuickNavigatorDestination(
         id: QuickNavigatorId.equipment,
         label: 'Equipment',
