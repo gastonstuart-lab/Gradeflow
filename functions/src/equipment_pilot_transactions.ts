@@ -157,11 +157,16 @@ function assertLesson(classData:DocumentData|undefined,timetable:DocumentData|un
   if(!activeClass(classData,uid,c.classId))
     fail("denied","Class is unavailable or outside this teacher's account.");
   // When no cloud timetable has been synced yet, any verified active class
-  // owned by this teacher may reserve; synced timetables enforce exact periods.
+  // owned by this teacher may reserve. When a timetable is synced, linked
+  // periods must match their lesson's class, while unmatched periods allow
+  // any verified active class owned by this teacher.
   if(timetable===undefined) return;
   const linked=linkedClassIds(timetable,config,uid,c.date);
-  if(c.periods.some(p=>linked.get(p)!==c.classId))
-    fail("denied","No matching linked lesson in the selected period.");
+  if(c.periods.some(p=>{
+    const linkedClass=linked.get(p);
+    return linkedClass!==undefined&&linkedClass!==c.classId;
+  }))
+    fail("denied","Selected period is linked to a different class.");
 }
 function slotState(data:DocumentData|undefined, schoolId:string, day:string, period:number,
   capacity:EquipmentQuantities):EquipmentSlotState {
@@ -396,7 +401,7 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
           lessons.push({period,classId,label:label||classId});
         }
         const ownClasses:OwnClass[]=[];
-        if(timetable===undefined) {
+        if(timetable===undefined||linked.size<8) {
           const ownClassDocs=await tx.get(teacherRoot.collection("classes").limit(100));
           for(const doc of ownClassDocs.docs) {
             const cls=doc.data();
