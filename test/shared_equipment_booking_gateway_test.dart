@@ -1103,8 +1103,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('P5 (12:00–15:00) · Open now'), findsOneWidget);
+    expect(find.textContaining('P5 (12:00–15:00) · Now'), findsNWidgets(2));
     expect(find.textContaining('P6 (15:00–18:00)'), findsOneWidget);
+    expect(find.textContaining('Teacher responsibility'), findsWidgets);
+    expect(find.text('Copy booking reference'), findsOneWidget);
 
     // Verify batch pickup dialog preserves list on error and reuses operationId on retry.
     const booking = SharedEquipmentBooking(

@@ -37,6 +37,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   final inventorySearchController = TextEditingController();
   String inventorySearch = '';
   String? categoryFilter;
+  String? statusFilter;
   Timer? inventorySearchDebounce;
 
   void scheduleInventorySearch(String value) {
@@ -386,6 +387,11 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       final category =
           current?.categories.firstWhere((c) => c.id == item.type).label ?? '';
       if (categoryFilter != null && item.type != categoryFilter) return false;
+      if (statusFilter == 'ready' &&
+          (item.status != 'ready' || held.contains(item.id))) return false;
+      if (statusFilter == 'custody' && !held.contains(item.id)) return false;
+      if (statusFilter == 'unavailable' && item.status == 'ready') return false;
+      if (statusFilter == 'retired' && item.status != 'retired') return false;
       return query.isEmpty ||
           [item.id, item.slot ?? '', item.type, category]
               .any((value) => value.toLowerCase().contains(query));
@@ -540,31 +546,58 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
             spacing: 10,
             runSpacing: 10,
             children: [
-              equipmentMetricTile(
-                label: '${items.length} items',
-                icon: Icons.devices_other_rounded,
-                accent: OSColors.cyan,
-                dark: dark,
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => statusFilter = null),
+                child: equipmentMetricTile(
+                  label: '${items.length} items',
+                  icon: Icons.devices_other_rounded,
+                  accent: OSColors.cyan,
+                  dark: dark,
+                  highlight: statusFilter == null,
+                ),
               ),
-              equipmentMetricTile(
-                label: '$readyCount ready (not held)',
-                icon: Icons.check_circle_outline_rounded,
-                accent: OSColors.green,
-                dark: dark,
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(
+                  () => statusFilter = statusFilter == 'ready' ? null : 'ready',
+                ),
+                child: equipmentMetricTile(
+                  label: '$readyCount ready (not held)',
+                  icon: Icons.check_circle_outline_rounded,
+                  accent: OSColors.green,
+                  dark: dark,
+                  highlight: statusFilter == 'ready',
+                ),
               ),
-              equipmentMetricTile(
-                label: '${held.length} in custody',
-                icon: Icons.assignment_ind_outlined,
-                accent: OSColors.amber,
-                dark: dark,
-                highlight: held.isNotEmpty,
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(
+                  () => statusFilter =
+                      statusFilter == 'custody' ? null : 'custody',
+                ),
+                child: equipmentMetricTile(
+                  label: '${held.length} in custody',
+                  icon: Icons.assignment_ind_outlined,
+                  accent: OSColors.amber,
+                  dark: dark,
+                  highlight: statusFilter == 'custody' || held.isNotEmpty,
+                ),
               ),
-              equipmentMetricTile(
-                label: '$unavailableCount unavailable',
-                icon: Icons.build_circle_outlined,
-                accent: OSColors.urgent,
-                dark: dark,
-                highlight: unavailableCount > 0,
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(
+                  () => statusFilter =
+                      statusFilter == 'unavailable' ? null : 'unavailable',
+                ),
+                child: equipmentMetricTile(
+                  label: '$unavailableCount unavailable',
+                  icon: Icons.build_circle_outlined,
+                  accent: OSColors.urgent,
+                  dark: dark,
+                  highlight:
+                      statusFilter == 'unavailable' || unavailableCount > 0,
+                ),
               ),
             ],
           ),
@@ -782,10 +815,28 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
                       editable ? () => edit('adminSetUnavailable', item) : null,
                   child: Text('Maintenance · ${item.id}'),
                 ),
-              if (item.status != 'ready' && !isHeld)
+              if (item.status != 'ready' && item.status != 'retired' && !isHeld)
                 FilledButton.tonal(
                   onPressed: editable ? () => edit('adminRepair', item) : null,
                   child: Text('Mark repaired · ${item.id}'),
+                ),
+              if (!isHeld && item.status != 'retired')
+                TextButton.icon(
+                  onPressed: editable
+                      ? () {
+                          setState(() {
+                            pending = {
+                              'action': 'adminRemoveItem',
+                              'deviceId': item.id,
+                              'reason': 'Removed by administrator',
+                            };
+                            operationId = const Uuid().v4();
+                          });
+                          submit();
+                        }
+                      : null,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                  label: Text('Remove · ${item.id}'),
                 ),
             ],
           ),
@@ -1020,35 +1071,57 @@ class _CategoryDialog extends StatefulWidget {
 }
 
 class _CategoryDialogState extends State<_CategoryDialog> {
-  late final id = TextEditingController(text: widget.category?.id ?? '');
+  static const _icons = <String, (String, IconData)>{
+    'tablet': ('Tablet', Icons.tablet_mac_rounded),
+    'laptop': ('Laptop', Icons.laptop_mac_rounded),
+    'edit': ('Stylus', Icons.edit_rounded),
+    'devices': ('Devices', Icons.devices_other_rounded),
+    'headset': ('Audio', Icons.headset_rounded),
+    'camera': ('Camera', Icons.photo_camera_outlined),
+    'science': ('Lab', Icons.science_outlined),
+    'router': ('Network', Icons.router_outlined),
+  };
+
   late final label = TextEditingController(text: widget.category?.label ?? '');
-  final reason = TextEditingController();
+  late String selectedIcon = widget.category?.icon ?? 'devices';
   String? error;
 
   @override
   void dispose() {
-    id.dispose();
     label.dispose();
-    reason.dispose();
     super.dispose();
   }
 
+  String _autoId(String raw) {
+    final cleaned = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    if (cleaned.isEmpty) return '';
+    final prefixed =
+        RegExp(r'^[a-z]').hasMatch(cleaned) ? cleaned : 'cat_$cleaned';
+    return prefixed.length > 40 ? prefixed.substring(0, 40) : prefixed;
+  }
+
   void save() {
-    final key = id.text.trim().toLowerCase();
     final name = label.text.trim();
+    final key = widget.category?.id ?? _autoId(name);
     if (!RegExp(r'^[a-z][a-z0-9_-]{0,39}$').hasMatch(key) ||
         ['constructor', 'prototype', '__proto__'].contains(key) ||
         name.isEmpty ||
-        name.length > 60 ||
-        reason.text.trim().isEmpty) {
-      setState(() => error = 'Enter a stable category ID, name and reason.');
+        name.length > 60) {
+      setState(() => error = 'Enter a category name (1–60 characters).');
       return;
     }
     Navigator.pop(context, <String, dynamic>{
       'action': 'adminSaveCategory',
       'categoryId': key,
       'label': name,
-      'reason': reason.text.trim(),
+      'icon': selectedIcon,
+      'reason': widget.category == null
+          ? 'Added category'
+          : 'Renamed category',
     });
   }
 
@@ -1066,36 +1139,34 @@ class _CategoryDialogState extends State<_CategoryDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Category IDs stay fixed so existing reservations remain valid.',
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: id,
-                  readOnly: widget.category != null,
-                  maxLength: 40,
-                  decoration: const InputDecoration(
-                    labelText: 'Category ID',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
                 TextField(
                   controller: label,
                   maxLength: 60,
+                  onChanged: (_) => setState(() => error = null),
                   decoration: const InputDecoration(
                     labelText: 'Category name',
                     border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: reason,
-                  maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason',
-                    border: OutlineInputBorder(),
-                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Icon',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final entry in _icons.entries)
+                      ChoiceChip(
+                        avatar: Icon(entry.value.$2, size: 16),
+                        label: Text(entry.value.$1),
+                        selected: selectedIcon == entry.key,
+                        onSelected: (_) =>
+                            setState(() => selectedIcon = entry.key),
+                      ),
+                  ],
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),

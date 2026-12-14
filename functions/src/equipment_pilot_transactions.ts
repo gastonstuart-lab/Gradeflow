@@ -124,7 +124,7 @@ type Availability = {date:string; slots:{period:number; remaining:EquipmentQuant
 type LinkedLesson = {period:number;classId:string;label:string};
 type OwnClass = {classId:string;label:string};
 type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
-  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]; openPeriod?:number|null; schoolMinute?:number; schoolTimeZone?:string});
+  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]; openPeriod?:number|null; schoolMinute?:number; schoolTimeZone?:string; suggestedDeviceIds?:string[]; recentReturnDeviceIds?:string[]});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
@@ -136,7 +136,7 @@ function verifiedInventory(config: DocumentData | undefined): EquipmentQuantitie
     const item = record(raw);
     const key = id(item.id);
     if (seen.has(key) || !validResourceType(item.type) || !Object.hasOwn(counts,item.type) ||
-        (item.status !== "ready" && item.status !== "quarantined" && item.status !== "maintenance"))
+        (item.status !== "ready" && item.status !== "quarantined" && item.status !== "maintenance" && item.status !== "retired"))
       fail("conflict", "Invalid inventory configuration.");
     seen.add(key);
     if (item.status === "ready") counts[item.type]++;
@@ -482,12 +482,44 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
               s && Number.isInteger(s.period) && Number.isInteger(s.start) && Number.isInteger(s.end) &&
               sc.minute >= s.start && sc.minute < s.end)
           : undefined;
+        const heldIds = new Set(held.docs.map(d => d.id));
+        const returnedTodayMs = new Map<string, number>();
+        for (const doc of own.docs) {
+          const bData = doc.data();
+          const times = bData.custodyTimes as Record<string, DocumentData> | undefined;
+          if (!times) continue;
+          for (const [devId, entry] of Object.entries(times)) {
+            const retAt = entry?.returnedAt;
+            if (retAt && typeof retAt.toMillis === "function") {
+              const ms = retAt.toMillis();
+              const prev = returnedTodayMs.get(devId);
+              if (prev === undefined || ms > prev) returnedTodayMs.set(devId, ms);
+            }
+          }
+        }
+        const cartReadyIds: string[] = [];
+        const recentReturnEntries: { id: string; ms: number }[] = [];
+        for (const rawItem of config!.inventory as DocumentData[]) {
+          if (rawItem?.status !== "ready" || typeof rawItem.id !== "string") continue;
+          if (heldIds.has(rawItem.id)) continue;
+          const retMs = returnedTodayMs.get(rawItem.id);
+          if (retMs !== undefined) {
+            recentReturnEntries.push({ id: rawItem.id, ms: retMs });
+          } else {
+            cartReadyIds.push(rawItem.id);
+          }
+        }
+        recentReturnEntries.sort((a, b) => a.ms - b.ms || a.id.localeCompare(b.id));
+        const recentReturnIds = recentReturnEntries.map(e => e.id);
         return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date),
           categories:categoriesFor(config!),lessons,
           ...(ownClasses.length>0?{ownClasses}:{}),
           openPeriod: openPeriodSlot ? (openPeriodSlot.period as number) : null,
           schoolMinute: sc.minute,
-          schoolTimeZone: config!.timeZone as string};
+          schoolToday: sc.day,
+          schoolTimeZone: config!.timeZone as string,
+          suggestedDeviceIds: [...cartReadyIds, ...recentReturnIds],
+          recentReturnDeviceIds: recentReturnIds};
       }
       const opKey = hash(uid+":"+c.operationId);
       const digest = hash(JSON.stringify(c));
@@ -511,6 +543,16 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
       if (c.action === "reserve") {
         if (bookingSnap.exists) fail("conflict","Booking ID already exists.");
         if (!bookingOpen(config!,c.date)) fail("denied","School booking calendar is closed for this date.");
+        const sc = schoolClock(config!, clock());
+        if (c.date < sc.day) fail("denied", "Cannot reserve a past school date.");
+        if (c.date === sc.day && Array.isArray(config?.periods)) {
+          for (const p of c.periods) {
+            const pSlot = config!.periods.find((s: DocumentData) => s?.period === p);
+            if (pSlot && Number.isInteger(pSlot.end) && sc.minute >= pSlot.end) {
+              fail("denied", `Period P${p} has already ended for ${c.date}.`);
+            }
+          }
+        }
         const requestedClassIds = new Set<string>([
           ...(c.classId ? [c.classId] : []),
           ...(c.periodClasses ? Object.values(c.periodClasses) : []),

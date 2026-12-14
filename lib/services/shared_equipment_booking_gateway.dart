@@ -18,11 +18,16 @@ class SharedEquipmentCounts {
 }
 
 class SharedEquipmentCategory {
-  const SharedEquipmentCategory({required this.id, required this.label});
+  const SharedEquipmentCategory({
+    required this.id,
+    required this.label,
+    this.icon,
+  });
   final String id, label;
+  final String? icon;
   static const defaults = [
-    SharedEquipmentCategory(id:'ipad', label:'iPad'),
-    SharedEquipmentCategory(id:'laptop', label:'Laptop'),
+    SharedEquipmentCategory(id:'ipad', label:'iPad', icon:'tablet'),
+    SharedEquipmentCategory(id:'laptop', label:'Laptop', icon:'laptop'),
   ];
 }
 
@@ -125,7 +130,10 @@ class SharedEquipmentDay {
     this.ownClasses = const [],
     this.openPeriod,
     this.schoolMinute,
+    this.schoolToday,
     this.schoolTimeZone,
+    this.suggestedDeviceIds = const [],
+    this.recentReturnDeviceIds = const [],
   });
   final List<SharedEquipmentCategory> categories;
   final List<SharedEquipmentLesson> lessons;
@@ -136,7 +144,10 @@ class SharedEquipmentDay {
   final bool bookingOpen;
   final int? openPeriod;
   final int? schoolMinute;
+  final String? schoolToday;
   final String? schoolTimeZone;
+  final List<String> suggestedDeviceIds;
+  final List<String> recentReturnDeviceIds;
 }
 
 /// Errors are surfaced to teachers without claiming a booking succeeded.
@@ -339,7 +350,11 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     if (raw == null) return SharedEquipmentCategory.defaults;
     final categories = _array(raw).map((value) {
       final data = _object(value);
-      return SharedEquipmentCategory(id:_resourceType(data['id']),label:_string(data['label']));
+      return SharedEquipmentCategory(
+        id: _resourceType(data['id']),
+        label: _string(data['label']),
+        icon: data['icon'] is String ? data['icon'] as String : null,
+      );
     }).toList(growable:false);
     final ids = categories.map((c) => c.id).toSet();
     if (ids.length != categories.length || !ids.containsAll(['ipad','laptop']) || ids.length > 24) {
@@ -460,9 +475,22 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
           _array(result['bookings']).map(_booking).toList(growable: false),
       openPeriod: rawOpenPeriod is int ? rawOpenPeriod : null,
       schoolMinute: rawSchoolMinute is int ? rawSchoolMinute : null,
+      schoolToday: result['schoolToday'] is String
+          ? result['schoolToday'] as String
+          : null,
       schoolTimeZone: result['schoolTimeZone'] is String
           ? result['schoolTimeZone'] as String
           : null,
+      suggestedDeviceIds: result['suggestedDeviceIds'] is List
+          ? (result['suggestedDeviceIds'] as List)
+              .whereType<String>()
+              .toList(growable: false)
+          : const [],
+      recentReturnDeviceIds: result['recentReturnDeviceIds'] is List
+          ? (result['recentReturnDeviceIds'] as List)
+              .whereType<String>()
+              .toList(growable: false)
+          : const [],
     );
   }
 
@@ -521,7 +549,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       final type = _string(data['type']);
       final status = _string(data['status']);
       if (!categoryIds.contains(type) ||
-          !['ready', 'maintenance', 'quarantined'].contains(status)) {
+          !['ready', 'maintenance', 'quarantined', 'retired'].contains(status)) {
         throw const SharedEquipmentFailure('invalid', 'Invalid inventory response.');
       }
       final slot = data['slot'] == null ? null : _string(data['slot']);
