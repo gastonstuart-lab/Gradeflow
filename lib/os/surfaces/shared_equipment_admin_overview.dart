@@ -244,7 +244,7 @@ class _SharedEquipmentAdminOverviewState
                                 ),
                               ),
                               subtitle: Text(
-                                'Teacher: ${h.teacherId}\nClass: ${h.classId} · ${h.date}\nDue: ${time(h.dueAt)}',
+                                'Teacher: ${h.teacherId}\nClass: ${h.classId ?? 'No class'} · ${h.date}\nDue: ${time(h.dueAt)}',
                               ),
                             ),
                           ),
@@ -301,7 +301,7 @@ class _SharedEquipmentAdminOverviewState
                               ))
                                 ListTile(
                                   title: Text(
-                                    '${b.teacherId} · ${b.booking.classId}',
+                                    '${b.teacherId} · ${b.booking.classId ?? 'No class'}',
                                   ),
                                   subtitle: Text(
                                     '${b.booking.status} · ${current.categories.where((c) => b.booking.quantities.forType(c.id) > 0).map((c) => '${b.booking.quantities.forType(c.id)} ${c.label}').join(', ')}',

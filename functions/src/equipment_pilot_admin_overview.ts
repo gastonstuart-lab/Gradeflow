@@ -5,9 +5,9 @@ import {schoolClock, withPhysicalHolds} from "./equipment_pilot_custody";
 import {EquipmentQuantities, EquipmentReservationError, EquipmentSlotState,
   equipmentSlotKey, remainingEquipment, PILOT_MAX_ITEMS} from "./equipment_reservations";
 
-type SummaryBooking={id:string;teacherId:string;classId:string;periods:number[];
+type SummaryBooking={id:string;teacherId:string;classId?:string;periods:number[];
   status:string;quantities:EquipmentQuantities};
-type Outstanding={deviceId:string;teacherId:string;classId:string;date:string;dueAt:string;overdue:boolean};
+type Outstanding={deviceId:string;teacherId:string;classId?:string;date:string;dueAt:string;overdue:boolean};
 export type AdminDayOverview={date:string;schoolToday:string;timeZone:string;
   categories:ResourceCategory[];slots:{period:number;remaining:EquipmentQuantities}[];
   bookings:SummaryBooking[];outstanding:Outstanding[];bookingOpen:boolean};
@@ -29,7 +29,8 @@ function booking(data:DocumentData|undefined,key:string,school:string,capacity:E
     Object.entries(q).some(([k,n])=>!Object.hasOwn(capacity,k)||
       typeof n!=="number"||!Number.isSafeInteger(n)||n<0||n>PILOT_MAX_ITEMS))
     invalid("Invalid booking quantity.");
-  return {id:key,teacherId:identifier(data.teacherId),classId:identifier(data.classId),
+  return {id:key,teacherId:identifier(data.teacherId),
+    ...(typeof data.classId==="string"&&data.classId?{classId:identifier(data.classId)}:{}),
     periods:[...data.periods].sort((a,b)=>a-b),status:data.status,quantities:{...q}};
 }
 
@@ -74,7 +75,9 @@ export async function readAdminDayOverview(tx:Transaction,root:DocumentReference
       typeof hold.data.dueAt?.toDate!=="function") invalid("Custody overview integrity failure.");
     const due=hold.data.dueAt.toDate();
     if(!(due instanceof Date)||!Number.isFinite(due.getTime())) invalid("Invalid custody due time.");
-    outstanding.push({deviceId,teacherId:b.teacherId,classId:b.classId,date:record.date,
+    outstanding.push({deviceId,teacherId:b.teacherId,
+      ...(b.classId?{classId:b.classId}:{}),
+      date:record.date,
       dueAt:due.toISOString(),overdue:due.getTime()<now.getTime()});
   }
   outstanding.sort((a,b)=>a.dueAt.localeCompare(b.dueAt)||a.deviceId.localeCompare(b.deviceId));

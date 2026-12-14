@@ -17,7 +17,7 @@ export interface EquipmentTeacher {
 export interface SlotBooking {
   readonly id: string;
   readonly teacherId: string;
-  readonly classId: string;
+  readonly classId?: string;
   readonly quantities: EquipmentQuantities;
   readonly status: "reserved" | "cancelled";
 }
@@ -31,7 +31,7 @@ export interface EquipmentSlotState {
 export interface EquipmentReservation {
   readonly id: string;
   /** This must already have been validated against teacher and lesson ownership. */
-  readonly classId: string;
+  readonly classId?: string;
   readonly quantities: EquipmentQuantities;
 }
 
@@ -107,7 +107,8 @@ export function reserveEquipmentInSlot(
 ): {state: EquipmentSlotState; booking: SlotBooking} {
   authorize(state, actor);
   assertValues(command.quantities);
-  if (!validId(command.id) || !validId(command.classId) ||
+  if (!validId(command.id) ||
+      (command.classId !== undefined && !validId(command.classId)) ||
       Object.values(command.quantities).every(n => n === 0)) {
     throw new EquipmentReservationError("invalid", "Invalid booking or empty selection.");
   }
@@ -129,7 +130,7 @@ export function reserveEquipmentInSlot(
   const booking: SlotBooking = {
     id: command.id,
     teacherId: actor.id,
-    classId: command.classId,
+    ...(command.classId !== undefined ? {classId: command.classId} : {}),
     quantities: {...command.quantities},
     status: "reserved",
   };

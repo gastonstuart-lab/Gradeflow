@@ -49,6 +49,8 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   late final periods = {widget.period};
   late String? plannerClassId = widget.initialClassId;
   String? manualClassId;
+  final Map<int, String?> manualPeriodClasses = {};
+  static const String _noClassValue = '__none__';
   final counts = <String, int>{'ipad': 1, 'laptop': 0};
   String? teacher, message;
   bool messageIsError = false;
@@ -185,74 +187,64 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     await refresh();
   }
 
-  SharedEquipmentLesson? get selectedLesson {
-    final snapshot = day;
-    if (snapshot == null || snapshot.date != date || periods.isEmpty) {
-      return null;
-    }
-    final matched =
-        snapshot.lessons.where((l) => periods.contains(l.period)).toList();
-    if (matched.isNotEmpty) {
-      final firstClassId = matched.first.classId;
-      if (matched.any((l) => l.classId != firstClassId)) {
-        return null;
+  Map<int, String> _resolvedPeriodClasses(SharedEquipmentDay snapshot) {
+    final map = <int, String>{};
+    final sorted = periods.toList()..sort();
+    for (final p in sorted) {
+      final matched = snapshot.lessons.where((l) => l.period == p).firstOrNull;
+      if (matched != null) {
+        map[p] = matched.classId;
+        continue;
       }
-      if (plannerClassId != null && plannerClassId != firstClassId) {
-        return null;
+      final chosen = manualPeriodClasses.containsKey(p)
+          ? manualPeriodClasses[p]
+          : (manualClassId ?? plannerClassId);
+      if (chosen != null &&
+          chosen.isNotEmpty &&
+          snapshot.ownClasses.any((c) => c.classId == chosen)) {
+        map[p] = chosen;
       }
-      return matched.first;
     }
-    if (snapshot.ownClasses.isNotEmpty) {
-      final preferredId = manualClassId ?? plannerClassId;
-      final chosen = snapshot.ownClasses
-              .where((c) => c.classId == preferredId)
-              .firstOrNull ??
-          (snapshot.ownClasses.length == 1
-              ? snapshot.ownClasses.first
-              : null);
-      if (chosen == null) return null;
-      return SharedEquipmentLesson(
-        period: (periods.toList()..sort()).first,
-        classId: chosen.classId,
-        label: chosen.label,
-      );
-    }
-    return null;
+    return map;
   }
 
-  String _unmatchedPeriodReason(SharedEquipmentDay snapshot) {
-    if (periods.isEmpty) {
-      return 'Select one or more periods above to reserve equipment.';
-    }
-    final matched =
-        snapshot.lessons.where((l) => periods.contains(l.period)).toList();
-    if (matched.isNotEmpty) {
-      final firstClassId = matched.first.classId;
-      if (matched.any((l) => l.classId != firstClassId)) {
-        return 'Selected periods are linked to different classes. Pick periods for one class.';
-      }
-      if (plannerClassId != null && plannerClassId != firstClassId) {
-        return 'Selected period is linked to ${matched.first.label}, which differs from your Planner class.';
-      }
-    }
-    if (snapshot.ownClasses.isEmpty) {
-      return 'No active classes found in your account. Add or restore a class in Classes first.';
-    }
-    return 'No timetable lesson matches P${(periods.toList()..sort()).join(', ')}. Choose one of your active classes below.';
+  String _classLabelFor(SharedEquipmentDay snapshot, String? classId) {
+    if (classId == null || classId.isEmpty) return 'No class';
+    return snapshot.lessons
+            .where((l) => l.classId == classId)
+            .map((l) => l.label)
+            .firstOrNull ??
+        snapshot.ownClasses
+            .where((c) => c.classId == classId)
+            .map((c) => c.label)
+            .firstOrNull ??
+        classId;
+  }
+
+  bool get _canReserve {
+    final snapshot = day;
+    if (snapshot == null || snapshot.date != date) return false;
+    return snapshot.bookingOpen &&
+        periods.isNotEmpty &&
+        counts.values.any((n) => n > 0);
   }
 
   void reserve() {
-    final lesson = selectedLesson;
-    if (lesson == null || day?.bookingOpen != true || busy || pending != null) {
+    final snapshot = day;
+    if (snapshot == null || !_canReserve || busy || pending != null) {
       return;
     }
     final id = const Uuid().v4();
     final selected = periods.toList()..sort();
+    final periodClasses = _resolvedPeriodClasses(snapshot);
+    final uniqueClasses = periodClasses.values.toSet();
+    final singleClassId =
+        uniqueClasses.length == 1 ? uniqueClasses.first : null;
     final quantities = SharedEquipmentCounts(
       ipad: counts['ipad'] ?? 0,
       laptop: counts['laptop'] ?? 0,
       additional: {
-        for (final c in day!.categories)
+        for (final c in snapshot.categories)
           if (c.id != 'ipad' && c.id != 'laptop') c.id: counts[c.id] ?? 0,
       },
     );
@@ -262,7 +254,8 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         operationId: id,
         date: selectedDate,
         periods: selected,
-        classId: lesson.classId,
+        classId: singleClassId,
+        periodClasses: periodClasses.isEmpty ? null : periodClasses,
         quantities: quantities,
       );
       return 'Booking ${booking.status}';
@@ -338,7 +331,6 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final ambient = equipmentShowsWorkspaceWallpaper(context);
     final editable = !busy && pending == null;
-    final lesson = selectedLesson;
     final currentDay = day;
 
     return Scaffold(
@@ -438,7 +430,6 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                                 dark: dark,
                                 ambient: ambient,
                                 currentDay: currentDay,
-                                lesson: lesson,
                                 editable: editable,
                               ),
                             ),
@@ -459,7 +450,6 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                           dark: dark,
                           ambient: ambient,
                           currentDay: currentDay,
-                          lesson: lesson,
                           editable: editable,
                         ),
                         const SizedBox(height: 14),
@@ -691,10 +681,11 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     required bool dark,
     required bool ambient,
     required SharedEquipmentDay currentDay,
-    required SharedEquipmentLesson? lesson,
     required bool editable,
-  }) =>
-      Column(
+  }) {
+    final sortedPeriods = periods.toList()..sort();
+    final resolvedClasses = _resolvedPeriodClasses(currentDay);
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           equipmentCard(
@@ -739,75 +730,33 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
-                    color: (lesson != null ? OSColors.green : OSColors.amber)
+                    color: (sortedPeriods.isNotEmpty
+                            ? OSColors.green
+                            : OSColors.amber)
                         .withValues(alpha: dark ? 0.12 : 0.08),
                     borderRadius: BorderRadius.circular(OSRadius.md),
                     border: Border.all(
-                      color: (lesson != null ? OSColors.green : OSColors.amber)
+                      color: (sortedPeriods.isNotEmpty
+                              ? OSColors.green
+                              : OSColors.amber)
                           .withValues(alpha: 0.45),
                     ),
                   ),
-                  child: lesson != null
+                  child: sortedPeriods.isEmpty
                       ? Row(
                           children: [
                             const Icon(
-                              Icons.school_outlined,
-                              color: OSColors.green,
+                              Icons.warning_amber_rounded,
+                              color: OSColors.amber,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                    Text(
-                                      'Linked class: ${lesson.label}',
-                                      style: TextStyle(
-                                        color: OSColors.text(dark),
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    Text(
-                                      'P${(periods.toList()..sort()).join(', ')}',
-                                      style: TextStyle(
-                                        color: OSColors.textSecondary(dark),
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                    if (!currentDay.lessons.any(
-                                            (l) => periods.contains(l.period)) &&
-                                        currentDay.ownClasses.length > 1) ...[
-                                      const SizedBox(height: 8),
-                                      DropdownButtonFormField<String>(
-                                        initialValue: lesson.classId,
-                                        isDense: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Class for this booking',
-                                          border: OutlineInputBorder(),
-                                          contentPadding: EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 8,
-                                          ),
-                                        ),
-                                        items: [
-                                          for (final cls in currentDay.ownClasses)
-                                            DropdownMenuItem(
-                                              value: cls.classId,
-                                              child: Text(
-                                                cls.label,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                        ],
-                                        onChanged: editable
-                                            ? (value) {
-                                                if (value == null) return;
-                                                setState(() =>
-                                                    manualClassId = value);
-                                              }
-                                            : null,
-                                      ),
-                                    ],
-                                ],
+                              child: Text(
+                                'Select one or more periods above to reserve equipment.',
+                                style: TextStyle(
+                                  color: OSColors.text(dark),
+                                  fontSize: 12.5,
+                                ),
                               ),
                             ),
                           ],
@@ -815,60 +764,94 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.warning_amber_rounded,
-                                  color: OSColors.amber,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    _unmatchedPeriodReason(currentDay),
-                                    style: TextStyle(
-                                      color: OSColors.text(dark),
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (periods.isNotEmpty &&
-                                !currentDay.lessons.any(
-                                    (l) => periods.contains(l.period)) &&
-                                currentDay.ownClasses.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              DropdownButtonFormField<String>(
-                                initialValue: currentDay.ownClasses.any(
-                                        (c) => c.classId == manualClassId)
-                                    ? manualClassId
-                                    : null,
-                                isDense: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Class for this booking',
-                                  border: OutlineInputBorder(),
-                                  contentPadding: EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
-                                ),
-                                items: [
-                                  for (final cls in currentDay.ownClasses)
-                                    DropdownMenuItem(
-                                      value: cls.classId,
-                                      child: Text(
-                                        cls.label,
-                                        overflow: TextOverflow.ellipsis,
+                            for (final p in sortedPeriods) ...[
+                              Builder(builder: (context) {
+                                final matched = currentDay.lessons
+                                    .where((l) => l.period == p)
+                                    .firstOrNull;
+                                final assignedId = resolvedClasses[p];
+                                final label = matched?.label ??
+                                    _classLabelFor(currentDay, assignedId);
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.school_outlined,
+                                            color: OSColors.green,
+                                            size: 18,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              sortedPeriods.length == 1
+                                                  ? 'P$p · $label'
+                                                  : 'P$p: $label',
+                                              style: TextStyle(
+                                                color: OSColors.text(dark),
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                ],
-                                onChanged: editable
-                                    ? (value) {
-                                        if (value == null) return;
-                                        setState(() => manualClassId = value);
-                                      }
-                                    : null,
-                              ),
+                                      if (matched == null &&
+                                          currentDay.ownClasses.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        DropdownButtonFormField<String>(
+                                          initialValue: assignedId ?? _noClassValue,
+                                          isDense: true,
+                                          decoration: InputDecoration(
+                                            labelText: sortedPeriods.length == 1
+                                                ? 'Class (optional)'
+                                                : 'P$p class (optional)',
+                                            border: const OutlineInputBorder(),
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 8,
+                                            ),
+                                          ),
+                                          items: [
+                                            const DropdownMenuItem(
+                                              value: _noClassValue,
+                                              child: Text('No class'),
+                                            ),
+                                            for (final cls
+                                                in currentDay.ownClasses)
+                                              DropdownMenuItem(
+                                                value: cls.classId,
+                                                child: Text(
+                                                  cls.label,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                          ],
+                                          onChanged: editable
+                                              ? (value) {
+                                                  setState(() {
+                                                    final next = value ==
+                                                            _noClassValue
+                                                        ? null
+                                                        : value;
+                                                    manualPeriodClasses[p] =
+                                                        next;
+                                                    manualClassId = next;
+                                                  });
+                                                }
+                                              : null,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              }),
                             ],
                           ],
                         ),
@@ -903,12 +886,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                 ],
                 const SizedBox(height: 4),
                 FilledButton.icon(
-                  onPressed: editable &&
-                          currentDay.bookingOpen &&
-                          lesson != null &&
-                          counts.values.any((n) => n > 0)
-                      ? reserve
-                      : null,
+                  onPressed: editable && _canReserve ? reserve : null,
                   icon: const Icon(Icons.bookmark_add_outlined, size: 19),
                   label: const Text('Reserve devices'),
                 ),
@@ -917,6 +895,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
           ),
         ],
       );
+  }
 
   Widget _buildCategoryRow({
     required bool dark,
@@ -1113,7 +1092,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
             children: [
               Expanded(
                 child: Text(
-                  '${booking.classId} · P${booking.periods.join(", ")} · ${booking.status}',
+                  '${booking.classId ?? (booking.periodClasses.isEmpty ? "No class" : booking.periodClasses.entries.map((e) => "P${e.key}: ${e.value}").join(", "))} · P${booking.periods.join(", ")} · ${booking.status}',
                   style: TextStyle(
                     color: OSColors.text(dark),
                     fontWeight: FontWeight.w800,

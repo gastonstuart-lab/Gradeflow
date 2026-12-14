@@ -372,7 +372,7 @@ void main() {
   test('malformed admin inventory fails closed', () async {
     final gateway = IsolatedEquipmentBookingAdapter(
       schoolKey:'pilot-school', request: (_) async => {
-        'inventory':[{'id':'IPAD-01','type':'ipad','status':'ready'}],
+        'inventory':[{'id':'IPAD-01','type':'ipad','status':'invalid_status'}],
         'heldDeviceIds':[], 'replayed':false,
       },
     );
@@ -742,19 +742,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        'No timetable lesson matches P2. Choose one of your active classes below.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('P2 · No class'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('9B · Science').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Linked class: 9B · Science'), findsOneWidget);
+    expect(find.text('P2 · 9B · Science'), findsOneWidget);
     final reserveBtn = find.text('Reserve devices');
     await tester.ensureVisible(reserveBtn);
     await tester.tap(reserveBtn);
@@ -764,5 +759,267 @@ void main() {
     expect(reservedCommands.single['classId'], 'cls-2');
     expect(reservedCommands.single['periods'], [2]);
     expect(find.text('Booking reserved'), findsOneWidget);
+  });
+
+  testWidgets('teacher with no classes can book equipment by date, period, and quantity',
+      (tester) async {
+    final reservedCommands = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'reserve') {
+          reservedCommands.add(Map<String, dynamic>.from(command));
+          return {
+            'replayed': false,
+            'booking': {
+              'id': 'bk-noclass',
+              'teacherId': 't-noclass',
+              'date': command['date'],
+              'periods': command['periods'],
+              'quantities': command['quantities'],
+              'status': 'reserved',
+            },
+          };
+        }
+        return {
+          'date': '2026-12-14',
+          'bookingOpen': true,
+          'slots': [
+            {'period': 1, 'remaining': {'ipad': 3, 'laptop': 0}},
+          ],
+          'bookings': [],
+          'lessons': [],
+          'ownClasses': [],
+        };
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-14',
+          period: 1,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('P1 · No class'), findsOneWidget);
+    final reserveBtn = find.text('Reserve devices');
+    await tester.ensureVisible(reserveBtn);
+    await tester.tap(reserveBtn);
+    await tester.pumpAndSettle();
+
+    expect(reservedCommands, hasLength(1));
+    expect(reservedCommands.single.containsKey('classId'), isFalse);
+    expect(find.text('Booking reserved'), findsOneWidget);
+  });
+
+  testWidgets('teacher sees P5 and P6 different classes separately and reserves both in one action',
+      (tester) async {
+    final reservedCommands = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'reserve') {
+          reservedCommands.add(Map<String, dynamic>.from(command));
+          return {
+            'replayed': false,
+            'booking': {
+              'id': 'bk-p5p6',
+              'teacherId': 't1',
+              'periodClasses': command['periodClasses'],
+              'date': command['date'],
+              'periods': command['periods'],
+              'quantities': command['quantities'],
+              'status': 'reserved',
+            },
+          };
+        }
+        return {
+          'date': '2026-12-14',
+          'bookingOpen': true,
+          'slots': [
+            {'period': 5, 'remaining': {'ipad': 4, 'laptop': 0}},
+            {'period': 6, 'remaining': {'ipad': 4, 'laptop': 0}},
+          ],
+          'bookings': [],
+          'lessons': [
+            {'period': 5, 'classId': 'cls-5', 'label': '7A · Math'},
+            {'period': 6, 'classId': 'cls-6', 'label': '9B · Science'},
+          ],
+          'ownClasses': [],
+        };
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-14',
+          period: 5,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('P6 · 4 iPad · 0 laptop'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('P5: 7A · Math'), findsOneWidget);
+    expect(find.text('P6: 9B · Science'), findsOneWidget);
+
+    final reserveBtn = find.text('Reserve devices');
+    await tester.ensureVisible(reserveBtn);
+    await tester.tap(reserveBtn);
+    await tester.pumpAndSettle();
+
+    expect(reservedCommands, hasLength(1));
+    expect(reservedCommands.single['periods'], [5, 6]);
+    expect(reservedCommands.single['periodClasses'], {'5': 'cls-5', '6': 'cls-6'});
+    expect(find.text('Booking reserved'), findsOneWidget);
+  });
+
+  testWidgets('admin adds 48 iPads in one operation without slot and offers Print labels (48)',
+      (tester) async {
+    final addedCommands = <Map<String, dynamic>>[];
+    final generatedItems = [
+      for (var i = 1; i <= 48; i++)
+        {
+          'id': 'IPAD-${i.toString().padLeft(2, '0')}',
+          'type': 'ipad',
+          'status': 'ready',
+        },
+    ];
+    var added = false;
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'adminAddBatch') {
+          addedCommands.add(Map<String, dynamic>.from(command));
+          added = true;
+          return {
+            'categories': [
+              {'id': 'ipad', 'label': 'iPad'},
+              {'id': 'laptop', 'label': 'Laptop'},
+            ],
+            'inventory': generatedItems,
+            'heldDeviceIds': [],
+            'addedIds': [for (final item in generatedItems) item['id']],
+            'replayed': false,
+          };
+        }
+        return {
+          'categories': [
+            {'id': 'ipad', 'label': 'iPad'},
+            {'id': 'laptop', 'label': 'Laptop'},
+          ],
+          'inventory': added ? generatedItems : [],
+          'heldDeviceIds': [],
+          'replayed': false,
+        };
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SharedEquipmentAdminPanel(
+              gateway: gateway,
+              initialDate: '2026-12-14',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Add equipment'));
+    await tester.pumpAndSettle();
+
+    // No mandatory slot checkbox or reason field in routine additions.
+    expect(find.text('I checked the condition and placed the item in this slot'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Quantity'), '48');
+    await tester.tap(find.text('Confirm inventory change'));
+    await tester.pumpAndSettle();
+
+    expect(addedCommands, hasLength(1));
+    expect(addedCommands.single['quantity'], 48);
+    expect(addedCommands.single['type'], 'ipad');
+    expect(addedCommands.single.containsKey('slot'), isFalse);
+    expect(find.text('Added 48 items to inventory.'), findsOneWidget);
+    expect(find.text('Print labels (48)'), findsOneWidget);
+
+    // Prove 48 unique QR labels generate a valid multi-page PDF without slots.
+    final pdfBytes = await buildSharedEquipmentLabelPdf([
+      for (final item in generatedItems)
+        SharedEquipmentInventoryItem(
+          id: item['id']!,
+          type: item['type']!,
+          status: item['status']!,
+        ),
+    ]);
+    expect(pdfBytes.length, greaterThan(1000));
+  });
+
+  testWidgets('maps no-class sentinel to null while preserving legacy single-class bookings',
+      (tester) async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        return {
+          'date': '2026-12-14',
+          'bookingOpen': true,
+          'slots': [
+            {'period': 1, 'remaining': {'ipad': 3}},
+          ],
+          'bookings': [
+            {
+              'id': 'bk-noclass-compat',
+              'teacherId': 't1',
+              'classId': 'no-class',
+              'date': '2026-12-14',
+              'periods': [1],
+              'quantities': {'ipad': 1},
+              'status': 'reserved',
+            },
+            {
+              'id': 'bk-legacy-compat',
+              'teacherId': 't1',
+              'classId': 'cls-legacy',
+              'date': '2026-12-14',
+              'periods': [2],
+              'quantities': {'ipad': 1},
+              'status': 'reserved',
+            },
+          ],
+          'lessons': [],
+          'ownClasses': [
+            {'classId': 'cls-legacy', 'label': '7A Science'},
+          ],
+        };
+      },
+    );
+
+    final day = await gateway.loadDay(date: '2026-12-14');
+    expect(day.ownBookings, hasLength(2));
+    expect(day.ownBookings[0].classId, isNull);
+    expect(day.ownBookings[1].classId, 'cls-legacy');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-14',
+          period: 1,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('No class'), findsWidgets);
   });
 }

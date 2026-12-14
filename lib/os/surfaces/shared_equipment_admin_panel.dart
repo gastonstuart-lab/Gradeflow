@@ -33,6 +33,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   String? feedback;
   Map<String, dynamic>? pending;
   String? operationId;
+  List<String> lastAddedIds = const [];
   final inventorySearchController = TextEditingController();
   String inventorySearch = '';
   String? categoryFilter;
@@ -93,9 +94,14 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       if (!mounted) return;
       setState(() {
         inventory = result;
-        feedback = result.replayed
-            ? 'Request already recorded. Current inventory refreshed.'
-            : 'Inventory update confirmed.';
+        lastAddedIds = result.addedIds;
+        feedback = result.addedIds.isNotEmpty
+            ? (result.replayed
+                ? 'Batch already recorded (${result.addedIds.length} items).'
+                : 'Added ${result.addedIds.length} item${result.addedIds.length == 1 ? '' : 's'} to inventory.')
+            : result.replayed
+                ? 'Request already recorded. Current inventory refreshed.'
+                : 'Inventory update confirmed.';
         pending = null;
         operationId = null;
       });
@@ -184,7 +190,11 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
     );
   }
 
-  Future<void> printLabels({String? itemId, String? categoryId}) async {
+  Future<void> printLabels({
+    String? itemId,
+    String? categoryId,
+    Set<String>? itemIds,
+  }) async {
     if (busy || pending != null) return;
     setState(() {
       busy = true;
@@ -195,11 +205,22 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
       final snapshot = await widget.gateway.loadInventory();
       if (!mounted) return;
       setState(() => inventory = snapshot);
-      final items = selectSharedEquipmentLabels(
-        snapshot,
-        itemId: itemId,
-        categoryId: categoryId,
-      );
+      final items = itemIds != null
+          ? (snapshot.items
+              .where((i) => itemIds.contains(i.id))
+              .toList()
+            ..sort((a, b) => a.id.compareTo(b.id)))
+          : selectSharedEquipmentLabels(
+              snapshot,
+              itemId: itemId,
+              categoryId: categoryId,
+            );
+      if (items.isEmpty) {
+        throw const SharedEquipmentFailure(
+          'conflict',
+          'No matching equipment labels in the shared inventory.',
+        );
+      }
       final bytes = await buildSharedEquipmentLabelPdf(items);
       if (!mounted) return;
       final submitted = await Printing.layoutPdf(
@@ -499,6 +520,16 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
                     ),
                   ),
                 ),
+                if (lastAddedIds.isNotEmpty && inventory != null) ...[
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: busy
+                        ? null
+                        : () => printLabels(itemIds: lastAddedIds.toSet()),
+                    icon: const Icon(Icons.qr_code_2_outlined, size: 17),
+                    label: Text('Print labels (${lastAddedIds.length})'),
+                  ),
+                ],
               ],
             ),
           ),
@@ -751,13 +782,11 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
                       editable ? () => edit('adminSetUnavailable', item) : null,
                   child: Text('Maintenance · ${item.id}'),
                 ),
-              if (item.status != 'ready' && !isHeld && item.slot != null)
+              if (item.status != 'ready' && !isHeld)
                 FilledButton.tonal(
                   onPressed: editable ? () => edit('adminRepair', item) : null,
                   child: Text('Mark repaired · ${item.id}'),
                 ),
-              if (item.status != 'ready' && item.slot == null)
-                const Text('Verified storage slot required before release.'),
             ],
           ),
         ],
@@ -782,18 +811,28 @@ class _InventoryChangeDialog extends StatefulWidget {
 }
 
 class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
+  final quantityCtrl = TextEditingController(text: '1');
   final device = TextEditingController();
   final slot = TextEditingController();
   final reason = TextEditingController();
-  String type = 'ipad', status = 'maintenance';
-  bool verified = false;
+  late String type = widget.categories.isNotEmpty ? widget.categories.first.id : 'ipad';
+  String status = 'maintenance';
   String? error;
 
   bool get adding => widget.action == 'adminAddItem';
   bool get repairing => widget.action == 'adminRepair';
 
   @override
+  void initState() {
+    super.initState();
+    if (repairing && widget.item?.slot != null) {
+      slot.text = widget.item!.slot!;
+    }
+  }
+
+  @override
   void dispose() {
+    quantityCtrl.dispose();
     device.dispose();
     slot.dispose();
     reason.dispose();
@@ -801,27 +840,53 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
   }
 
   void confirm() {
-    final id = adding ? device.text.trim().toUpperCase() : widget.item!.id;
-    final storage = slot.text.trim().toUpperCase();
     final valid = RegExp(r'^[A-Za-z0-9_-]{1,100}$');
-    if (!valid.hasMatch(id) ||
-        ((adding || repairing) && (!valid.hasMatch(storage) || !verified)) ||
-        reason.text.trim().isEmpty ||
-        reason.text.trim().length > 300) {
-      setState(
-        () => error =
-            'Enter valid codes, a reason, and verify condition/placement where required.',
-      );
+    final storage = slot.text.trim().toUpperCase();
+    if (storage.isNotEmpty && !valid.hasMatch(storage)) {
+      setState(() => error = 'Enter a valid storage location or leave it blank.');
+      return;
+    }
+
+    if (adding) {
+      final qty = int.tryParse(quantityCtrl.text.trim());
+      if (qty == null || qty < 1 || qty > 200) {
+        setState(() => error = 'Enter a quantity between 1 and 200.');
+        return;
+      }
+      final customId = device.text.trim().toUpperCase();
+      if (customId.isNotEmpty) {
+        if (qty != 1) {
+          setState(() => error = 'Leave Asset tag blank when adding a batch (quantity > 1).');
+          return;
+        }
+        if (!valid.hasMatch(customId)) {
+          setState(() => error = 'Enter a valid asset tag or serial number.');
+          return;
+        }
+      }
+      Navigator.pop(context, <String, dynamic>{
+        'action': 'adminAddBatch',
+        'type': type,
+        'quantity': qty,
+        if (customId.isNotEmpty) 'deviceId': customId,
+        if (storage.isNotEmpty) 'slot': storage,
+        if (reason.text.trim().isNotEmpty) 'reason': reason.text.trim(),
+      });
+      return;
+    }
+
+    final id = widget.item!.id;
+    if (!repairing && (reason.text.trim().isEmpty || reason.text.trim().length > 300)) {
+      setState(() => error = 'Enter a reason (1–300 characters).');
       return;
     }
     Navigator.pop(context, <String, dynamic>{
       'action': widget.action,
       'deviceId': id,
-      'reason': reason.text.trim(),
-      if (adding) 'type': type,
-      if (adding || repairing) 'slot': storage,
-      if (adding || repairing) 'condition': 'good',
-      if (!adding && !repairing) 'status': status,
+      if (reason.text.trim().isNotEmpty) 'reason': reason.text.trim(),
+      if (repairing && storage.isNotEmpty) 'slot': storage,
+      if (repairing) 'condition': 'good',
+      if (!repairing) 'status': status,
     });
   }
 
@@ -842,18 +907,10 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (adding) ...[
-                  TextField(
-                    controller: device,
-                    decoration: const InputDecoration(
-                      labelText: 'Hardware ID',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: type,
                     decoration: const InputDecoration(
-                      labelText: 'Resource type',
+                      labelText: 'Category',
                       border: OutlineInputBorder(),
                     ),
                     items: [
@@ -866,28 +923,42 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
                     onChanged: (value) => setState(() => type = value!),
                   ),
                   const SizedBox(height: 12),
-                ],
-                if (repairing) ...[
-                  Text('Expected storage slot: ${widget.item!.slot}'),
-                  const SizedBox(height: 10),
-                ],
-                if (adding || repairing) ...[
                   TextField(
-                    controller: slot,
+                    controller: quantityCtrl,
+                    keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'Storage slot',
+                      labelText: 'Quantity',
+                      helperText: 'Unique device IDs are generated automatically.',
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: verified,
-                    title: const Text(
-                      'I checked the condition and placed the item in this slot',
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: device,
+                    decoration: const InputDecoration(
+                      labelText: 'Asset tag or serial (optional, qty 1)',
+                      border: OutlineInputBorder(),
                     ),
-                    onChanged: (value) =>
-                        setState(() => verified = value ?? false),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: slot,
+                    decoration: const InputDecoration(
+                      labelText: 'Storage location (optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ] else if (repairing) ...[
+                  if (widget.item!.slot != null) ...[
+                    Text('Existing storage location: ${widget.item!.slot}'),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    controller: slot,
+                    decoration: const InputDecoration(
+                      labelText: 'Storage location (optional)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ] else ...[
                   DropdownButtonFormField<String>(
@@ -909,16 +980,16 @@ class _InventoryChangeDialogState extends State<_InventoryChangeDialog> {
                     onChanged: (value) => setState(() => status = value!),
                   ),
                   const SizedBox(height: 12),
-                ],
-                TextField(
-                  controller: reason,
-                  maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason',
-                    helperText: 'Do not include student details.',
-                    border: OutlineInputBorder(),
+                  TextField(
+                    controller: reason,
+                    maxLength: 300,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason',
+                      helperText: 'Do not include student details.',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
+                ],
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!, style: const TextStyle(color: OSColors.coral)),
@@ -1057,6 +1128,7 @@ class _ItemHistoryDialog extends StatelessWidget {
         'assign': 'Assigned in class',
         'return': 'Returned',
         'adminAddItem': 'Added to inventory',
+        'adminAddBatch': 'Added batch to inventory',
         'adminSetUnavailable': 'Marked unavailable',
         'adminRepair': 'Repair verified',
       }[action] ??

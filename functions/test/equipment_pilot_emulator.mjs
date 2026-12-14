@@ -74,14 +74,25 @@ try {
   const teacherB=await snapshot('teacher-b');
   assert.ok(teacherB.lessons.every(l=>l.classId==='class-teacher-b'));
   assert.deepEqual((await snapshot('teacher-a','2026-12-11')).lessons,[]);
-  // Ambiguous period mapping and archived class must not enable reservation.
+  // Ambiguous period mapping leaves the period unlinked, allows a no-class booking or explicit own active class,
+  // and still rejects another teacher's class; archived class must still be rejected.
   const timetableRef=db.doc('users/teacher-a/teacherTimetableSync/current');
   const tt=(await timetableRef.get()).data();
   const version=tt.versions[0];
   await timetableRef.update({versions:[{...version,lessons:[...version.lessons,
     {...version.lessons[0],classId:'class-teacher-b'}]}]});
-  assert.ok(!(await snapshot('teacher-a')).lessons.some(l=>l.period===1));
-  await assert.rejects(reserve('teacher-a','ambiguous',[1]),rejects('denied'));
+  const ambiguousDay=await snapshot('teacher-a');
+  assert.ok(!ambiguousDay.lessons.some(l=>l.period===1));
+  assert.ok(ambiguousDay.ownClasses?.some(c=>c.classId==='class-teacher-a'));
+  const ambiguousNoClass=await run(users['teacher-a'],{action:'reserve',schoolKey:'demo-school',
+    operationId:'ambiguous-noclass',date:day,periods:[1],quantities:{ipad:1,laptop:0}});
+  assert.equal(ambiguousNoClass.booking.classId,'no-class');
+  await cancel('teacher-a','cancel-ambiguous-noclass',ambiguousNoClass.booking.id);
+  const ambiguousOwnClass=await reserve('teacher-a','ambiguous-own',[1]);
+  assert.equal(ambiguousOwnClass.booking.classId,'class-teacher-a');
+  await cancel('teacher-a','cancel-ambiguous-own',ambiguousOwnClass.booking.id);
+  await assert.rejects(run(users['teacher-a'],{action:'reserve',schoolKey:'demo-school',
+    operationId:'ambiguous-other-class',date:day,periods:[1],classId:'class-teacher-b',quantities:{ipad:1,laptop:0}}),rejects('denied'));
   await timetableRef.set(tt);
   const classRef=db.doc('users/teacher-a/classes/class-teacher-a');
   await classRef.update({isArchived:true});
@@ -121,7 +132,9 @@ try {
   assert.ok(viewA.bookings.every(b=>b.roster.every(s=>s.id==='student-teacher-a')));
   assert.ok(viewB.bookings.every(b=>b.roster.every(s=>s.id==='student-teacher-b')));
   assert.ok(viewA.bookings.some(b=>b.id===mixed.booking.id&&b.status==='cancelled'));
-  assert.equal(viewA.bookings.length+viewB.bookings.length,2);
+  assert.ok(viewA.bookings.some(b=>b.id===ambiguousNoClass.booking.id&&b.status==='cancelled'));
+  assert.ok(viewA.bookings.some(b=>b.id===ambiguousOwnClass.booking.id&&b.status==='cancelled'));
+  assert.equal(viewA.bookings.length+viewB.bookings.length,4);
   assert.equal((await snapshot('teacher-a','2026-12-17')).bookingOpen,false);
   for(const closedDate of ['2026-12-17','2027-01-07']){
     await assert.rejects(run(users['teacher-a'],{action:'reserve',schoolKey:'demo-school',operationId:'closed-'+closedDate,
@@ -136,7 +149,7 @@ try {
     assert.equal(response.status,403);
   }
   const events=await root.collection('equipmentPilotEvents').get();
-  assert.equal(events.size,3);
+  assert.equal(events.size,7);
   const owner = winner.teacherId;
   const peer = owner === 'teacher-a' ? 'teacher-b' : 'teacher-a';
   const custody = (name, action, operationId, fields={}) => run(users[name], {
