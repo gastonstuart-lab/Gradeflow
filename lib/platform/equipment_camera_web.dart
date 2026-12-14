@@ -38,6 +38,8 @@ class _CaptureOutcome {
   final bool cancelled;
 }
 
+enum _LiveChoice { photoFallback, cancelled }
+
 bool get _hasBarcodeDetector => _barcodeDetectorGlobal != null;
 bool get _hasJsQr => _jsQrGlobal != null;
 
@@ -51,6 +53,318 @@ _Detector? _tryCreateQrDetector() {
     } catch (_) {
       return null;
     }
+  }
+}
+
+Future<List<String>> _detectRawCodes(_Detector detector, JSObject source) async {
+  final codes = (await detector.detect(source).toDart).toDart;
+  return [
+    for (final code in codes)
+      if (code.rawValue.trim().isNotEmpty) code.rawValue,
+  ];
+}
+
+EquipmentLabelScanResult? _matchCodes(List<String> rawCodes) {
+  for (final raw in rawCodes) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final parsed = parseEquipmentQrPayload(trimmed);
+    if (parsed != null) {
+      return EquipmentLabelScanResult(
+        status: EquipmentScanStatus.success,
+        rawValue: trimmed,
+        deviceId: parsed,
+      );
+    }
+    if (trimmed.startsWith('GF-EQ:')) {
+      final candidate = trimmed.substring(6).trim();
+      if (RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(candidate)) {
+        return EquipmentLabelScanResult(
+          status: EquipmentScanStatus.success,
+          rawValue: trimmed,
+          deviceId: candidate,
+        );
+      }
+    }
+  }
+  return null;
+}
+
+web.HTMLCanvasElement? _renderVideoCrop(
+  web.HTMLVideoElement video, {
+  required double cropFraction,
+  required int maxDimension,
+}) {
+  final srcWidth = video.videoWidth.toDouble();
+  final srcHeight = video.videoHeight.toDouble();
+  if (srcWidth <= 0 || srcHeight <= 0) return null;
+
+  final cropW = srcWidth * cropFraction;
+  final cropH = srcHeight * cropFraction;
+  final cropX = (srcWidth - cropW) / 2;
+  final cropY = (srcHeight - cropH) / 2;
+
+  final longest = cropW > cropH ? cropW : cropH;
+  final scale = longest > maxDimension ? maxDimension / longest : 1.0;
+  final targetW = (cropW * scale).round().clamp(1, maxDimension);
+  final targetH = (cropH * scale).round().clamp(1, maxDimension);
+
+  final canvas = web.HTMLCanvasElement()
+    ..width = targetW
+    ..height = targetH;
+  final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+  if (ctx == null) return null;
+  ctx.drawImage(
+    video,
+    cropX,
+    cropY,
+    cropW,
+    cropH,
+    0,
+    0,
+    targetW.toDouble(),
+    targetH.toDouble(),
+  );
+  return canvas;
+}
+
+web.HTMLCanvasElement? _renderBitmapCrop(
+  web.ImageBitmap image, {
+  required double cropFraction,
+  required int maxDimension,
+}) {
+  final srcWidth = image.width.toDouble();
+  final srcHeight = image.height.toDouble();
+  if (srcWidth <= 0 || srcHeight <= 0) return null;
+
+  final cropW = srcWidth * cropFraction;
+  final cropH = srcHeight * cropFraction;
+  final cropX = (srcWidth - cropW) / 2;
+  final cropY = (srcHeight - cropH) / 2;
+
+  final longest = cropW > cropH ? cropW : cropH;
+  final scale = longest > maxDimension ? maxDimension / longest : 1.0;
+  final targetW = (cropW * scale).round().clamp(1, maxDimension);
+  final targetH = (cropH * scale).round().clamp(1, maxDimension);
+
+  final canvas = web.HTMLCanvasElement()
+    ..width = targetW
+    ..height = targetH;
+  final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+  if (ctx == null) return null;
+  ctx.drawImage(
+    image,
+    cropX,
+    cropY,
+    cropW,
+    cropH,
+    0,
+    0,
+    targetW.toDouble(),
+    targetH.toDouble(),
+  );
+  return canvas;
+}
+
+String? _decodeCanvasWithJsQr(web.HTMLCanvasElement canvas) {
+  if (!_hasJsQr) return null;
+  final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+  if (ctx == null) return null;
+  final imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  final result = _jsQrDecode(
+    imageData.data,
+    canvas.width,
+    canvas.height,
+    {'inversionAttempts': 'attemptBoth'}.jsify(),
+  );
+  final value = result?.data?.trim();
+  return value == null || value.isEmpty ? null : value;
+}
+
+Future<EquipmentLabelScanResult?> _tryLiveStreamScan(_Detector? detector) async {
+  final body = web.document.body;
+  if (body == null) return null;
+
+  final web.MediaStream stream;
+  try {
+    final constraints = web.MediaStreamConstraints(
+      video: {
+        'facingMode': {'ideal': 'environment'},
+        'width': {'ideal': 1280},
+        'height': {'ideal': 720},
+      }.jsify()!,
+    );
+    stream =
+        await web.window.navigator.mediaDevices.getUserMedia(constraints).toDart;
+  } catch (_) {
+    return null;
+  }
+
+  final overlay = web.HTMLDivElement()
+    ..style.position = 'fixed'
+    ..style.inset = '0'
+    ..style.zIndex = '2147483647'
+    ..style.background = 'rgba(10, 14, 20, 0.94)'
+    ..style.display = 'flex'
+    ..style.flexDirection = 'column'
+    ..style.alignItems = 'center'
+    ..style.justifyContent = 'center'
+    ..style.padding = '16px'
+    ..style.gap = '14px';
+
+  final prompt = web.HTMLDivElement()
+    ..textContent = 'Point camera at GradeFlow QR label'
+    ..style.color = '#ffffff'
+    ..style.fontFamily = 'sans-serif'
+    ..style.fontSize = '16px'
+    ..style.fontWeight = '600'
+    ..style.textAlign = 'center';
+
+  final frameBox = web.HTMLDivElement()
+    ..style.position = 'relative'
+    ..style.width = 'min(92vw, 420px)'
+    ..style.aspectRatio = '4 / 3'
+    ..style.borderRadius = '16px'
+    ..style.overflow = 'hidden'
+    ..style.border = '2px solid rgba(56, 189, 248, 0.85)'
+    ..style.background = '#000000';
+
+  final video = web.HTMLVideoElement()
+    ..autoplay = true
+    ..muted = true
+    ..style.width = '100%'
+    ..style.height = '100%'
+    ..style.objectFit = 'cover';
+  video.setAttribute('playsinline', 'true');
+  video.srcObject = stream;
+
+  final guide = web.HTMLDivElement()
+    ..style.position = 'absolute'
+    ..style.left = '20%'
+    ..style.top = '18%'
+    ..style.width = '60%'
+    ..style.height = '64%'
+    ..style.border = '2px dashed rgba(255, 255, 255, 0.85)'
+    ..style.borderRadius = '12px'
+    ..style.pointerEvents = 'none';
+
+  frameBox.append(video);
+  frameBox.append(guide);
+
+  final actions = web.HTMLDivElement()
+    ..style.display = 'flex'
+    ..style.gap = '12px'
+    ..style.flexWrap = 'wrap'
+    ..style.justifyContent = 'center';
+
+  final photoBtn = web.HTMLButtonElement()
+    ..textContent = 'Take photo instead'
+    ..style.padding = '10px 16px'
+    ..style.borderRadius = '10px'
+    ..style.border = '1px solid rgba(255,255,255,0.35)'
+    ..style.background = 'rgba(255,255,255,0.12)'
+    ..style.color = '#ffffff'
+    ..style.fontSize = '14px'
+    ..style.cursor = 'pointer';
+
+  final cancelBtn = web.HTMLButtonElement()
+    ..textContent = 'Cancel'
+    ..style.padding = '10px 18px'
+    ..style.borderRadius = '10px'
+    ..style.border = 'none'
+    ..style.background = '#ef4444'
+    ..style.color = '#ffffff'
+    ..style.fontSize = '14px'
+    ..style.fontWeight = '600'
+    ..style.cursor = 'pointer';
+
+  actions.append(photoBtn);
+  actions.append(cancelBtn);
+  overlay.append(prompt);
+  overlay.append(frameBox);
+  overlay.append(actions);
+  body.append(overlay);
+
+  final completer = Completer<(EquipmentLabelScanResult?, _LiveChoice?)>();
+  Timer? scanTimer;
+  var decodingFrame = false;
+
+  void finish(EquipmentLabelScanResult? result, _LiveChoice? choice) {
+    scanTimer?.cancel();
+    if (!completer.isCompleted) {
+      completer.complete((result, choice));
+    }
+  }
+
+  final onPhoto = ((web.Event _) {
+    finish(null, _LiveChoice.photoFallback);
+  }).toJS;
+  final onCancel = ((web.Event _) {
+    finish(null, _LiveChoice.cancelled);
+  }).toJS;
+
+  photoBtn.addEventListener('click', onPhoto);
+  cancelBtn.addEventListener('click', onCancel);
+
+  try {
+    await video.play().toDart;
+    scanTimer = Timer.periodic(const Duration(milliseconds: 160), (_) async {
+      if (completer.isCompleted || decodingFrame) return;
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
+      decodingFrame = true;
+      try {
+        for (final pass in const [(0.65, 720), (1.0, 960)]) {
+          if (completer.isCompleted) break;
+          final canvas = _renderVideoCrop(
+            video,
+            cropFraction: pass.$1,
+            maxDimension: pass.$2,
+          );
+          if (canvas == null) continue;
+          if (detector != null) {
+            try {
+              final codes = await _detectRawCodes(detector, canvas);
+              final match = _matchCodes(codes);
+              if (match != null) {
+                finish(match, null);
+                return;
+              }
+            } catch (_) {}
+          }
+          if (_hasJsQr) {
+            final decoded = _decodeCanvasWithJsQr(canvas);
+            if (decoded != null) {
+              final match = _matchCodes([decoded]);
+              if (match != null) {
+                finish(match, null);
+                return;
+              }
+            }
+          }
+        }
+      } finally {
+        decodingFrame = false;
+      }
+    });
+
+    final (result, choice) = await completer.future;
+    if (result != null) return result;
+    if (choice == _LiveChoice.cancelled) {
+      return const EquipmentLabelScanResult(
+        status: EquipmentScanStatus.cancelled,
+      );
+    }
+    return null;
+  } catch (_) {
+    return null;
+  } finally {
+    scanTimer?.cancel();
+    photoBtn.removeEventListener('click', onPhoto);
+    cancelBtn.removeEventListener('click', onCancel);
+    for (final track in stream.getTracks().toDart) {
+      track.stop();
+    }
+    overlay.remove();
   }
 }
 
@@ -118,102 +432,9 @@ Future<_CaptureOutcome> _captureCameraPhoto() async {
   }
 }
 
-Future<List<String>> _detectRawCodes(_Detector detector, JSObject source) async {
-  final codes = (await detector.detect(source).toDart).toDart;
-  return [
-    for (final code in codes)
-      if (code.rawValue.trim().isNotEmpty) code.rawValue,
-  ];
-}
-
-EquipmentLabelScanResult? _matchCodes(List<String> rawCodes) {
-  for (final raw in rawCodes) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) continue;
-    final parsed = parseEquipmentQrPayload(trimmed);
-    if (parsed != null) {
-      return EquipmentLabelScanResult(
-        status: EquipmentScanStatus.success,
-        rawValue: trimmed,
-        deviceId: parsed,
-      );
-    }
-    if (trimmed.startsWith('GF-EQ:')) {
-      final candidate = trimmed.substring(6).trim();
-      if (RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(candidate)) {
-        return EquipmentLabelScanResult(
-          status: EquipmentScanStatus.success,
-          rawValue: trimmed,
-          deviceId: candidate,
-        );
-      }
-    }
-  }
-  return null;
-}
-
-web.HTMLCanvasElement? _renderCanvasCrop(
-  web.ImageBitmap image, {
-  required double cropFraction,
-  required int maxDimension,
-}) {
-  final srcWidth = image.width.toDouble();
-  final srcHeight = image.height.toDouble();
-  if (srcWidth <= 0 || srcHeight <= 0) return null;
-
-  final cropW = srcWidth * cropFraction;
-  final cropH = srcHeight * cropFraction;
-  final cropX = (srcWidth - cropW) / 2;
-  final cropY = (srcHeight - cropH) / 2;
-
-  final longest = cropW > cropH ? cropW : cropH;
-  final scale = longest > maxDimension ? maxDimension / longest : 1.0;
-  final targetW = (cropW * scale).round().clamp(1, maxDimension);
-  final targetH = (cropH * scale).round().clamp(1, maxDimension);
-
-  final canvas = web.HTMLCanvasElement()
-    ..width = targetW
-    ..height = targetH;
-  final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
-  if (ctx == null) return null;
-  ctx.drawImage(
-    image,
-    cropX,
-    cropY,
-    cropW,
-    cropH,
-    0,
-    0,
-    targetW.toDouble(),
-    targetH.toDouble(),
-  );
-  return canvas;
-}
-
-String? _decodeCanvasWithJsQr(web.HTMLCanvasElement canvas) {
-  if (!_hasJsQr) return null;
-  final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
-  if (ctx == null) return null;
-  final imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  final result = _jsQrDecode(
-    imageData.data,
-    canvas.width,
-    canvas.height,
-    {'inversionAttempts': 'attemptBoth'}.jsify(),
-  );
-  final value = result?.data?.trim();
-  return value == null || value.isEmpty ? null : value;
-}
-
-/// Captures a rear-camera photo in the browser and decodes a GradeFlow QR label.
-Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
-  final detector = _tryCreateQrDetector();
-  if (detector == null && !_hasJsQr) {
-    return const EquipmentLabelScanResult(
-      status: EquipmentScanStatus.unsupported,
-    );
-  }
-
+Future<EquipmentLabelScanResult> _scanViaPhotoCapture(
+  _Detector? detector,
+) async {
   final capture = await _captureCameraPhoto();
   if (capture.cancelled) {
     return const EquipmentLabelScanResult(
@@ -245,15 +466,11 @@ Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
         final fullMatch = _matchCodes(fullCodes);
         if (fullMatch != null) return fullMatch;
         seenInvalid.addAll(fullCodes);
-      } catch (_) {
-        // Fall through to canvas passes and jsQR fallback.
-      }
+      } catch (_) {}
     }
 
-    // Try normalized and center-cropped canvas passes with both Chrome's
-    // BarcodeDetector (if present) and the pure-JS jsQR fallback.
     for (final pass in const [(1.0, 1200), (0.65, 1000), (0.4, 800)]) {
-      final canvas = _renderCanvasCrop(
+      final canvas = _renderBitmapCrop(
         image,
         cropFraction: pass.$1,
         maxDimension: pass.$2,
@@ -266,9 +483,7 @@ Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
           final match = _matchCodes(passCodes);
           if (match != null) return match;
           seenInvalid.addAll(passCodes);
-        } catch (_) {
-          // Continue to jsQR fallback.
-        }
+        } catch (_) {}
       }
 
       if (_hasJsQr) {
@@ -297,6 +512,22 @@ Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
   } finally {
     image.close();
   }
+}
+
+/// Opens a live in-browser QR scanner when available, falling back to
+/// rear-camera photo capture if live video is unavailable or declined.
+Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
+  final detector = _tryCreateQrDetector();
+  if (detector == null && !_hasJsQr) {
+    return const EquipmentLabelScanResult(
+      status: EquipmentScanStatus.unsupported,
+    );
+  }
+
+  final liveResult = await _tryLiveStreamScan(detector);
+  if (liveResult != null) return liveResult;
+
+  return _scanViaPhotoCapture(detector);
 }
 
 /// Legacy wrapper returning only the raw QR payload if valid.
