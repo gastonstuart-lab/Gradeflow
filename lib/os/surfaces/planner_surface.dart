@@ -86,7 +86,6 @@ class PlannerSurface extends StatefulWidget {
 enum _PlannerDisplayMode { today, week, month, agenda, tasks }
 
 class _PlannerSurfaceState extends State<PlannerSurface> {
-  static const String _remindersPrefsBaseKey = 'dashboard_reminders_v1';
   static const String _legacyRemindersPrefsKey = 'dashboard_reminders';
   static const String _remindersMigrationFlagKey =
       'dashboard_reminders_migrated_v1';
@@ -371,19 +370,14 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
   }
 
   Future<List<_PlannerReminder>> _loadReminders(String userId) async {
-    final scopedKey = _preferences.scopedKey(
-      baseKey: _remindersPrefsBaseKey,
+    final rawList = await _preferences.readSyncedReminders(
       userId: userId,
-    );
-    final rawList = await _preferences.readScopedJsonList(
-      scopedKey: scopedKey,
       legacyKey: _legacyRemindersPrefsKey,
       migrationFlagKey: _remindersMigrationFlagKey,
     );
 
     final reminders = <_PlannerReminder>[];
-    for (final rawItem in rawList.whereType<Map>()) {
-      final item = Map<String, dynamic>.from(rawItem);
+    for (final item in rawList) {
       final text = (item['text'] ?? '').toString().trim();
       if (text.isEmpty) continue;
       final classIds = (item['classIds'] as List?)
@@ -423,22 +417,13 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     );
   }
 
-  String? _remindersPrefsKey() {
-    final userId = _loadedUserId;
-    if (userId == null) return null;
-    return _preferences.scopedKey(
-      baseKey: _remindersPrefsBaseKey,
-      userId: userId,
-    );
-  }
-
   Future<void> _saveReminders() async {
     if (widget.syntheticPreview != null) return; // In-memory demonstration only.
     try {
-      final key = _remindersPrefsKey();
-      if (key == null) return;
-      await _preferences.writeJsonList(
-        key: key,
+      final userId = _loadedUserId;
+      if (userId == null) return;
+      await _preferences.writeSyncedReminders(
+        userId: userId,
         items: _reminders
             .map(
               (reminder) => {

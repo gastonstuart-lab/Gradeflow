@@ -12,7 +12,6 @@ class PlannerQuickAddService {
         const DashboardPreferencesService(),
   }) : _preferences = preferences;
 
-  static const String _remindersBaseKey = 'dashboard_reminders_v1';
   static const String _legacyRemindersKey = 'dashboard_reminders';
   static const String _migrationFlagKey = 'dashboard_reminders_migrated_v1';
 
@@ -29,19 +28,14 @@ class PlannerQuickAddService {
     if (trimmed.isEmpty) {
       throw ArgumentError('Reminder text cannot be empty');
     }
-    final scopedKey = _preferences.scopedKey(
-      baseKey: _remindersBaseKey,
+    final existing = await _preferences.readSyncedReminders(
       userId: userId,
-    );
-    final existing = await _preferences.readScopedJsonList(
-      scopedKey: scopedKey,
       legacyKey: _legacyRemindersKey,
       migrationFlagKey: _migrationFlagKey,
     );
     final day = DateTime(date.year, date.month, date.day);
     final nextItems = <Object?>[
-      for (final raw in existing)
-        if (raw is Map) Map<String, dynamic>.from(raw),
+      for (final raw in existing) Map<String, dynamic>.from(raw),
       <String, dynamic>{
         'text': trimmed,
         'timestamp': day.toIso8601String(),
@@ -51,7 +45,7 @@ class PlannerQuickAddService {
         'classIds': classIds.isEmpty ? null : classIds,
       },
     ];
-    await _preferences.writeJsonList(key: scopedKey, items: nextItems);
+    await _preferences.writeSyncedReminders(userId: userId, items: nextItems);
   }
 }
 

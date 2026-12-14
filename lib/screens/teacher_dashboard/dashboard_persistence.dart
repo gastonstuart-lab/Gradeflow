@@ -7,12 +7,8 @@ extension TeacherDashboardPersistence on _TeacherDashboardScreenState {
     final loadUserId = _dashboardPrefsUserId;
     if (loadUserId == null) return;
     try {
-      final remindersKey = _dashboardPreferencesService.scopedKey(
-        baseKey: 'dashboard_reminders_v1',
+      final list = await _dashboardPreferencesService.readSyncedReminders(
         userId: loadUserId,
-      );
-      final list = await _dashboardPreferencesService.readScopedJsonList(
-        scopedKey: remindersKey,
         legacyKey: _TeacherDashboardScreenState._legacyRemindersPrefsKey,
         migrationFlagKey:
             _TeacherDashboardScreenState._remindersMigrationFlagKey,
@@ -46,8 +42,8 @@ extension TeacherDashboardPersistence on _TeacherDashboardScreenState {
 
   Future<void> _saveReminders() async {
     try {
-      await _dashboardPreferencesService.writeJsonList(
-        key: _remindersPrefsKey(),
+      await _dashboardPreferencesService.writeSyncedReminders(
+        userId: _dashboardStorageUserId(),
         items: _reminders
             .map((r) => {
                   'text': r.text,
@@ -75,11 +71,6 @@ extension TeacherDashboardPersistence on _TeacherDashboardScreenState {
     }
     return userId;
   }
-
-  String _remindersPrefsKey() => _dashboardPreferencesService.scopedKey(
-        baseKey: 'dashboard_reminders_v1',
-        userId: _dashboardStorageUserId(),
-      );
 
   String _timetablePrefsKey() => _dashboardPreferencesService.scopedKey(
         baseKey: 'dashboard_timetables_v1',

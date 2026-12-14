@@ -44,7 +44,6 @@ class SchoolDataInboxScreen extends StatefulWidget {
 }
 
 class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
-  static const String _remindersPrefsBaseKey = 'dashboard_reminders_v1';
   static const String _legacyRemindersPrefsKey = 'dashboard_reminders';
   static const String _remindersMigrationFlagKey =
       'dashboard_reminders_migrated_v1';
@@ -408,12 +407,8 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
     required String userId,
     required List<SchoolCalendarInboxEvent> events,
   }) async {
-    final scopedKey = _dashboardPreferencesService.scopedKey(
-      baseKey: _remindersPrefsBaseKey,
+    final existing = await _dashboardPreferencesService.readSyncedReminders(
       userId: userId,
-    );
-    final existing = await _dashboardPreferencesService.readScopedJsonList(
-      scopedKey: scopedKey,
       legacyKey: _legacyRemindersPrefsKey,
       migrationFlagKey: _remindersMigrationFlagKey,
     );
@@ -422,8 +417,8 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
       events: events,
     );
     if (merge.added > 0) {
-      await _dashboardPreferencesService.writeJsonList(
-        key: scopedKey,
+      await _dashboardPreferencesService.writeSyncedReminders(
+        userId: userId,
         items: merge.items,
       );
     }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:gradeflow/services/user_cloud_list_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class DashboardPreferencesService {
@@ -87,5 +88,41 @@ class DashboardPreferencesService {
     required List<Object?> items,
   }) async {
     await writeString(key: key, value: jsonEncode(items));
+  }
+
+  Future<List<Map<String, dynamic>>> readSyncedReminders({
+    required String userId,
+    String legacyKey = 'dashboard_reminders',
+    String migrationFlagKey = 'dashboard_reminders_migrated_v1',
+    UserCloudListSync cloudSync = const UserCloudListSync(),
+  }) {
+    final key = scopedKey(baseKey: 'dashboard_reminders_v1', userId: userId);
+    return cloudSync.load(
+      userId: userId,
+      localKey: key,
+      collection: 'preferences',
+      docId: 'dashboardReminders',
+      legacyLocalKey: legacyKey,
+      migrationFlagKey: migrationFlagKey,
+    );
+  }
+
+  Future<void> writeSyncedReminders({
+    required String userId,
+    required List<Object?> items,
+    UserCloudListSync cloudSync = const UserCloudListSync(),
+  }) {
+    final key = scopedKey(baseKey: 'dashboard_reminders_v1', userId: userId);
+    final normalized = [
+      for (final raw in items)
+        if (raw is Map) Map<String, dynamic>.from(raw),
+    ];
+    return cloudSync.save(
+      userId: userId,
+      localKey: key,
+      collection: 'preferences',
+      docId: 'dashboardReminders',
+      items: normalized,
+    );
   }
 }
