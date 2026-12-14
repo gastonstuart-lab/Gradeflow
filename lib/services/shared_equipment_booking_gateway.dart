@@ -391,7 +391,9 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       id: _string(data['id']),
       date: _string(data['date']),
       periods: _array(data['periods']).map(_number).toList(growable: false),
-      classId: data['classId'] is String && (data['classId'] as String).isNotEmpty
+      classId: data['classId'] is String &&
+              (data['classId'] as String).isNotEmpty &&
+              data['classId'] != 'no-class'
           ? data['classId'] as String
           : null,
       periodClasses: periodClasses,
@@ -594,7 +596,9 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       return SharedAdminBookingSummary(teacherId:_string(b['teacherId']),
         booking:SharedEquipmentBooking(id:_string(b['id']),date:date,
           periods:_historyPeriods(b['periods']),
-          classId:b['classId'] is String && (b['classId'] as String).isNotEmpty
+          classId:b['classId'] is String &&
+                  (b['classId'] as String).isNotEmpty &&
+                  b['classId'] != 'no-class'
               ? b['classId'] as String
               : null,
           quantities:_counts(b['quantities']),status:_string(b['status'])));
@@ -604,7 +608,9 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       bookings:bookings,bookingOpen:open,outstanding:holds.map((raw){
         final h=_object(raw);
         return SharedAdminOutstanding(deviceId:_string(h['deviceId']),teacherId:_string(h['teacherId']),
-          classId:h['classId'] is String && (h['classId'] as String).isNotEmpty
+          classId:h['classId'] is String &&
+                  (h['classId'] as String).isNotEmpty &&
+                  h['classId'] != 'no-class'
               ? h['classId'] as String
               : null,
           date:_string(h['date']),dueAt:_timestamp(h['dueAt']),

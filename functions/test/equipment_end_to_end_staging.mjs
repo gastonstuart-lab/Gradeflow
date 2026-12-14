@@ -132,6 +132,7 @@ const noClassBooking = await protocol(noClassTeacherToken, {
   quantities: { ipad: 1 },
 });
 assert.equal(noClassBooking.booking.status, "reserved");
+assert.equal(noClassBooking.booking.classId, "no-class");
 
 const picked = await protocol(noClassTeacherToken, {
   action: "pickup",
@@ -171,7 +172,26 @@ const multiBooking = await protocol(multiClassTeacherToken, {
   quantities: { ipad: 1 },
 });
 assert.equal(multiBooking.booking.status, "reserved");
+assert.equal(multiBooking.booking.classId, "cls-5");
 assert.deepEqual(multiBooking.booking.periods, [5, 6]);
 assert.deepEqual(multiBooking.booking.periodClasses, { "5": "cls-5", "6": "cls-6" });
+
+// 4. Backward compatibility: day bookings always include a valid non-empty classId for older web clients.
+const dayAfterNoClass = await protocol(noClassTeacherToken, {
+  action: "day",
+  schoolKey: "staging-school",
+  date: "2026-12-14",
+});
+const dayAfterMulti = await protocol(multiClassTeacherToken, {
+  action: "day",
+  schoolKey: "staging-school",
+  date: "2026-12-14",
+});
+assert.equal(dayAfterNoClass.bookings.length, 1);
+assert.equal(dayAfterMulti.bookings.length, 1);
+for (const booking of [...dayAfterNoClass.bookings, ...dayAfterMulti.bookings]) {
+  assert.equal(typeof booking.classId, "string");
+  assert.match(booking.classId, /^[A-Za-z0-9_-]{1,100}$/);
+}
 
 console.log("PASS: no-class booking, P5+P6 multi-class booking, 48 iPad batch + idempotent retry, and slot-less pickup/return all succeeded.");

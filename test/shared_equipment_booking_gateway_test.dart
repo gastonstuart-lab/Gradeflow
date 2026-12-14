@@ -964,4 +964,62 @@ void main() {
     ]);
     expect(pdfBytes.length, greaterThan(1000));
   });
+
+  testWidgets('maps no-class sentinel to null while preserving legacy single-class bookings',
+      (tester) async {
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        return {
+          'date': '2026-12-14',
+          'bookingOpen': true,
+          'slots': [
+            {'period': 1, 'remaining': {'ipad': 3}},
+          ],
+          'bookings': [
+            {
+              'id': 'bk-noclass-compat',
+              'teacherId': 't1',
+              'classId': 'no-class',
+              'date': '2026-12-14',
+              'periods': [1],
+              'quantities': {'ipad': 1},
+              'status': 'reserved',
+            },
+            {
+              'id': 'bk-legacy-compat',
+              'teacherId': 't1',
+              'classId': 'cls-legacy',
+              'date': '2026-12-14',
+              'periods': [2],
+              'quantities': {'ipad': 1},
+              'status': 'reserved',
+            },
+          ],
+          'lessons': [],
+          'ownClasses': [
+            {'classId': 'cls-legacy', 'label': '7A Science'},
+          ],
+        };
+      },
+    );
+
+    final day = await gateway.loadDay(date: '2026-12-14');
+    expect(day.ownBookings, hasLength(2));
+    expect(day.ownBookings[0].classId, isNull);
+    expect(day.ownBookings[1].classId, 'cls-legacy');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-14',
+          period: 1,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('No class'), findsWidgets);
+  });
 }

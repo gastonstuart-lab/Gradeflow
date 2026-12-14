@@ -61,7 +61,7 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
   if (!booking || booking.teacherId !== uid || booking.id !== c.bookingId) {
     throw new EquipmentReservationError("denied", "Booking is not yours.");
   }
-  if (typeof booking.classId === "string" && booking.classId.length > 0) {
+  if (typeof booking.classId === "string" && booking.classId.length > 0 && booking.classId !== "no-class") {
     const clsRef = root.firestore.collection("users").doc(uid).collection("classes").doc(booking.classId);
     const cls = (await tx.get(clsRef)).data();
     if (!cls || cls.teacherId !== uid || cls.classId !== booking.classId)

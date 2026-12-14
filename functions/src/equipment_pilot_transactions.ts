@@ -411,8 +411,11 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
               if (seenStudents.add(s.id)) combinedRoster.push(s);
             }
           }
+          const compatClassId = typeof b.classId === "string" && b.classId.length > 0
+            ? b.classId
+            : (b.periodClasses ? Object.values(b.periodClasses)[0] : undefined) ?? "no-class";
           return {id:b.id,teacherId:b.teacherId,
-            ...(b.classId?{classId:b.classId}:{}),
+            classId:compatClassId,
             ...(b.periodClasses?{periodClasses:b.periodClasses}:{}),
             date:b.date,roster:combinedRoster,
             periods:b.periods,quantities:b.quantities,status:b.status,items:(b.items ?? []).map(raw=>{
@@ -489,9 +492,11 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
         [...requestedClassIds].forEach((cid, i) => classesById.set(cid, classSnaps[i].data()));
         assertLesson(classesById,tt.data(),config!,uid,c);
         const uniqueClasses = [...requestedClassIds];
-        const singleClassId = uniqueClasses.length === 1 ? uniqueClasses[0] : undefined;
+        const compatClassId = uniqueClasses.length === 1
+          ? uniqueClasses[0]
+          : (c.periodClasses ? c.periodClasses[String(c.periods[0])] ?? uniqueClasses[0] : undefined) ?? "no-class";
         booking = {id:bookingId,teacherId:uid,
-          ...(singleClassId ? {classId:singleClassId} : {}),
+          classId:compatClassId,
           ...(c.periodClasses ? {periodClasses:c.periodClasses} : {}),
           date:c.date,periods:c.periods,quantities:c.quantities,status:"reserved"};
       } else {
