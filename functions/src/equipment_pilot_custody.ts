@@ -6,7 +6,8 @@ export type CustodyCommand = {
   schoolKey: string;
   operationId: string;
   bookingId: string;
-  deviceId: string;
+  deviceId?: string;
+  deviceIds?: string[];
   studentId?: string;
   condition?: string;
 };
@@ -55,6 +56,31 @@ function complete(booking:DocumentData,items:Entry[]):boolean {
     episodes.filter(i=>i.segment===segment&&i.type===type&&i.state==="returned").length>=n));
 }
 
+function formatMinute(minute: number): string {
+  const clamped = Math.max(0, Math.min(1440, minute));
+  const h = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const m = String(clamped % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function pickupWindowMessage(
+  ps: number[],
+  slots: (DocumentData | undefined)[],
+  clock: { day: string; minute: number },
+  bookingDate: string,
+): string {
+  const windows = ps
+    .map((p, i) => {
+      const s = slots[i];
+      if (!s || !Number.isInteger(s.start) || !Number.isInteger(s.end)) {
+        return `P${p}`;
+      }
+      return `P${p} (${formatMinute(s.start)}–${formatMinute(s.end)})`;
+    })
+    .join(", ");
+  return `Pick up during a reserved open school period. Reserved window: ${windows} on ${bookingDate}. Current school time: ${formatMinute(clock.minute)} on ${clock.day}.`;
+}
+
 /** Runs inside the same authenticated school-grant transaction as reservations. */
 export async function changeCustody(d: Dependencies): Promise<DocumentData> {
   const {tx,root,config,booking,command:c,uid,now} = d;
@@ -69,46 +95,102 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     if (c.action !== "return" && (cls.isArchived === true || cls.isDeleted === true))
       throw new EquipmentReservationError("denied", "An active class is required.");
   }
-  const asset = config.inventory.find((i:DocumentData) => i.id === c.deviceId);
-  if (!asset) reject("Unknown device.");
-  if (typeof asset.slot === "string" &&
-      config.inventory.some((i:DocumentData) => i.id !== asset.id && i.slot === asset.slot)) {
-    reject("Charging slots must be unique.");
-  }
-  const activeRef = root.collection("equipmentPilotCustody").doc(c.deviceId);
-  const active = (await tx.get(activeRef)).data();
+  const inventory = (config.inventory ?? []) as DocumentData[];
   const items: Entry[] = [...(booking.items ?? [])];
-  const index = items.findIndex(item => item.deviceId === c.deviceId),prior=items[index];
-  const clock=schoolClock(config,now);
-  let changed=true;
+  const clock = schoolClock(config, now);
+  let changed = true;
+  const collectedIds: string[] = [];
+  let singleAsset: DocumentData | undefined;
+  let singlePrior: Entry | undefined;
+
   if (c.action === "pickup") {
-    if(!["reserved","collected"].includes(booking.status)) reject("This booking is closed.");
-    if(active?.bookingId===booking.id&&active?.teacherId===uid&&prior&&prior.state!=="returned") changed=false;
+    if (!["reserved", "collected"].includes(booking.status)) reject("This booking is closed.");
+    const requestedIds = Array.isArray(c.deviceIds) && c.deviceIds.length > 0
+      ? [...new Set(c.deviceIds)]
+      : (c.deviceId ? [c.deviceId] : []);
+    if (requestedIds.length === 0) reject("At least one device ID is required.");
+    const activeSnaps = await Promise.all(
+      requestedIds.map(id => tx.get(root.collection("equipmentPilotCustody").doc(id))),
+    );
+    const pendingWrites: { id: string; entry: Entry; type: string; dueAt: Timestamp }[] = [];
+    const addedCounts: Record<string, number> = {};
+    const ps = booking.periods as number[];
+    const slots = ps.map(p => config.periods?.find((s: DocumentData) => s.period === p));
+    const current = slots.findIndex(s => s && clock.minute >= s.start && clock.minute < s.end);
+    for (let k = 0; k < requestedIds.length; k++) {
+      const id = requestedIds[k];
+      const asset = inventory.find(i => i.id === id);
+      if (!asset) reject(`Unknown device (${id}).`);
+      if (typeof asset.slot === "string" &&
+          inventory.some((i: DocumentData) => i.id !== asset.id && i.slot === asset.slot)) {
+        reject("Charging slots must be unique.");
+      }
+      const active = activeSnaps[k].data();
+      const index = items.findIndex(item => item.deviceId === id);
+      const prior = items[index];
+      if (active?.bookingId === booking.id && active?.teacherId === uid && prior && prior.state !== "returned") {
+        continue;
+      }
+      if (active || asset.status !== "ready") reject(`Device ${id} is unavailable.`);
+      if (clock.day !== booking.date || current < 0 || config.closedDates?.includes(booking.date) ||
+          booking.date < config.bookingStart || booking.date > config.bookingEnd) {
+        throw new EquipmentReservationError("denied", pickupWindowMessage(ps, slots, clock, booking.date));
+      }
+      let start = current, end = current;
+      while (start > 0 && ps[start] === ps[start - 1] + 1) start--;
+      while (end + 1 < ps.length && ps[end + 1] === ps[end] + 1) end++;
+      const segment = ps[start];
+      if (prior && prior.segment === segment) reject(`Device ${id} was already returned for this period group.`);
+      const alreadyType = items.filter(i => i.segment === segment && i.type === asset.type).length + (addedCounts[asset.type] ?? 0);
+      if (!validResourceType(asset.type) || !Object.hasOwn(booking.quantities, asset.type) ||
+          alreadyType >= booking.quantities[asset.type]) {
+        reject(`The confirmed quantity has already been collected (check ${id}).`);
+      }
+      addedCounts[asset.type] = (addedCounts[asset.type] ?? 0) + 1;
+      const dueAt = Timestamp.fromMillis(now.getTime() + ((slots[end].end - clock.minute) * 60 - clock.second) * 1000);
+      const entry: Entry = {
+        deviceId: id,
+        type: asset.type,
+        state: "collected",
+        segment,
+        dueAt,
+        ...(typeof asset.slot === "string" ? { assignedSlot: asset.slot } : {}),
+        history: prior ? [...prior.history ?? [], { ...prior, history: [] }] : [],
+      };
+      pendingWrites.push({ id, entry, type: asset.type, dueAt });
+    }
+    if (pendingWrites.length === 0) {
+      changed = false;
+    } else {
+      for (const w of pendingWrites) {
+        const idx = items.findIndex(item => item.deviceId === w.id);
+        if (idx < 0) items.push(w.entry); else items[idx] = w.entry;
+        collectedIds.push(w.id);
+        tx.create(root.collection("equipmentPilotCustody").doc(w.id), {
+          bookingId: booking.id,
+          teacherId: uid,
+          type: w.type,
+          dueAt: w.dueAt,
+          at: FieldValue.serverTimestamp(),
+        });
+      }
+    }
+  } else {
+    const deviceId = c.deviceId;
+    if (!deviceId) reject("Unknown device.");
+    const asset = inventory.find((i: DocumentData) => i.id === deviceId);
+    if (!asset) reject("Unknown device.");
+    if (typeof asset.slot === "string" &&
+        inventory.some((i: DocumentData) => i.id !== asset.id && i.slot === asset.slot)) {
+      reject("Charging slots must be unique.");
+    }
+    singleAsset = asset;
+    const activeRef = root.collection("equipmentPilotCustody").doc(deviceId);
+    const active = (await tx.get(activeRef)).data();
+    const index = items.findIndex(item => item.deviceId === deviceId), prior = items[index];
+    singlePrior = prior;
+    if(c.action==="return"&&prior?.state==="returned"&&!active&&c.condition===prior.condition) changed=false;
     else {
-    if (active || asset.status !== "ready") reject("Device is unavailable.");
-    const ps=booking.periods as number[],slots=ps.map(p=>config.periods?.find((s:DocumentData)=>s.period===p));
-    const current=slots.findIndex(s=>s&&clock.minute>=s.start&&clock.minute<s.end);
-    if(clock.day!==booking.date||current<0||config.closedDates?.includes(booking.date)||
-        booking.date<config.bookingStart||booking.date>config.bookingEnd)
-      throw new EquipmentReservationError("denied","Pick up during a reserved open school period.");
-    let start=current,end=current;
-    while(start>0&&ps[start]===ps[start-1]+1) start--;
-    while(end+1<ps.length&&ps[end+1]===ps[end]+1) end++;
-    const segment=ps[start];
-    if(prior&&prior.segment===segment) reject("This device was already returned for this period group.");
-    if (!validResourceType(asset.type)||!Object.hasOwn(booking.quantities,asset.type)||
-        items.filter(i => i.segment===segment && i.type === asset.type).length >= booking.quantities[asset.type]) {
-      reject("The confirmed quantity has already been collected.");
-    }
-    const dueAt=Timestamp.fromMillis(now.getTime()+((slots[end].end-clock.minute)*60-clock.second)*1000);
-    const entry:Entry={deviceId:c.deviceId,type:asset.type,state:"collected",segment,dueAt,
-      ...(typeof asset.slot==="string"?{assignedSlot:asset.slot}:{}),
-      history:prior?[...prior.history??[],{...prior,history:[]}]:[]};
-    if(index<0) items.push(entry); else items[index]=entry;
-    tx.create(activeRef,{bookingId:booking.id,teacherId:uid,type:asset.type,dueAt,at:FieldValue.serverTimestamp()});
-    }
-  } else if(c.action==="return"&&prior?.state==="returned"&&!active&&c.condition===prior.condition) changed=false;
-  else {
     if (active?.bookingId !== booking.id || active?.teacherId !== uid || index < 0 ||
         items[index].state === "returned") reject("Device is outside your custody.");
     if (c.action === "assign") {
@@ -136,10 +218,11 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
         placementVerified:false};
       tx.delete(activeRef);
       if (c.condition !== "good") {
-        tx.update(d.configRef,{inventory:config.inventory.map((i:DocumentData) =>
-          i.id === c.deviceId ? {...i,status:"quarantined"} : i)});
+        tx.update(d.configRef,{inventory:inventory.map((i:DocumentData) =>
+          i.id === deviceId ? {...i,status:"quarantined"} : i)});
       }
     }
+  }
   }
   const updated = {...booking,items,status:complete(booking,items)?"completed":"collected"};
   if(changed) {
@@ -150,21 +233,27 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     // Firestore transforms cannot be nested inside an array. Keep commit times
     // in a device-keyed map, with append-only operation events for every episode.
     const custodyTimes={...booking.custodyTimes};
-    custodyTimes[c.deviceId]={...custodyTimes[c.deviceId],
-      ...(c.action==="pickup"?{collectedAt:FieldValue.serverTimestamp()}:{}),
-      ...(c.action==="return"?{returnedAt:FieldValue.serverTimestamp()}:{}),
-    };
+    if (c.action === "pickup") {
+      for (const id of collectedIds) {
+        custodyTimes[id] = { ...custodyTimes[id], collectedAt: FieldValue.serverTimestamp() };
+      }
+    } else if (c.action === "return" && c.deviceId) {
+      custodyTimes[c.deviceId] = { ...custodyTimes[c.deviceId], returnedAt: FieldValue.serverTimestamp() };
+    } else if (c.deviceId) {
+      custodyTimes[c.deviceId] = { ...custodyTimes[c.deviceId] };
+    }
     tx.set(d.bookingRef,{...updated,custodyTimes});
     tx.create(root.collection("equipmentPilotEvents").doc(d.receipt.id),{...c,teacherId:uid,
-      ...(c.action==="return"?{
-        ...(typeof asset.slot==="string"?{assignedSlot:asset.slot}:{}),
+      ...(c.action==="return"&&singleAsset&&singlePrior?{
+        ...(typeof singleAsset.slot==="string"?{assignedSlot:singleAsset.slot}:{}),
         placementVerified:false,
-        overdue:prior.dueAt.toMillis()<now.getTime()}:{}),at:FieldValue.serverTimestamp()});
+        overdue:singlePrior.dueAt.toMillis()<now.getTime()}:{}),at:FieldValue.serverTimestamp()});
   }
   tx.create(d.receipt,{teacherId:uid,digest:d.digest,bookingId:booking.id,action:c.action,
-    deviceId:c.deviceId,
-    ...(c.action==="return"?{condition:c.condition,
-      ...(typeof asset.slot==="string"?{assignedSlot:asset.slot}:{}),
+    ...(c.deviceId?{deviceId:c.deviceId}:{}),
+    ...(c.deviceIds?{deviceIds:c.deviceIds}:{}),
+    ...(c.action==="return"&&singleAsset?{condition:c.condition,
+      ...(typeof singleAsset.slot==="string"?{assignedSlot:singleAsset.slot}:{}),
       placementVerified:false}:{}),
     changed,at:FieldValue.serverTimestamp()});
   return updated;

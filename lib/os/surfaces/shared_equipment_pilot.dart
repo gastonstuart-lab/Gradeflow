@@ -271,16 +271,31 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
   }
 
   Future<void> manageDevices(SharedEquipmentBooking booking) async {
-    final command = await showDialog<Map<String, dynamic>>(
+    final result = await showDialog<Object?>(
       context: context,
-      builder: (_) => EquipmentCustodyDialog(booking: booking),
+      builder: (_) => EquipmentCustodyDialog(
+        booking: booking,
+        slots: day?.slots ?? const [],
+        openPeriod: day?.openPeriod,
+        onSubmit: (command, operationId) =>
+            gateway!.changeCustody(command, operationId: operationId),
+      ),
     );
-    if (!mounted || command == null) return;
-    final id = const Uuid().v4();
-    await submit(() async {
-      final result = await gateway!.changeCustody(command, operationId: id);
-      return 'Device update confirmed · ${result.status}';
-    });
+    if (!mounted || result == null) return;
+    if (result is SharedEquipmentBooking) {
+      setState(() {
+        message = 'Device update confirmed · ${result.status}';
+      });
+      await refresh();
+      return;
+    }
+    if (result is Map<String, dynamic>) {
+      final id = const Uuid().v4();
+      await submit(() async {
+        final updated = await gateway!.changeCustody(result, operationId: id);
+        return 'Device update confirmed · ${updated.status}';
+      });
+    }
   }
 
   @override
@@ -707,21 +722,40 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                   runSpacing: 8,
                   children: [
                     for (final slot in currentDay.slots)
-                      FilterChip(
-                        label: Text(
-                          'P${slot.period} · ${currentDay.categories.map((c) => '${slot.remaining.forType(c.id)} ${c.id == 'laptop' && c.label == 'Laptop' ? 'laptop' : c.label}').join(' · ')}',
-                        ),
-                        selected: periods.contains(slot.period),
-                        onSelected: editable
-                            ? (add) => setState(() {
-                                  plannerClassId = null;
-                                  if (add) {
-                                    periods.add(slot.period);
-                                  } else {
-                                    periods.remove(slot.period);
-                                  }
-                                })
-                            : null,
+                      Builder(
+                        builder: (context) {
+                          final isOpenNow = currentDay.openPeriod == slot.period;
+                          final range = slot.timeRangeLabel;
+                          final periodHeader = range == null
+                              ? 'P${slot.period}'
+                              : 'P${slot.period} ($range)';
+                          final countsLabel = currentDay.categories
+                              .map((c) =>
+                                  '${slot.remaining.forType(c.id)} ${c.id == 'laptop' && c.label == 'Laptop' ? 'laptop' : c.label}')
+                              .join(' · ');
+                          return FilterChip(
+                            label: Text(
+                              '$periodHeader${isOpenNow ? ' · Open now' : ''} · $countsLabel',
+                            ),
+                            selected: periods.contains(slot.period),
+                            side: isOpenNow
+                                ? const BorderSide(
+                                    color: OSColors.green,
+                                    width: 1.6,
+                                  )
+                                : null,
+                            onSelected: editable
+                                ? (add) => setState(() {
+                                      plannerClassId = null;
+                                      if (add) {
+                                        periods.add(slot.period);
+                                      } else {
+                                        periods.remove(slot.period);
+                                      }
+                                    })
+                                : null,
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -1074,6 +1108,16 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         .map((c) => '${booking.quantities.forType(c.id)} ${c.label}')
         .join(' · ');
 
+    final periodWindows = booking.periods.map((p) {
+      final range = currentDay.slots
+          .where((s) => s.period == p)
+          .firstOrNull
+          ?.timeRangeLabel;
+      return range == null ? 'P$p' : 'P$p ($range)';
+    }).join(', ');
+    final isBookingOpenNow = currentDay.openPeriod != null &&
+        booking.periods.contains(currentDay.openPeriod);
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1092,7 +1136,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
             children: [
               Expanded(
                 child: Text(
-                  '${booking.classId ?? (booking.periodClasses.isEmpty ? "No class" : booking.periodClasses.entries.map((e) => "P${e.key}: ${e.value}").join(", "))} · P${booking.periods.join(", ")} · ${booking.status}',
+                  '${booking.classId ?? (booking.periodClasses.isEmpty ? "No class" : booking.periodClasses.entries.map((e) => "P${e.key}: ${e.value}").join(", "))} · $periodWindows · ${booking.status}${isBookingOpenNow ? " · Open now" : ""}',
                   style: TextStyle(
                     color: OSColors.text(dark),
                     fontWeight: FontWeight.w800,

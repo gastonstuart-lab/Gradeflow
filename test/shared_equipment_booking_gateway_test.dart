@@ -1022,4 +1022,140 @@ void main() {
 
     expect(find.textContaining('No class'), findsWidgets);
   });
+
+  testWidgets('shows period time ranges, highlights open period, and handles 10-device batch pickup with retry',
+      (tester) async {
+    final seenOperationIds = <String>[];
+    var failOnce = true;
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'pickup') {
+          seenOperationIds.add(command['operationId'] as String);
+          final ids = List<String>.from(command['deviceIds'] as List);
+          if (failOnce) {
+            failOnce = false;
+            throw SharedEquipmentFailure(
+                'conflict', 'Device ${ids[8]} is unavailable.');
+          }
+          return {
+            'replayed': false,
+            'booking': {
+              'id': 'bk-10',
+              'teacherId': 't1',
+              'classId': 'no-class',
+              'date': '2026-12-14',
+              'periods': [5],
+              'quantities': {'ipad': 10},
+              'status': 'collected',
+              'items': [
+                for (final id in ids)
+                  {'deviceId': id, 'type': 'ipad', 'state': 'collected'},
+              ],
+            },
+          };
+        }
+        return {
+          'date': '2026-12-14',
+          'bookingOpen': true,
+          'openPeriod': 5,
+          'schoolMinute': 864,
+          'schoolTimeZone': 'Asia/Taipei',
+          'slots': [
+            {
+              'period': 5,
+              'startMinute': 720,
+              'endMinute': 900,
+              'remaining': {'ipad': 12},
+            },
+            {
+              'period': 6,
+              'startMinute': 900,
+              'endMinute': 1080,
+              'remaining': {'ipad': 12},
+            },
+          ],
+          'bookings': [
+            {
+              'id': 'bk-10',
+              'teacherId': 't1',
+              'classId': 'no-class',
+              'date': '2026-12-14',
+              'periods': [5],
+              'quantities': {'ipad': 10},
+              'status': 'reserved',
+            },
+          ],
+          'lessons': [],
+          'ownClasses': [],
+        };
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-14',
+          period: 5,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('P5 (12:00–15:00) · Open now'), findsOneWidget);
+    expect(find.textContaining('P6 (15:00–18:00)'), findsOneWidget);
+
+    // Verify batch pickup dialog preserves list on error and reuses operationId on retry.
+    const booking = SharedEquipmentBooking(
+      id: 'bk-10',
+      date: '2026-12-14',
+      periods: [5],
+      quantities: SharedEquipmentCounts(ipad: 10, laptop: 0),
+      status: 'reserved',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: EquipmentCustodyDialog(
+              booking: booking,
+              slots: const [
+                SharedEquipmentSlot(
+                  period: 5,
+                  remaining: SharedEquipmentCounts(ipad: 12, laptop: 0),
+                  bookingOpen: true,
+                  startMinute: 720,
+                  endMinute: 900,
+                ),
+              ],
+              openPeriod: 5,
+              onScanBatch: (target, initial) async => [
+                for (var i = 1; i <= 10; i++) 'IPAD-${i.toString().padLeft(2, '0')}',
+                'IPAD-01', // duplicate must be counted once
+              ],
+              onSubmit: (command, operationId) =>
+                  gateway.changeCustody(command, operationId: operationId),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Scan labels'));
+    await tester.pumpAndSettle();
+    expect(find.text('10 of 10 scanned'), findsOneWidget);
+
+    await tester.tap(find.text('Confirm pickup (10)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Device IPAD-09 is unavailable.'), findsOneWidget);
+    expect(find.text('10 of 10 scanned'), findsOneWidget);
+
+    // Retry with same list -> same operationId reused.
+    await tester.tap(find.text('Confirm pickup (10)'));
+    await tester.pumpAndSettle();
+    expect(seenOperationIds, hasLength(2));
+    expect(seenOperationIds[0], seenOperationIds[1]);
+  });
 }

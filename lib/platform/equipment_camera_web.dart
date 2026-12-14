@@ -535,3 +535,220 @@ Future<String?> readEquipmentLabel() async {
   final result = await scanEquipmentLabel();
   return result.status == EquipmentScanStatus.success ? result.rawValue : null;
 }
+
+/// Opens a single live camera session to scan multiple GradeFlow QR labels
+/// in succession, deduplicating repeats and reporting live progress.
+Future<List<String>> scanEquipmentLabelsBatch({
+  required int targetCount,
+  List<String> initialScanned = const [],
+}) async {
+  final scanned = <String>[...initialScanned];
+  final seen = <String>{...initialScanned};
+  final detector = _tryCreateQrDetector();
+  if (detector == null && !_hasJsQr) return scanned;
+
+  final body = web.document.body;
+  if (body == null) return scanned;
+
+  final web.MediaStream stream;
+  try {
+    final constraints = web.MediaStreamConstraints(
+      video: {
+        'facingMode': {'ideal': 'environment'},
+        'width': {'ideal': 1280},
+        'height': {'ideal': 720},
+      }.jsify()!,
+    );
+    stream =
+        await web.window.navigator.mediaDevices.getUserMedia(constraints).toDart;
+  } catch (_) {
+    final single = await _scanViaPhotoCapture(detector);
+    if (single.status == EquipmentScanStatus.success &&
+        single.deviceId != null &&
+        seen.add(single.deviceId!)) {
+      scanned.add(single.deviceId!);
+    }
+    return scanned;
+  }
+
+  final overlay = web.HTMLDivElement()
+    ..style.position = 'fixed'
+    ..style.inset = '0'
+    ..style.zIndex = '2147483647'
+    ..style.background = 'rgba(10, 14, 20, 0.94)'
+    ..style.display = 'flex'
+    ..style.flexDirection = 'column'
+    ..style.alignItems = 'center'
+    ..style.justifyContent = 'center'
+    ..style.padding = '16px'
+    ..style.gap = '12px';
+
+  final prompt = web.HTMLDivElement()
+    ..textContent = '${scanned.length} of $targetCount scanned'
+    ..style.color = '#ffffff'
+    ..style.fontFamily = 'sans-serif'
+    ..style.fontSize = '18px'
+    ..style.fontWeight = '700'
+    ..style.textAlign = 'center';
+
+  final ack = web.HTMLDivElement()
+    ..textContent = 'Point camera at each GradeFlow QR label'
+    ..style.color = '#93c5fd'
+    ..style.fontFamily = 'sans-serif'
+    ..style.fontSize = '14px'
+    ..style.fontWeight = '600'
+    ..style.textAlign = 'center';
+
+  final frameBox = web.HTMLDivElement()
+    ..style.position = 'relative'
+    ..style.width = 'min(92vw, 420px)'
+    ..style.aspectRatio = '4 / 3'
+    ..style.borderRadius = '16px'
+    ..style.overflow = 'hidden'
+    ..style.border = '2px solid rgba(56, 189, 248, 0.85)'
+    ..style.background = '#000000';
+
+  final video = web.HTMLVideoElement()
+    ..autoplay = true
+    ..muted = true
+    ..style.width = '100%'
+    ..style.height = '100%'
+    ..style.objectFit = 'cover';
+  video.setAttribute('playsinline', 'true');
+  video.srcObject = stream;
+
+  final guide = web.HTMLDivElement()
+    ..style.position = 'absolute'
+    ..style.left = '20%'
+    ..style.top = '18%'
+    ..style.width = '60%'
+    ..style.height = '64%'
+    ..style.border = '2px dashed rgba(255, 255, 255, 0.85)'
+    ..style.borderRadius = '12px'
+    ..style.pointerEvents = 'none';
+
+  frameBox.append(video);
+  frameBox.append(guide);
+
+  final actions = web.HTMLDivElement()
+    ..style.display = 'flex'
+    ..style.gap = '12px'
+    ..style.flexWrap = 'wrap'
+    ..style.justifyContent = 'center';
+
+  final doneBtn = web.HTMLButtonElement()
+    ..textContent = 'Done (${scanned.length})'
+    ..style.padding = '10px 18px'
+    ..style.borderRadius = '10px'
+    ..style.border = 'none'
+    ..style.background = '#0d9488'
+    ..style.color = '#ffffff'
+    ..style.fontSize = '14px'
+    ..style.fontWeight = '700'
+    ..style.cursor = 'pointer';
+
+  final cancelBtn = web.HTMLButtonElement()
+    ..textContent = 'Close'
+    ..style.padding = '10px 18px'
+    ..style.borderRadius = '10px'
+    ..style.border = '1px solid rgba(255,255,255,0.35)'
+    ..style.background = 'rgba(255,255,255,0.12)'
+    ..style.color = '#ffffff'
+    ..style.fontSize = '14px'
+    ..style.fontWeight = '600'
+    ..style.cursor = 'pointer';
+
+  actions.append(doneBtn);
+  actions.append(cancelBtn);
+  overlay.append(prompt);
+  overlay.append(ack);
+  overlay.append(frameBox);
+  overlay.append(actions);
+  body.append(overlay);
+
+  final completer = Completer<List<String>>();
+  Timer? scanTimer;
+  var decodingFrame = false;
+
+  void finish() {
+    scanTimer?.cancel();
+    if (!completer.isCompleted) {
+      completer.complete(List<String>.from(scanned));
+    }
+  }
+
+  final onDone = ((web.Event _) => finish()).toJS;
+  final onCancel = ((web.Event _) => finish()).toJS;
+  doneBtn.addEventListener('click', onDone);
+  cancelBtn.addEventListener('click', onCancel);
+
+  void accept(String id) {
+    if (seen.add(id)) {
+      scanned.add(id);
+      prompt.textContent = '${scanned.length} of $targetCount scanned';
+      doneBtn.textContent = 'Done (${scanned.length})';
+      ack.textContent = 'Accepted $id (${scanned.length} of $targetCount)';
+      ack.style.color = '#4ade80';
+      if (scanned.length >= targetCount) {
+        finish();
+      }
+    } else {
+      ack.textContent = 'Already scanned $id (counted once)';
+      ack.style.color = '#fbbf24';
+    }
+  }
+
+  try {
+    await video.play().toDart;
+    scanTimer = Timer.periodic(const Duration(milliseconds: 160), (_) async {
+      if (completer.isCompleted || decodingFrame) return;
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
+      decodingFrame = true;
+      try {
+        for (final pass in const [(0.65, 720), (1.0, 960)]) {
+          if (completer.isCompleted) break;
+          final canvas = _renderVideoCrop(
+            video,
+            cropFraction: pass.$1,
+            maxDimension: pass.$2,
+          );
+          if (canvas == null) continue;
+          if (detector != null) {
+            try {
+              final codes = await _detectRawCodes(detector, canvas);
+              final match = _matchCodes(codes);
+              if (match?.deviceId != null) {
+                accept(match!.deviceId!);
+                return;
+              }
+            } catch (_) {}
+          }
+          if (_hasJsQr) {
+            final decoded = _decodeCanvasWithJsQr(canvas);
+            if (decoded != null) {
+              final match = _matchCodes([decoded]);
+              if (match?.deviceId != null) {
+                accept(match!.deviceId!);
+                return;
+              }
+            }
+          }
+        }
+      } finally {
+        decodingFrame = false;
+      }
+    });
+    return await completer.future;
+  } catch (_) {
+    return List<String>.from(scanned);
+  } finally {
+    scanTimer?.cancel();
+    doneBtn.removeEventListener('click', onDone);
+    cancelBtn.removeEventListener('click', onCancel);
+    final tracks = stream.getTracks().toDart;
+    for (final track in tracks) {
+      track.stop();
+    }
+    overlay.remove();
+  }
+}

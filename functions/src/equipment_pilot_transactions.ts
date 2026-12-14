@@ -63,8 +63,22 @@ type Command = CustodyCommand
 function command(raw: unknown): Command {
   const x = record(raw);
   const schoolKey = id(x.schoolKey);
-  if (x.action === "pickup" || x.action === "assign" || x.action === "return") {
-    const extra = x.action === "assign" ? ["studentId"] : x.action === "return" ? ["condition"] : [];
+  if (x.action === "pickup") {
+    assertKeys(x,["action","schoolKey","operationId","bookingId","deviceId","deviceIds"]);
+    let deviceIds: string[] | undefined;
+    if (x.deviceIds !== undefined) {
+      if (!Array.isArray(x.deviceIds) || x.deviceIds.length < 1 || x.deviceIds.length > 60) {
+        fail("invalid", "Invalid device list.");
+      }
+      deviceIds = x.deviceIds.map(v => id(v));
+    }
+    const deviceId = x.deviceId !== undefined ? id(x.deviceId) : undefined;
+    if (!deviceId && !deviceIds) fail("invalid", "Device identifier is required.");
+    return {action:x.action,schoolKey,operationId:id(x.operationId),bookingId:id(x.bookingId),
+      ...(deviceId ? {deviceId} : {}), ...(deviceIds ? {deviceIds} : {})};
+  }
+  if (x.action === "assign" || x.action === "return") {
+    const extra = x.action === "assign" ? ["studentId"] : ["condition"];
     assertKeys(x,["action","schoolKey","operationId","bookingId","deviceId",...extra]);
     return {action:x.action,schoolKey,operationId:id(x.operationId),bookingId:id(x.bookingId),
       deviceId:id(x.deviceId),...(x.action === "assign" ? {studentId:id(x.studentId)} : {}),
@@ -106,11 +120,11 @@ function command(raw: unknown): Command {
 type Booking = {id:string; teacherId:string; classId?:string; periodClasses?:Record<string,string>;
   date:string; periods:number[]; quantities:EquipmentQuantities; items?:unknown[];
   status:"reserved"|"cancelled"|"collected"|"completed"};
-type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities}[]};
+type Availability = {date:string; slots:{period:number; remaining:EquipmentQuantities; startMinute?:number; endMinute?:number}[]};
 type LinkedLesson = {period:number;classId:string;label:string};
 type OwnClass = {classId:string;label:string};
 type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
-  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]});
+  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]; openPeriod?:number|null; schoolMinute?:number; schoolTimeZone?:string});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
@@ -370,7 +384,15 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
         const selected = c.action === "day" ? [1,2,3,4,5,6,7,8] : c.periods;
         const slots = await Promise.all(selected.map(async p => {
           const snap = await tx.get(ledger(c.date,p));
-          return {period:p,remaining:remainingEquipment(physicalSlot(snap.data(),c.date,p))};
+          const periodCfg = Array.isArray(config?.periods)
+            ? config!.periods.find((s: DocumentData) => s?.period === p)
+            : undefined;
+          const hasWindow = periodCfg && Number.isInteger(periodCfg.start) && Number.isInteger(periodCfg.end);
+          return {
+            period: p,
+            remaining: remainingEquipment(physicalSlot(snap.data(), c.date, p)),
+            ...(hasWindow ? { startMinute: periodCfg.start as number, endMinute: periodCfg.end as number } : {}),
+          };
         }));
         if (c.action === "availability") return {date:c.date,slots};
         // A teacher gets only their own records, including cancelled reservations.
@@ -454,9 +476,18 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
           }
           ownClasses.sort((a,b)=>a.label.localeCompare(b.label)||a.classId.localeCompare(b.classId));
         }
+        const sc = schoolClock(config!, clock());
+        const openPeriodSlot = sc.day === c.date && Array.isArray(config?.periods)
+          ? config!.periods.find((s: DocumentData) =>
+              s && Number.isInteger(s.period) && Number.isInteger(s.start) && Number.isInteger(s.end) &&
+              sc.minute >= s.start && sc.minute < s.end)
+          : undefined;
         return {date:c.date,slots,bookings,bookingOpen:bookingOpen(config!,c.date),
           categories:categoriesFor(config!),lessons,
-          ...(ownClasses.length>0?{ownClasses}:{})};
+          ...(ownClasses.length>0?{ownClasses}:{}),
+          openPeriod: openPeriodSlot ? (openPeriodSlot.period as number) : null,
+          schoolMinute: sc.minute,
+          schoolTimeZone: config!.timeZone as string};
       }
       const opKey = hash(uid+":"+c.operationId);
       const digest = hash(JSON.stringify(c));

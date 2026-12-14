@@ -194,4 +194,70 @@ for (const booking of [...dayAfterNoClass.bookings, ...dayAfterMulti.bookings]) 
   assert.match(booking.classId, /^[A-Za-z0-9_-]{1,100}$/);
 }
 
-console.log("PASS: no-class booking, P5+P6 multi-class booking, 48 iPad batch + idempotent retry, and slot-less pickup/return all succeeded.");
+// 5. Period windows, openPeriod, outside-window pickup denial, and 10-device batch pickup + idempotent retry.
+assert.equal(dayAfterMulti.openPeriod, 3);
+assert.equal(dayAfterMulti.schoolTimeZone, "Asia/Taipei");
+const p3Slot = dayAfterMulti.slots.find((s) => s.period === 3);
+assert.equal(typeof p3Slot?.startMinute, "number");
+assert.equal(typeof p3Slot?.endMinute, "number");
+
+// Outside-window booking (P6 only while clock is 10:15 -> P3 open) rejects with exact reserved window.
+const p6Only = await protocol(noClassTeacherToken, {
+  action: "reserve",
+  schoolKey: "staging-school",
+  operationId: "p6-window-test",
+  date: "2026-12-14",
+  periods: [6],
+  quantities: { ipad: 1 },
+});
+await assert.rejects(
+  protocol(noClassTeacherToken, {
+    action: "pickup",
+    schoolKey: "staging-school",
+    operationId: "p6-early-pickup",
+    bookingId: p6Only.booking.id,
+    deviceId: batch1.addedIds[1],
+  }),
+  (e) => e?.code === "denied" && /Reserved window: P6 \(/.test(e.message),
+);
+
+// Batch pickup of 10 iPads: ineligible device rejects atomically without partial custody; valid 10 succeed & replay safely.
+const batch10Booking = await protocol(noClassTeacherToken, {
+  action: "reserve",
+  schoolKey: "staging-school",
+  operationId: "batch10-reserve",
+  date: "2026-12-14",
+  periods: [3],
+  quantities: { ipad: 10 },
+});
+const tenIds = batch1.addedIds.slice(1, 11);
+await assert.rejects(
+  protocol(noClassTeacherToken, {
+    action: "pickup",
+    schoolKey: "staging-school",
+    operationId: "batch10-bad",
+    bookingId: batch10Booking.booking.id,
+    deviceIds: [...tenIds.slice(0, 9), "IPAD-MISSING-999"],
+  }),
+  (e) => e?.code === "conflict" && e.message.includes("IPAD-MISSING-999"),
+);
+const batch10Picked = await protocol(noClassTeacherToken, {
+  action: "pickup",
+  schoolKey: "staging-school",
+  operationId: "batch10-pickup-1",
+  bookingId: batch10Booking.booking.id,
+  deviceIds: tenIds,
+});
+assert.equal(batch10Picked.booking.status, "collected");
+assert.equal(batch10Picked.booking.items.length, 10);
+const batch10Retry = await protocol(noClassTeacherToken, {
+  action: "pickup",
+  schoolKey: "staging-school",
+  operationId: "batch10-pickup-1",
+  bookingId: batch10Booking.booking.id,
+  deviceIds: tenIds,
+});
+assert.equal(batch10Retry.replayed, true);
+assert.equal(batch10Retry.booking.items.length, 10);
+
+console.log("PASS: no-class booking, P5+P6 multi-class booking, 48 iPad batch + idempotent retry, 10-device batch pickup, and slot-less pickup/return all succeeded.");
