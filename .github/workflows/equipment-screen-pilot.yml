@@ -1,0 +1,50 @@
+name: Synthetic equipment screen pilot
+on:
+  pull_request:
+    branches: [equipment/shared-booking-ui-adapter]
+    paths:
+      - 'lib/**'
+      - 'functions/**'
+      - 'scripts/check-equipment-pilot.mjs'
+      - '.github/workflows/equipment-screen-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  teacher-booking:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/shared_equipment_booking_gateway_test.dart test/equipment_workflow_test.dart
+      - run: flutter build web --no-wasm-dry-run --no-web-resources-cdn -t lib/main_equipment_pilot.dart --dart-define=EQUIPMENT_PILOT=true --dart-define=GRADEFLOW_EXISTING_PROJECT_PREVIEW=true --dart-define=GRADEFLOW_SYNTHETIC_REVIEW_ONLY=true --dart-define=GRADEFLOW_EXISTING_PROJECT_PREVIEW_CHANNEL=classroom-experience-review
+      - run: npm ci --ignore-scripts && npm --prefix functions ci --ignore-scripts && npm --prefix functions run build
+      - name: Include the existing Studio bundle in the synthetic app
+        run: |
+          npm --prefix teacher-tools-preview ci --ignore-scripts --no-audit --no-fund
+          npm --prefix teacher-tools-preview run build
+          cp -r teacher-tools-preview/dist build/web/teaching-studio
+      - run: npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-gradeflow-equipment --config firebase.equipment-pilot-test.json "node functions/test/equipment_pilot_emulator.mjs"
+      - name: Check the Planner booking with two teachers
+        run: |
+          python3 -m http.server 7357 --bind 127.0.0.1 --directory build/web &
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-gradeflow-equipment --config firebase.equipment-pilot-test.json "node functions/test/equipment_pilot_server.mjs & server=\$!; trap 'kill \$server' EXIT; for i in \$(seq 1 60); do curl -s http://127.0.0.1:7358/booking >/dev/null && break; sleep 1; done; node scripts/check-equipment-pilot.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-equipment-screens
+          path: equipment-evidence/

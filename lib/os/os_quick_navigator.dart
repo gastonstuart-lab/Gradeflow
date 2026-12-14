@@ -17,6 +17,7 @@ import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/os/os_quick_navigator_state.dart';
 import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 const double kQuickNavigatorWidth = 248.0;
 const double kQuickNavigatorPinBreakpoint = 1100.0;
@@ -296,6 +297,13 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
         ? visible
         : visible.where((d) => !cleanPrefs.favourites.contains(d.id)).toList();
     final path = _currentPath(context);
+    final appearance = presenterMode || widget.teachMode
+        ? null : context.watch<TeacherAppearanceController?>();
+    final style = appearance?.navigatorStyle ?? 'original';
+    final blur = style == 'original' ? WorkspaceChrome.shellBlur :
+        TeacherAppearanceController.isGlassStyle(style)
+            ? appearance?.surfaceBlur('navigator', fallback: WorkspaceChrome.shellBlur) ?? WorkspaceChrome.shellBlur
+            : 0.0;
 
     final panel = Material(
       key: const ValueKey('quick-nav-rail'),
@@ -306,17 +314,20 @@ class _OSQuickNavigatorRailState extends State<OSQuickNavigatorRail> {
             : const BorderRadius.horizontal(right: Radius.circular(20)),
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(
-            sigmaX: WorkspaceChrome.shellBlur,
-            sigmaY: WorkspaceChrome.shellBlur,
+            sigmaX: blur,
+            sigmaY: blur,
           ),
           child: Container(
             width: kQuickNavigatorWidth,
             decoration: BoxDecoration(
-              color: presenterMode
-                  ? OSColors.teachSurface.withValues(alpha: 0.98)
-                  : dark
-                      ? OSColors.surface(true).withValues(alpha: 0.94)
-                      : Colors.white.withValues(alpha: 0.96),
+              color: TeacherAppearanceController.surfaceFill(appearance, 'navigator',
+                presenterMode
+                    ? OSColors.teachSurface.withValues(alpha: 0.98)
+                    : dark
+                        ? OSColors.surface(true).withValues(alpha: 0.94)
+                        : Colors.white.withValues(alpha: 0.96),
+                style, dark: dark,
+              ),
               border: Border(
                 right: BorderSide(color: OSColors.border(dark)),
               ),

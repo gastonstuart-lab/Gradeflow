@@ -160,6 +160,7 @@ void main() {
       await _flushAsync();
 
       deviceA.setCustomBackgroundBytes(_samplePngBytes());
+      deviceA.setHomeHeroImageBytes(_samplePngBytes());
       deviceA.setImageFraming(alignmentX: 0.25, alignmentY: -0.35, zoom: 1.3);
       deviceA.setImageBlur(6);
       deviceA.setOverlayOpacity(0.5);
@@ -187,6 +188,8 @@ void main() {
 
       expect(deviceB.hasCustomImage, isTrue);
       expect(deviceB.background, 'custom');
+      expect(deviceB.hasHomeHeroImage, isTrue);
+      expect(deviceB.homeHeroStyle, 'custom');
       expect(deviceB.imageAlignmentX, closeTo(0.25, 0.001));
       expect(deviceB.imageAlignmentY, closeTo(-0.35, 0.001));
       expect(deviceB.imageZoom, closeTo(1.3, 0.001));
@@ -206,6 +209,7 @@ void main() {
       expect(deviceB.hasCustomImage, isFalse);
       expect(deviceB.background, 'minimal');
       expect(deviceB.reducedMotion, isFalse);
+      expect(deviceB.hasHomeHeroImage, isFalse);
       expect(deviceB.screensaverDelayMinutes, 3);
       expect(deviceB.screensaverStyle, 'Aurora');
 
@@ -328,7 +332,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const ValueKey('appearance-tab-Wallpaper')));
+      await tester.pumpAndSettle();
       final targetSky = find.text('Soft sky');
+      await tester.scrollUntilVisible(targetSky, 160, scrollable: find.byType(Scrollable).first);
       await Scrollable.ensureVisible(
         tester.element(targetSky),
         alignment: 0.5,
@@ -336,20 +343,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(targetSky);
       await tester.pumpAndSettle();
+      expect(appearance.background, 'minimal');
+      await tester.tap(find.byKey(const ValueKey('teacher-appearance-done')));
+      await tester.pumpAndSettle();
       expect(appearance.background, 'sky');
       expect(appearance.enabled, isTrue);
 
-      await tester.scrollUntilVisible(
-        find.text('Advanced options'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await Scrollable.ensureVisible(
-        tester.element(find.text('Advanced options')),
-        alignment: 0.5,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Advanced options'));
+      await tester.tap(find.byKey(const ValueKey('appearance-tab-Display')));
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
@@ -366,6 +366,9 @@ void main() {
       await tester
           .tap(find.byKey(const ValueKey('settings-reduced-motion-switch')));
       await tester.pumpAndSettle();
+      expect(appearance.reducedMotion, isFalse);
+      await tester.tap(find.byKey(const ValueKey('teacher-appearance-done')));
+      await tester.pumpAndSettle();
       expect(appearance.reducedMotion, isTrue);
 
       await tester.scrollUntilVisible(
@@ -381,6 +384,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester
           .tap(find.byKey(const ValueKey('settings-reset-appearance-btn')));
+      await tester.pumpAndSettle();
+      expect(appearance.background, 'sky');
+      await tester.tap(find.byKey(const ValueKey('teacher-appearance-done')));
       await tester.pumpAndSettle();
 
       expect(appearance.background, 'minimal');

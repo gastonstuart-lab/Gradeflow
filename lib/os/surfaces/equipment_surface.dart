@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'shared_equipment_pilot.dart';
+import 'authenticated_equipment_staging.dart';
+import 'package:gradeflow/config/equipment_live_safety.dart';
+import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -24,6 +28,10 @@ class EquipmentSurface extends StatefulWidget {
   /// until multi-teacher backend rules, custom-claim roles and device checks
   /// are explicitly provisioned.
   static const bool demoRouteAvailable = GradeFlowExistingProjectPreview.enabled;
+  static bool get routeAvailable =>
+      demoRouteAvailable ||
+      EquipmentStagingSafety.routeAvailable ||
+      EquipmentLiveSafety.routeAvailable;
 
   const EquipmentSurface({
     super.key,
@@ -67,7 +75,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
   bool _feedbackOk = true;
 
   bool get _accessAllowed =>
-      widget.allowPreviewForTest || EquipmentSurface.demoRouteAvailable;
+      widget.allowPreviewForTest || EquipmentSurface.routeAvailable;
 
   @override
   void initState() {
@@ -77,7 +85,10 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     final p = widget.initialPeriod ?? 1;
     _selectedPeriod = p.clamp(1, EquipmentService.periodsPerDay);
     _selectedClassId = widget.initialClassId;
-    if (_accessAllowed) {
+    if (_accessAllowed &&
+        !localEquipmentPilot &&
+        !EquipmentStagingSafety.enabled &&
+        !EquipmentLiveSafety.enabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         context.read<EquipmentService>().initialize();
@@ -255,6 +266,16 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
           ),
         ),
       );
+    }
+    if (EquipmentStagingSafety.enabled || EquipmentLiveSafety.enabled) {
+      return AuthenticatedEquipmentStaging(
+          date: widget.initialDate == null ? null : _dateKey,
+          period: _selectedPeriod,
+          initialClassId: _selectedClassId);
+    }
+    if (localEquipmentPilot) {
+      return SharedEquipmentPilot(date: _dateKey, period: _selectedPeriod,
+          initialClassId: _selectedClassId);
     }
     final phone = MediaQuery.sizeOf(context).width < 680;
     final auth = context.watch<AuthService>();

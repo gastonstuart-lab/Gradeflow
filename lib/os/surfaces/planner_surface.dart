@@ -1,3 +1,4 @@
+import 'package:gradeflow/services/equipment_service.dart';
 import 'package:gradeflow/components/academic_calendar_dialog.dart';
 import 'package:gradeflow/components/cover_handover_dialog.dart';
 import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
@@ -1243,6 +1244,16 @@ class _PlannerDashboardView extends StatelessWidget {
         }
       }
     } on FormatException { /* Keep older incomplete timetables available for reimport. */ }
+    final equipmentButton = syntheticPreview == null && EquipmentSurface.routeAvailable
+        ? TextButton.icon(
+            key: const ValueKey('planner-equipment-btn'),
+            onPressed: () => context.go(
+              '${AppRoutes.osEquipment}?date=${EquipmentService.formatDateKey(chosenDay)}',
+            ),
+            icon: const Icon(Icons.devices_other_outlined),
+            label: const Text('Equipment'),
+          )
+        : null;
     final phone = MediaQuery.sizeOf(context).width < 600;
     final teaching = PlannerTeachingWorkspace(lessons: lessons,
       classes: context.read<ClassService>().activeClasses
@@ -1353,6 +1364,8 @@ class _PlannerDashboardView extends StatelessWidget {
                                 onOpenAcademicCalendar:
                                     phone ? onOpenAcademicCalendar : null,
                               ),
+                              if (phone && equipmentButton != null)
+                                Align(alignment: Alignment.centerLeft, child: equipmentButton),
                               if (!phone &&
                                   displayMode == _PlannerDisplayMode.week) ...[
                                 const SizedBox(height: 8),
@@ -1388,22 +1401,7 @@ class _PlannerDashboardView extends StatelessWidget {
                                             ? 'Academic calendar'
                                             : '${academicCalendar!.yearLabel} · ${academicCalendar!.resolveForDate(chosenDay).label}'),
                                       ),
-                                    if (syntheticPreview == null &&
-                                        EquipmentSurface.demoRouteAvailable)
-                                      TextButton.icon(
-                                        key: const ValueKey(
-                                            'planner-equipment-btn'),
-                                        onPressed: () {
-                                          final dayKey =
-                                              '${chosenDay.year.toString().padLeft(4, '0')}-${chosenDay.month.toString().padLeft(2, '0')}-${chosenDay.day.toString().padLeft(2, '0')}';
-                                          context.go(
-                                            '${AppRoutes.osEquipment}?date=$dayKey',
-                                          );
-                                        },
-                                        icon: const Icon(
-                                            Icons.devices_other_outlined),
-                                        label: const Text('Equipment'),
-                                      ),
+                                    if (equipmentButton != null) equipmentButton,
                                   ],
                                 ),
                               ],

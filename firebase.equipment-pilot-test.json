@@ -1,0 +1,19 @@
+{
+  "firestore": {
+    "rules": "firestore.equipment-pilot-test.rules"
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 18186
+    },
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 19096
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true
+  }
+}

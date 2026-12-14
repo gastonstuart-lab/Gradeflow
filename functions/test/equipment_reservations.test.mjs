@@ -3,6 +3,9 @@ import test from 'node:test';
 import {
   equipmentSlotKey, remainingEquipment, reserveEquipmentInSlot, cancelEquipmentInSlot,
 } from '../lib/equipment_reservations.js';
+import {
+  EQUIPMENT_LIVE_PROJECT, equipmentLivePermitted,
+} from '../lib/equipment_pilot_transactions.js';
 
 const one = {schoolId: 'demo', id: 'teacher-a'};
 const two = {schoolId: 'demo', id: 'teacher-b'};
@@ -66,4 +69,29 @@ test('input validation rejects another school, non-integers, and empty reservati
     request('a', 0, 0), request('__proto__', 1, 0)]) {
     assert.throws(() => reserveEquipmentInSlot(state(), one, payload), rejectsWith('invalid'));
   }
+});
+test('configurable categories retain independent capacity and legacy bookings', () => {
+  const initial=state({ipad:2,laptop:1,pencil_set:3});
+  const first=reserveEquipmentInSlot(initial,one,request('legacy',1,0)).state;
+  assert.deepEqual(remainingEquipment(first),{ipad:1,laptop:1,pencil_set:3});
+  const payload={id:'supplies',classId:'sample-11b',quantities:{pencil_set:3,laptop:1}};
+  const booked=reserveEquipmentInSlot(first,two,payload).state;
+  assert.deepEqual(remainingEquipment(booked),{ipad:1,laptop:0,pencil_set:0});
+  assert.throws(()=>reserveEquipmentInSlot(booked,one,{id:'bad',classId:'sample',quantities:{unknown:1}}),rejectsWith('capacity'));
+  assert.deepEqual(remainingEquipment(cancelEquipmentInSlot(booked,two,'supplies')),{ipad:1,laptop:1,pencil_set:3});
+});
+
+test('equipmentLivePermitted fails closed outside production project or when flag/emulator mismatch', () => {
+  const validEnv = {
+    GCLOUD_PROJECT: EQUIPMENT_LIVE_PROJECT,
+    GOOGLE_CLOUD_PROJECT: EQUIPMENT_LIVE_PROJECT,
+    GRADEFLOW_EQUIPMENT_LIVE_ENABLED: 'true',
+  };
+  assert.equal(equipmentLivePermitted(EQUIPMENT_LIVE_PROJECT, validEnv), true);
+  assert.equal(equipmentLivePermitted('gradeflow-staging-20261204', validEnv), false);
+  assert.equal(equipmentLivePermitted(EQUIPMENT_LIVE_PROJECT, {...validEnv, GRADEFLOW_EQUIPMENT_LIVE_ENABLED: 'false'}), false);
+  assert.equal(equipmentLivePermitted(EQUIPMENT_LIVE_PROJECT, {...validEnv, GCLOUD_PROJECT: 'gradeflow-staging-20261204'}), false);
+  assert.equal(equipmentLivePermitted(EQUIPMENT_LIVE_PROJECT, {...validEnv, FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080'}), false);
+  assert.equal(equipmentLivePermitted(EQUIPMENT_LIVE_PROJECT, {...validEnv, FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099'}), false);
+  assert.equal(equipmentLivePermitted(EQUIPMENT_LIVE_PROJECT, {...validEnv, FUNCTIONS_EMULATOR: 'true'}), false);
 });

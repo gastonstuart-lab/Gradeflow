@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
+import 'package:gradeflow/config/equipment_live_safety.dart';
+import 'package:gradeflow/config/equipment_staging_safety.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/class.dart' as school;
 import 'package:gradeflow/models/cover_handover.dart';
@@ -414,7 +416,9 @@ class _PlannerTeachingWorkspaceState extends State<PlannerTeachingWorkspace> {
                       },
                       child: const Text('Class information')),
                   for (final p in block)
-                    if (GradeFlowExistingProjectPreview.enabled &&
+                    if ((GradeFlowExistingProjectPreview.enabled ||
+                            EquipmentStagingSafety.routeAvailable ||
+                            EquipmentLiveSafety.routeAvailable) &&
                         _equipmentPeriod(p) != null)
                       OutlinedButton.icon(
                         key:
