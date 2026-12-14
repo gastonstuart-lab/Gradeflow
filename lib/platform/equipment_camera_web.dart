@@ -17,6 +17,21 @@ extension type _Code._(JSObject _) implements JSObject {
   external String get rawValue;
 }
 
+@JS('jsQR')
+external JSAny? get _jsQrGlobal;
+
+@JS('jsQR')
+external _JsQrCode? _jsQrDecode(
+  JSUint8ClampedArray data,
+  int width,
+  int height, [
+  JSAny? options,
+]);
+
+extension type _JsQrCode._(JSObject _) implements JSObject {
+  external String? get data;
+}
+
 class _CaptureOutcome {
   const _CaptureOutcome({this.file, this.cancelled = false});
   final web.File? file;
@@ -24,12 +39,18 @@ class _CaptureOutcome {
 }
 
 bool get _hasBarcodeDetector => _barcodeDetectorGlobal != null;
+bool get _hasJsQr => _jsQrGlobal != null;
 
-_Detector _createQrDetector() {
+_Detector? _tryCreateQrDetector() {
+  if (!_hasBarcodeDetector) return null;
   try {
     return _Detector({'formats': ['qr_code']}.jsify()!);
   } catch (_) {
-    return _Detector();
+    try {
+      return _Detector();
+    } catch (_) {
+      return null;
+    }
   }
 }
 
@@ -107,27 +128,38 @@ Future<List<String>> _detectRawCodes(_Detector detector, JSObject source) async 
 
 EquipmentLabelScanResult? _matchCodes(List<String> rawCodes) {
   for (final raw in rawCodes) {
-    final parsed = parseEquipmentQrPayload(raw);
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final parsed = parseEquipmentQrPayload(trimmed);
     if (parsed != null) {
       return EquipmentLabelScanResult(
         status: EquipmentScanStatus.success,
-        rawValue: raw,
+        rawValue: trimmed,
         deviceId: parsed,
       );
+    }
+    if (trimmed.startsWith('GF-EQ:')) {
+      final candidate = trimmed.substring(6).trim();
+      if (RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(candidate)) {
+        return EquipmentLabelScanResult(
+          status: EquipmentScanStatus.success,
+          rawValue: trimmed,
+          deviceId: candidate,
+        );
+      }
     }
   }
   return null;
 }
 
-Future<List<String>> _detectOnScaledCanvas(
-  _Detector detector,
+web.HTMLCanvasElement? _renderCanvasCrop(
   web.ImageBitmap image, {
   required double cropFraction,
   required int maxDimension,
-}) async {
+}) {
   final srcWidth = image.width.toDouble();
   final srcHeight = image.height.toDouble();
-  if (srcWidth <= 0 || srcHeight <= 0) return const [];
+  if (srcWidth <= 0 || srcHeight <= 0) return null;
 
   final cropW = srcWidth * cropFraction;
   final cropH = srcHeight * cropFraction;
@@ -143,7 +175,7 @@ Future<List<String>> _detectOnScaledCanvas(
     ..width = targetW
     ..height = targetH;
   final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
-  if (ctx == null) return const [];
+  if (ctx == null) return null;
   ctx.drawImage(
     image,
     cropX,
@@ -155,21 +187,28 @@ Future<List<String>> _detectOnScaledCanvas(
     targetW.toDouble(),
     targetH.toDouble(),
   );
-  return _detectRawCodes(detector, canvas);
+  return canvas;
+}
+
+String? _decodeCanvasWithJsQr(web.HTMLCanvasElement canvas) {
+  if (!_hasJsQr) return null;
+  final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+  if (ctx == null) return null;
+  final imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  final result = _jsQrDecode(
+    imageData.data,
+    canvas.width,
+    canvas.height,
+    {'inversionAttempts': 'attemptBoth'}.jsify(),
+  );
+  final value = result?.data?.trim();
+  return value == null || value.isEmpty ? null : value;
 }
 
 /// Captures a rear-camera photo in the browser and decodes a GradeFlow QR label.
 Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
-  if (!_hasBarcodeDetector) {
-    return const EquipmentLabelScanResult(
-      status: EquipmentScanStatus.unsupported,
-    );
-  }
-
-  final _Detector detector;
-  try {
-    detector = _createQrDetector();
-  } catch (_) {
+  final detector = _tryCreateQrDetector();
+  if (detector == null && !_hasJsQr) {
     return const EquipmentLabelScanResult(
       status: EquipmentScanStatus.unsupported,
     );
@@ -200,23 +239,46 @@ Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
   try {
     final seenInvalid = <String>[];
 
-    final fullCodes = await _detectRawCodes(detector, image);
-    final fullMatch = _matchCodes(fullCodes);
-    if (fullMatch != null) return fullMatch;
-    seenInvalid.addAll(fullCodes);
+    if (detector != null) {
+      try {
+        final fullCodes = await _detectRawCodes(detector, image);
+        final fullMatch = _matchCodes(fullCodes);
+        if (fullMatch != null) return fullMatch;
+        seenInvalid.addAll(fullCodes);
+      } catch (_) {
+        // Fall through to canvas passes and jsQR fallback.
+      }
+    }
 
-    // High-resolution phone photos can miss small QR labels in full-frame passes;
-    // retry on a normalized 1600px canvas and a center crop.
-    for (final pass in const [(1.0, 1600), (0.6, 1200)]) {
-      final passCodes = await _detectOnScaledCanvas(
-        detector,
+    // Try normalized and center-cropped canvas passes with both Chrome's
+    // BarcodeDetector (if present) and the pure-JS jsQR fallback.
+    for (final pass in const [(1.0, 1200), (0.65, 1000), (0.4, 800)]) {
+      final canvas = _renderCanvasCrop(
         image,
         cropFraction: pass.$1,
         maxDimension: pass.$2,
       );
-      final match = _matchCodes(passCodes);
-      if (match != null) return match;
-      seenInvalid.addAll(passCodes);
+      if (canvas == null) continue;
+
+      if (detector != null) {
+        try {
+          final passCodes = await _detectRawCodes(detector, canvas);
+          final match = _matchCodes(passCodes);
+          if (match != null) return match;
+          seenInvalid.addAll(passCodes);
+        } catch (_) {
+          // Continue to jsQR fallback.
+        }
+      }
+
+      if (_hasJsQr) {
+        final decoded = _decodeCanvasWithJsQr(canvas);
+        if (decoded != null) {
+          final match = _matchCodes([decoded]);
+          if (match != null) return match;
+          seenInvalid.add(decoded);
+        }
+      }
     }
 
     if (seenInvalid.isNotEmpty) {

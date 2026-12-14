@@ -176,17 +176,21 @@ class HomeWeeklyTimetableService {
     final chosen = state.versions.where((item) =>
         item['id'] == state.selectedId).firstOrNull;
     if (chosen == null) return null;
-    final rawGrid = chosen['grid'];
-    if (rawGrid is! List) return null;
-    final grid = rawGrid.map((r) {
-      if (r is! List) return <String>[];
-      return r.map((value) => value?.toString() ?? '').toList();
-    }).toList();
-    final classes = chosen['lessons'] is List
-        ? (chosen['lessons'] as List)
-            .map((v) => lessonFromJson(Map<String, dynamic>.from(v as Map)))
-            .toList()
-        : parseGridToTimeSlots(grid);
+    final rawLessons = chosen['lessons'];
+    final List<TimeSlotClass> classes;
+    if (rawLessons is List && rawLessons.isNotEmpty) {
+      classes = rawLessons
+          .map((v) => lessonFromJson(Map<String, dynamic>.from(v as Map)))
+          .toList();
+    } else {
+      final rawGrid = chosen['grid'];
+      if (rawGrid is! List) return null;
+      final grid = rawGrid.map((r) {
+        if (r is! List) return <String>[];
+        return r.map((value) => value?.toString() ?? '').toList();
+      }).toList();
+      classes = parseGridToTimeSlots(grid);
+    }
     if (classes.isEmpty) return null;
     return HomeWeeklyTimetable(
       name: chosen['name']?.toString() ?? 'Timetable',
@@ -409,12 +413,23 @@ class HomeWeeklyTimetableService {
     final scopedKey = _prefs.scopedKey(baseKey: _timetablesKey, userId: userId);
     final items = await _prefs.readScopedJsonList(scopedKey: scopedKey);
     final local = items.map((item) => Map<String, dynamic>.from(item as Map)).toList();
-    if (local.isNotEmpty) return local;
 
-    // Hydrate from owner-scoped Firestore sync when signing in on a fresh
-    // browser or device with no local timetable cache.
     final synced = await _cloud.load(userId);
-    if (synced != null && synced.isNotEmpty) {
+    if (synced == null || synced.isEmpty) {
+      // Seed cloud sync from an existing populated local timetable so other
+      // devices receive it without requiring a manual re-import.
+      if (local.isNotEmpty) {
+        final selectedId = local
+            .where((v) => v['selected'] == true)
+            .map((v) => v['id']?.toString())
+            .firstOrNull ??
+            local.last['id']?.toString();
+        await _cloud.save(userId, local, selectedId);
+      }
+      return local;
+    }
+
+    if (local.isEmpty) {
       try {
         await _prefs.writeJsonList(key: scopedKey, items: synced);
       } catch (_) {
@@ -422,7 +437,37 @@ class HomeWeeklyTimetableService {
       }
       return synced;
     }
-    return local;
+
+    final syncedIds = {
+      for (final item in synced)
+        if (item['id'] != null) item['id'].toString(),
+    };
+    final localOnly = [
+      for (final item in local)
+        if (!syncedIds.contains(item['id']?.toString())) item,
+    ];
+    final hasSyncedSelection = synced.any((v) => v['selected'] == true);
+    final merged = <Map<String, dynamic>>[
+      ...synced,
+      for (final item in localOnly)
+        if (hasSyncedSelection) {...item, 'selected': false} else item,
+    ];
+
+    try {
+      await _prefs.writeJsonList(key: scopedKey, items: merged);
+    } catch (_) {
+      // Return merged timetables even if local caching is unavailable.
+    }
+
+    if (localOnly.isNotEmpty) {
+      final selectedId = merged
+              .where((v) => v['selected'] == true)
+              .map((v) => v['id']?.toString())
+              .firstOrNull ??
+          merged.last['id']?.toString();
+      await _cloud.save(userId, merged, selectedId);
+    }
+    return merged;
   }
 
   /// Versions and selection share one checked write. A failed write leaves the

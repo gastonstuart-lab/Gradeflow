@@ -60,16 +60,35 @@ class AuthenticatedEquipmentGateway {
       return Map<String, dynamic>.from(response.data);
     } on FirebaseFunctionsException catch(e) {
       _assertSession();
-      final details=e.details;
-      final domain=details is Map ? details['equipmentCode'] : null;
-      final code = ['invalid','denied','capacity','conflict'].contains(domain)
-        ? domain as String
-        : e.code=='permission-denied'||e.code=='unauthenticated' ? 'denied' : 'unconfirmed';
-      throw SharedEquipmentFailure(code,code=='denied'
-        ? 'Your equipment access is unavailable. Reopen Equipment Centre.'
-        : code=='unconfirmed' ? 'The server did not confirm the operation. Refresh before retrying.'
-        : e.message ?? 'The equipment operation was rejected.');
+      throw mapFunctionsException(e);
     }
+  }
+
+  /// Preserves specific server denial reasons (such as pickup period window
+  /// or class ownership) instead of masking them behind a generic access error.
+  static SharedEquipmentFailure mapFunctionsException(
+    FirebaseFunctionsException e,
+  ) {
+    final details = e.details;
+    final domain = details is Map ? details['equipmentCode'] : null;
+    final code = ['invalid', 'denied', 'capacity', 'conflict'].contains(domain)
+        ? domain as String
+        : e.code == 'permission-denied' || e.code == 'unauthenticated'
+            ? 'denied'
+            : 'unconfirmed';
+    final serverMessage = e.message?.trim();
+    return SharedEquipmentFailure(
+      code,
+      code == 'denied'
+          ? (domain == 'denied' &&
+                  serverMessage != null &&
+                  serverMessage.isNotEmpty
+              ? serverMessage
+              : 'Your equipment access is unavailable. Reopen Equipment Centre.')
+          : code == 'unconfirmed'
+              ? 'The server did not confirm the operation. Refresh before retrying.'
+              : e.message ?? 'The equipment operation was rejected.',
+    );
   }
 
   Future<EquipmentStagingSession> open() async {
