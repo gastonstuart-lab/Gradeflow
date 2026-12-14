@@ -9,6 +9,7 @@ import 'package:gradeflow/os/os_presenter_mode.dart';
 import 'package:gradeflow/os/os_quick_navigator_state.dart';
 import 'package:gradeflow/os/surfaces/equipment_custody_dialog.dart';
 import 'package:gradeflow/os/surfaces/equipment_surface.dart';
+import 'package:gradeflow/platform/equipment_camera_result.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/equipment_service.dart';
@@ -139,6 +140,135 @@ void main() {
     expect(result?['studentId'],'student-2');
     expect(result?['action'],'assign');
   });
+
+  testWidgets('scan label populates device field on success and submits pickup',
+      (tester) async {
+    const booking = SharedEquipmentBooking(
+      id: 'scan-ok',
+      date: '2026-12-10',
+      periods: [1],
+      classId: 'class-1',
+      quantities: SharedEquipmentCounts(ipad: 1, laptop: 0),
+      status: 'reserved',
+    );
+    Map<String, dynamic>? result;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            result = await showDialog<Map<String, dynamic>>(
+              context: context,
+              builder: (_) => EquipmentCustodyDialog(
+                booking: booking,
+                onScanLabel: () async => const EquipmentLabelScanResult(
+                  status: EquipmentScanStatus.success,
+                  rawValue: 'GF-EQ:IPAD-01',
+                  deviceId: 'IPAD-01',
+                ),
+              ),
+            );
+          },
+          child: const Text('Open'),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scan label'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text,
+      'IPAD-01',
+    );
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    expect(result, {
+      'action': 'pickup',
+      'deviceId': 'IPAD-01',
+      'bookingId': 'scan-ok',
+    });
+  });
+
+  for (final failure in [
+    (
+      EquipmentScanStatus.cancelled,
+      'Camera closed before a photo was taken. Tap Scan label to retry or enter the device code.',
+    ),
+    (
+      EquipmentScanStatus.noPhotoReceived,
+      'No photo reached the app. Tap Scan label to retry or enter the device code.',
+    ),
+    (
+      EquipmentScanStatus.unsupported,
+      'Camera scanning unavailable. Enter the device code.',
+    ),
+    (
+      EquipmentScanStatus.unreadablePhoto,
+      'Could not read the captured photo. Tap Scan label to retry or enter the device code.',
+    ),
+    (
+      EquipmentScanStatus.noQrFound,
+      'Photo received, but no QR code was found. Hold the label steady and tap Scan label to retry, or enter the device code.',
+    ),
+    (
+      EquipmentScanStatus.invalidLabel,
+      'QR code read, but it is not a GradeFlow device label. Tap Scan label to retry or enter the device code.',
+    ),
+  ]) {
+    testWidgets(
+        'scan label shows clear retry message for ${failure.$1.name} and keeps manual return',
+        (tester) async {
+      const booking = SharedEquipmentBooking(
+        id: 'scan-fail',
+        date: '2026-12-10',
+        periods: [1],
+        classId: 'class-1',
+        quantities: SharedEquipmentCounts(ipad: 1, laptop: 0),
+        status: 'collected',
+      );
+      Map<String, dynamic>? result;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await showDialog<Map<String, dynamic>>(
+                context: context,
+                builder: (_) => EquipmentCustodyDialog(
+                  booking: booking,
+                  onScanLabel: () async =>
+                      EquipmentLabelScanResult(status: failure.$1),
+                ),
+              );
+            },
+            child: const Text('Open'),
+          ),
+        ),
+      ));
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scan label'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(failure.$2), findsOneWidget);
+
+      await tester.tap(find.text('Return'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'IPAD-01');
+      await tester.tap(find.text('Confirm return'));
+      await tester.pumpAndSettle();
+
+      expect(result, {
+        'action': 'return',
+        'deviceId': 'IPAD-01',
+        'bookingId': 'scan-fail',
+        'condition': 'good',
+      });
+    });
+  }
 
   TestWidgetsFlutterBinding.ensureInitialized();
 
