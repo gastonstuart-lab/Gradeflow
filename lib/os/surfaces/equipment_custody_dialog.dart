@@ -498,11 +498,16 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
       title: const Text('Manage devices'),
       content: SizedBox(
         width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
@@ -826,26 +831,29 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                   ),
                 ),
               ],
-              if (feedback != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: OSColors.coral.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: OSColors.coral.withValues(alpha: 0.5),
-                    ),
-                  ),
-                  child: Text(
-                    feedback!,
-                    style: const TextStyle(fontSize: 13),
+                  ],
+                ),
+              ),
+            ),
+            if (feedback != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: OSColors.coral.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: OSColors.coral.withValues(alpha: 0.5),
                   ),
                 ),
-              ],
+                child: Text(
+                  feedback!,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
             ],
-          ),
+          ],
         ),
       ),
       actions: [

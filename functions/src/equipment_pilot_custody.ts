@@ -19,6 +19,7 @@ type Dependencies = {
   tx: Transaction; root: DocumentReference; configRef: DocumentReference;
   config: DocumentData; bookingRef: DocumentReference; booking: DocumentData | undefined;
   receipt: DocumentReference; digest: string; uid: string; command: CustodyCommand; now:Date;
+  remainingForPeriod?: (day: string, period: number) => Promise<Record<string, number>>;
 };
 
 function reject(message: string): never {
@@ -117,6 +118,33 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
     const ps = booking.periods as number[];
     const slots = ps.map(p => config.periods?.find((s: DocumentData) => s.period === p));
     const current = slots.findIndex(s => s && clock.minute >= s.start && clock.minute < s.end);
+    let targetSegment: { start: number; end: number; prevPeriod: number | null } | undefined;
+    if (current >= 0) {
+      let start = current, end = current;
+      while (start > 0 && ps[start] === ps[start - 1] + 1) start--;
+      while (end + 1 < ps.length && ps[end + 1] === ps[end] + 1) end++;
+      targetSegment = { start, end, prevPeriod: null };
+    } else {
+      for (let s = 0; s < ps.length; s++) {
+        if (s > 0 && ps[s] === ps[s - 1] + 1) continue;
+        const firstSlot = slots[s];
+        const prevSlot = config.periods?.find((pCfg: DocumentData) => pCfg && pCfg.period === ps[s] - 1);
+        if (
+          prevSlot && Number.isInteger(prevSlot.start) && Number.isInteger(prevSlot.end) &&
+          firstSlot && Number.isInteger(firstSlot.start) &&
+          clock.minute >= prevSlot.start && clock.minute < firstSlot.start
+        ) {
+          let end = s;
+          while (end + 1 < ps.length && ps[end + 1] === ps[end] + 1) end++;
+          targetSegment = {
+            start: s,
+            end,
+            prevPeriod: clock.minute < prevSlot.end ? (prevSlot.period as number) : null,
+          };
+          break;
+        }
+      }
+    }
     for (let k = 0; k < requestedIds.length; k++) {
       const id = requestedIds[k];
       const asset = inventory.find(i => i.id === id);
@@ -132,13 +160,11 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
         continue;
       }
       if (active || asset.status !== "ready") reject(`Device ${id} is unavailable.`);
-      if (clock.day !== booking.date || current < 0 || config.closedDates?.includes(booking.date) ||
+      if (clock.day !== booking.date || !targetSegment || config.closedDates?.includes(booking.date) ||
           booking.date < config.bookingStart || booking.date > config.bookingEnd) {
         throw new EquipmentReservationError("denied", pickupWindowMessage(ps, slots, clock, booking.date));
       }
-      let start = current, end = current;
-      while (start > 0 && ps[start] === ps[start - 1] + 1) start--;
-      while (end + 1 < ps.length && ps[end + 1] === ps[end] + 1) end++;
+      const { start, end } = targetSegment;
       const segment = ps[start];
       if (prior && prior.segment === segment) reject(`Device ${id} was already returned for this period group.`);
       const alreadyType = items.filter(i => i.segment === segment && i.type === asset.type).length + (addedCounts[asset.type] ?? 0);
@@ -158,6 +184,17 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
         history: prior ? [...prior.history ?? [], { ...prior, history: [] }] : [],
       };
       pendingWrites.push({ id, entry, type: asset.type, dueAt });
+    }
+    if (pendingWrites.length > 0 && targetSegment?.prevPeriod != null && d.remainingForPeriod) {
+      const remaining = await d.remainingForPeriod(booking.date, targetSegment.prevPeriod);
+      for (const [type, count] of Object.entries(addedCounts)) {
+        if ((remaining[type] ?? 0) < count) {
+          throw new EquipmentReservationError(
+            "capacity",
+            `Early pickup is unavailable because P${targetSegment.prevPeriod} has bookings or holds using these devices.`,
+          );
+        }
+      }
     }
     if (pendingWrites.length === 0) {
       changed = false;
