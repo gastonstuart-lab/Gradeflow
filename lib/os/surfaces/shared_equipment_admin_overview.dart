@@ -24,6 +24,7 @@ class _SharedEquipmentAdminOverviewState
   late String date = widget.initialDate;
   SharedAdminDay? snapshot;
   bool loading = false;
+  bool overdueOnly = false;
   String? error;
 
   @override
@@ -183,12 +184,16 @@ class _SharedEquipmentAdminOverviewState
                       dark: dark,
                       highlight: current.outstanding.isNotEmpty,
                     ),
-                    equipmentMetricTile(
-                      label: '$overdueCount overdue',
-                      icon: Icons.warning_amber_rounded,
-                      accent: OSColors.urgent,
-                      dark: dark,
-                      highlight: overdueCount > 0,
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(() => overdueOnly = !overdueOnly),
+                      child: equipmentMetricTile(
+                        label: '$overdueCount overdue',
+                        icon: Icons.warning_amber_rounded,
+                        accent: OSColors.urgent,
+                        dark: dark,
+                        highlight: overdueOnly || overdueCount > 0,
+                      ),
                     ),
                   ],
                 ),
@@ -214,7 +219,9 @@ class _SharedEquipmentAdminOverviewState
                           style: TextStyle(color: OSColors.textSecondary(dark)),
                         )
                       else
-                        for (final h in current.outstanding)
+                        for (final h in current.outstanding.where(
+                          (item) => !overdueOnly || item.overdue,
+                        ))
                           Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             decoration: BoxDecoration(

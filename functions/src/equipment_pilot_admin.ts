@@ -8,16 +8,17 @@ import {AdminItemHistory, readAdminItemHistory} from "./equipment_pilot_admin_hi
 import {AdminDayOverview, readAdminDayOverview} from "./equipment_pilot_admin_overview";
 
 type AssetType = string;
-type AssetStatus = "ready" | "maintenance" | "quarantined";
+type AssetStatus = "ready" | "maintenance" | "quarantined" | "retired";
 type Asset = {id:string; type:AssetType; status:AssetStatus; slot?:string};
 type Change = {schoolKey:string; operationId:string; deviceId:string; reason:string};
 export type AdminCommand = {action:"adminInventory";schoolKey:string}
   | {action:"adminItemHistory";schoolKey:string;deviceId:string}
   | {action:"adminDay";schoolKey:string;date:string}
-  | {action:"adminSaveCategory";schoolKey:string;operationId:string;categoryId:string;label:string;reason:string}
+  | {action:"adminSaveCategory";schoolKey:string;operationId:string;categoryId:string;label:string;icon?:string;reason:string}
   | (Change & {action:"adminAddItem";type:AssetType;slot?:string;condition:"good"})
   | {action:"adminAddBatch";schoolKey:string;operationId:string;type:AssetType;quantity:number;deviceId?:string;slot?:string;reason:string}
   | (Change & {action:"adminSetUnavailable";status:"maintenance"|"quarantined"})
+  | (Change & {action:"adminRemoveItem"})
   | (Change & {action:"adminRepair";slot?:string;condition:"good"});
 type AdminInventoryResponse = {inventory:Asset[];heldDeviceIds:string[];replayed:boolean;categories:ResourceCategory[];addedIds?:string[]};
 export type AdminResponse = AdminInventoryResponse | AdminItemHistory | AdminDayOverview;
@@ -40,7 +41,7 @@ function keys(x:Record<string,unknown>, allowed:string[]) {
 export function parseAdminCommand(raw:unknown):AdminCommand|undefined {
   if(!raw||typeof raw!=="object"||Array.isArray(raw)) return undefined;
   const x=raw as Record<string,unknown>;
-  if(typeof x.action!=="string"||!["adminInventory","adminItemHistory","adminDay","adminSaveCategory","adminAddItem","adminAddBatch","adminSetUnavailable","adminRepair"].includes(x.action)) return undefined;
+  if(typeof x.action!=="string"||!["adminInventory","adminItemHistory","adminDay","adminSaveCategory","adminAddItem","adminAddBatch","adminSetUnavailable","adminRemoveItem","adminRepair"].includes(x.action)) return undefined;
   const schoolKey=ident(x.schoolKey);
   if(x.action==="adminInventory") {
     keys(x,["action","schoolKey"]);
@@ -57,11 +58,13 @@ export function parseAdminCommand(raw:unknown):AdminCommand|undefined {
     return {action:x.action,schoolKey,deviceId:ident(x.deviceId)};
   }
   if(x.action==="adminSaveCategory") {
-    keys(x,["action","schoolKey","operationId","categoryId","label","reason"]);
+    keys(x,["action","schoolKey","operationId","categoryId","label","icon","reason"]);
     if(!validResourceType(x.categoryId)||!validCategoryLabel(x.label))
       fail("invalid","Enter a stable lowercase category ID and a label of 1–60 characters.");
+    const icon=typeof x.icon==="string"&&/^[a-z0-9_]{1,40}$/.test(x.icon.trim())?x.icon.trim():undefined;
+    const note=typeof x.reason==="string"&&x.reason.trim()?reason(x.reason):"Updated category";
     return {action:x.action,schoolKey,operationId:ident(x.operationId),categoryId:x.categoryId,
-      label:x.label,reason:reason(x.reason)};
+      label:x.label,...(icon?{icon}:{}),reason:note};
   }
   if(x.action==="adminAddBatch") {
     keys(x,["action","schoolKey","operationId","type","quantity","deviceId","slot","reason"]);
@@ -89,6 +92,10 @@ export function parseAdminCommand(raw:unknown):AdminCommand|undefined {
     keys(x,[...common,"status"]);
     if(x.status!=="maintenance"&&x.status!=="quarantined") fail("invalid","Choose an unavailable status.");
     return {...base,action:x.action,status:x.status};
+  }
+  if(x.action==="adminRemoveItem") {
+    keys(x,common);
+    return {...base,action:x.action};
   }
   keys(x,[...common,"slot","condition"]);
   if(x.condition!=="good") fail("invalid","Repair release requires verified good condition.");
@@ -188,7 +195,7 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
     }
     if(c.action==="adminSaveCategory") {
       const existing=categories.find(i=>i.id===c.categoryId);
-      const next={id:c.categoryId,label:c.label};
+      const next:ResourceCategory={id:c.categoryId,label:c.label,...(c.icon?{icon:c.icon}:{})};
       const updated=existing?categories.map(i=>i.id===next.id?next:i):[...categories,next];
       const validated=categoriesFor({...config!,categories:updated});
       tx.update(configRef,{categories:validated,inventoryRevision:FieldValue.increment(1)});
@@ -201,6 +208,51 @@ export async function runAdminCommand(db:Firestore,uid:string,c:AdminCommand,now
     }
     const index=inventory.findIndex(i=>i.id===c.deviceId),existing=inventory[index];
     if(heldDeviceIds.includes(c.deviceId)) fail("conflict","Equipment in custody cannot be changed.");
+    if(c.action==="adminRemoveItem") {
+      if(!existing) fail("conflict","Unknown equipment.");
+      const [evSnap, evArrSnap] = await Promise.all([
+        tx.get(root.collection("equipmentPilotEvents").where("deviceId","==",c.deviceId).limit(1)),
+        tx.get(root.collection("equipmentPilotEvents").where("deviceIds","array-contains",c.deviceId).limit(1)),
+      ]);
+      const hasHistory = !evSnap.empty || !evArrSnap.empty;
+      const rawNext = hasHistory
+        ? (config!.inventory as DocumentData[]).map(i=>i.id===c.deviceId?{...i,status:"retired"}:i)
+        : (config!.inventory as DocumentData[]).filter(i=>i.id!==c.deviceId);
+      const nextConfig={...config!,inventory:rawNext};
+      const afterCapacity=verifyInventory(nextConfig);
+      const nextInventory=assets(nextConfig);
+      if(existing.status==="ready") {
+        const clock=schoolClock(config!,now);
+        const future=await tx.get(root.collection("equipmentPilotSlots").where("slot.date",">=",clock.day).limit(3000));
+        const affected:string[]=[];
+        const holds=held.docs.map(d=>d.data());
+        for(const doc of future.docs) {
+          const data=doc.data(),slot=data.slot;
+          if(!data||!slot||!data.bookings) continue;
+          if(slot.date===clock.day) {
+            const period=config!.periods?.find((p:DocumentData)=>p.period===slot.period);
+            if(Number.isInteger(period?.end)&&period.end<=clock.minute) continue;
+          }
+          const state:EquipmentSlotState={slot,capacity:beforeCapacity,bookings:data.bookings};
+          const before=withPhysicalHolds(state,holds).capacity[existing.type];
+          const after=withPhysicalHolds({...state,capacity:afterCapacity},holds).capacity[existing.type];
+          let reserved=0;
+          for(const b of Object.values(state.bookings)) {
+            if(b.status!=="reserved") continue;
+            reserved+=(b.quantities?.[existing.type]??0);
+          }
+          if(after<before&&reserved>after) affected.push(slot.date+" period "+slot.period);
+        }
+        if(affected.length) fail("capacity","Existing reservations would be affected: "+affected.slice(0,8).join(", ")+".");
+      }
+      tx.update(configRef,{inventory:rawNext,inventoryRevision:FieldValue.increment(1)});
+      tx.create(receipt,{adminId:uid,digest,action:c.action,deviceId:c.deviceId,at:FieldValue.serverTimestamp()});
+      tx.create(root.collection("equipmentPilotAdminEvents").doc(opKey),{
+        adminId:uid,action:c.action,deviceId:c.deviceId,reason:c.reason,
+        before:existing,after:hasHistory?{...existing,status:"retired"}:null,at:FieldValue.serverTimestamp(),
+      });
+      return response(nextInventory,false);
+    }
     let next:Asset;
     if(c.action==="adminAddItem") {
       if(!categories.some(i=>i.id===c.type)) fail("invalid","Unknown equipment category.");

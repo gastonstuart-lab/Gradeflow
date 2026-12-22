@@ -1229,14 +1229,23 @@ class _PlannerDashboardView extends StatelessWidget {
         }
       }
     } on FormatException { /* Keep older incomplete timetables available for reimport. */ }
+    final matchedLesson = lessons.firstOrNull;
     final equipmentButton = syntheticPreview == null && EquipmentSurface.routeAvailable
         ? TextButton.icon(
             key: const ValueKey('planner-equipment-btn'),
-            onPressed: () => context.go(
-              '${AppRoutes.osEquipment}?date=${EquipmentService.formatDateKey(chosenDay)}',
-            ),
+            onPressed: () {
+              final query = <String, String>{
+                'date': EquipmentService.formatDateKey(chosenDay),
+                if (matchedLesson != null && matchedLesson.classId != null)
+                  'classId': matchedLesson.classId!,
+              };
+              context.go(
+                Uri(path: AppRoutes.osEquipment, queryParameters: query)
+                    .toString(),
+              );
+            },
             icon: const Icon(Icons.devices_other_outlined),
-            label: const Text('Equipment'),
+            label: const Text('Book equipment'),
           )
         : null;
     final phone = MediaQuery.sizeOf(context).width < 600;

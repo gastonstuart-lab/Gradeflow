@@ -128,6 +128,43 @@ export async function checkAdminInventory(app,users) {
   assert.equal((await avail('2026-12-10',[2])).slots[0].remaining.pencil_set,1);
   const supplyBooking=(await root.collection('equipmentPilotBookings').doc(supplies.id).get()).data();
   assert.equal(supplyBooking.status,'completed');
+  // Mixed-category batch: preserve each device's own pickup/return trail,
+  // including a request containing an already-held ID. Existing scalar
+  // history remains visible and foreign administrators remain denied.
+  const mixedBatch=(await command('teacher-a',{action:'reserve',operationId:'mixed-batch-history',
+    date:'2026-12-10',periods:[2],quantities:{ipad:1,laptop:1}})).booking;
+  // The existing run is fixed to P1; use a separate isolated clock in P2.
+  const p2Run=isolatedEquipmentPilot(app,()=>new Date('2026-12-10T09:15:00Z'));
+  const p2=(body)=>p2Run(users['teacher-a'],{schoolKey,bookingId:mixedBatch.id,...body});
+  const ready=await command('teacher-a',{action:'day',date:'2026-12-10'});
+  assert.equal(ready.suggestedDeviceTypes['IPAD-01'],'ipad');
+  assert.equal(ready.suggestedDeviceTypes['LAPTOP-01'],'laptop');
+  assert.equal(ready.suggestedDeviceTypes['PENCIL-01'],'pencil_set');
+  await p2({action:'pickup',operationId:'batch-history-first',deviceIds:['IPAD-01']});
+  const batchCommand={action:'pickup',operationId:'batch-history-second',deviceIds:['IPAD-01','LAPTOP-01']};
+  await p2(batchCommand);
+  assert.equal((await p2(batchCommand)).replayed,true);
+  const ipadHeld=await history(b,'IPAD-01');
+  const laptopHeld=await history(b,'LAPTOP-01');
+  assert.equal(ipadHeld.events.filter(e=>e.action==='pickup'&&e.periods.includes(2)).length,1);
+  assert.equal(laptopHeld.events.filter(e=>e.action==='pickup'&&e.periods.includes(2)).length,1);
+  assert.ok(!JSON.stringify(laptopHeld).includes('studentId'));
+  await assert.rejects(history('equipment-admin-outside','LAPTOP-01'),deny('denied'));
+  await assert.rejects(mutation(a,'adminRemoveItem','batch-held-retire','LAPTOP-01'),deny('conflict'));
+  await p2({action:'return',operationId:'batch-history-return-ipad',deviceId:'IPAD-01',condition:'good'});
+  await p2({action:'return',operationId:'batch-history-return-laptop',deviceId:'LAPTOP-01',condition:'good'});
+  const retired=await mutation(a,'adminRemoveItem','retire-used-laptop','LAPTOP-01');
+  assert.equal(retired.inventory.find(i=>i.id==='LAPTOP-01').status,'retired');
+  assert.equal((await mutation(a,'adminRemoveItem','retire-used-laptop','LAPTOP-01')).replayed,true);
+  const retiredHistory=await history(b,'LAPTOP-01');
+  assert.equal(retiredHistory.currentCustody,null);
+  assert.equal(retiredHistory.events.filter(e=>e.action==='pickup').length,1);
+  assert.equal(retiredHistory.events.filter(e=>e.action==='return').length,1);
+  assert.equal(retiredHistory.events.filter(e=>e.action==='adminRemoveItem'&&e.status==='retired').length,1);
+  const afterRetire=await command('teacher-a',{action:'day',date:'2026-12-10'});
+  assert.ok(!afterRetire.suggestedDeviceIds.includes('LAPTOP-01'));
+  assert.ok(!Object.hasOwn(afterRetire.suggestedDeviceTypes,'LAPTOP-01'));
+  console.log('PASS batch custody history, replay, retirement history and typed suggestions');
   await root.collection('equipmentPilotAdminGrants').doc(a).update({active:false});
   await assert.rejects(read(a),deny('denied'));
   await assert.rejects(history(a),deny('denied'));

@@ -81,7 +81,7 @@ void main() {
     'quantities': {'ipad': 10, 'laptop': 2},
     'status': 'reserved',
     'roster':[{'id':'student-1','label':'Sample lead'}],
-    'items':[{'deviceId':'IPAD-01','state':'collected','overdue':true}],
+    'items':[{'deviceId':'IPAD-01','type':'ipad','segment':3,'state':'collected','overdue':true}],
   };
 
   test('day maps authoritative availability, open flag and own bookings', () async {
@@ -95,6 +95,8 @@ void main() {
           'bookingOpen': true,
           'slots': [slot],
           'bookings': [booking],
+          'suggestedDeviceIds': ['CUSTOM-LAPTOP', 'CUSTOM-TABLET'],
+          'suggestedDeviceTypes': {'CUSTOM-LAPTOP': 'laptop', 'CUSTOM-TABLET': 'ipad'},
           'ownClasses': [
             {'classId': 'cls-1', 'label': '7A · Science'}
           ],
@@ -116,6 +118,36 @@ void main() {
     expect(day.ownBookings.single.periods, [3, 4]);
     expect(day.ownBookings.single.roster.single.id,'student-1');
     expect(day.ownBookings.single.custody.single,'IPAD-01 · collected · overdue');
+    expect(day.ownBookings.single.custodyItems.single.segment,3);
+    expect(day.suggestedDeviceTypes, {'CUSTOM-LAPTOP':'laptop','CUSTOM-TABLET':'ipad'});
+  });
+
+  test('suggestions use authoritative types and current segment quotas', () {
+    const booking = SharedEquipmentBooking(
+      id: 'mixed', date: '2026-12-10', periods: [1,3,4],
+      quantities: SharedEquipmentCounts(ipad: 2, laptop: 2),
+      status: 'collected',
+      custodyItems: [
+        SharedEquipmentCustodyItem(deviceId:'PREVIOUS',type:'ipad',state:'returned',segment:1),
+        SharedEquipmentCustodyItem(deviceId:'HELD',type:'ipad',state:'collected',segment:3),
+        SharedEquipmentCustodyItem(deviceId:'RETURNED',type:'laptop',state:'returned',segment:3),
+      ],
+    );
+    const ids = ['RETURNED','IPAD-AS-LAPTOP','LAPTOP-AS-IPAD','EXTRA-IPAD','EXTRA-LAPTOP','UNKNOWN'];
+    const types = {
+      'RETURNED':'laptop','IPAD-AS-LAPTOP':'laptop','LAPTOP-AS-IPAD':'ipad',
+      'EXTRA-IPAD':'ipad','EXTRA-LAPTOP':'laptop',
+    };
+    List<String> picks(int? period, List<String> scanned, {Map<String,String> map=types}) =>
+        selectSuggestedEquipmentIds(booking:booking,openPeriod:period,
+          suggestedDeviceIds:ids,suggestedDeviceTypes:map,scannedDeviceIds:scanned);
+    expect(remainingEquipmentPickupByType(booking, 4), {'ipad':1,'laptop':1});
+    expect(picks(4, []), ['IPAD-AS-LAPTOP','LAPTOP-AS-IPAD']);
+    expect(picks(4, ['IPAD-AS-LAPTOP','IPAD-AS-LAPTOP']), ['LAPTOP-AS-IPAD']);
+    expect(picks(4, ['UNKNOWN']), isEmpty);
+    expect(picks(4, [], map: const {}), isEmpty);
+    expect(picks(2, []), isEmpty);
+    expect(picks(null, []), isEmpty);
   });
 
   test('reserve sends a stable operation ID and mixed period quantities', () async {
@@ -626,8 +658,9 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Return'));
-    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Return'),
+    ).selected, isTrue);
     expect(find.text('Charging slot'), findsNothing);
 
     await tester.enterText(
@@ -759,6 +792,93 @@ void main() {
     expect(reservedCommands.single['classId'], 'cls-2');
     expect(reservedCommands.single['periods'], [2]);
     expect(find.text('Booking reserved'), findsOneWidget);
+  });
+
+  testWidgets('expired default P1 is omitted when reserving P2', (tester) async {
+    final reservedCommands = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'reserve') {
+          reservedCommands.add(Map<String, dynamic>.from(command));
+          return {
+            'replayed': false,
+            'booking': {
+              'id': 'bk-p2',
+              'teacherId': 't1',
+              'classId': command['classId'],
+              'date': command['date'],
+              'periods': command['periods'],
+              'quantities': command['quantities'],
+              'status': 'reserved',
+            },
+          };
+        }
+        return {
+          'date': '2026-12-22',
+          'schoolToday': '2026-12-22',
+          'schoolMinute': 530,
+          'bookingOpen': true,
+          'slots': [
+            {
+              'period': 1,
+              'startMinute': 480,
+              'endMinute': 530,
+              'remaining': {'ipad': 3, 'laptop': 0},
+            },
+            {
+              'period': 2,
+              'startMinute': 540,
+              'endMinute': 590,
+              'remaining': {'ipad': 3, 'laptop': 0},
+            },
+          ],
+          'bookings': [],
+          'lessons': [
+            {'period': 1, 'classId': 'cls-1', 'label': '7A · Math'},
+            {'period': 2, 'classId': 'cls-2', 'label': '9B · Science'},
+          ],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-22',
+          period: 1,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final p1 = find.widgetWithText(
+      FilterChip,
+      'P1 (08:00–08:50) · Ended · 3 iPad · 0 laptop',
+    );
+    expect(tester.widget<FilterChip>(p1).onSelected, isNull);
+    expect(tester.widget<FilterChip>(p1).selected, isFalse);
+    expect(find.textContaining('7A · Math'), findsNothing);
+    final reserve = find.ancestor(
+      of: find.text('Reserve devices'),
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    );
+    expect(tester.widget<ButtonStyleButton>(reserve).enabled, isFalse);
+
+    await tester.tap(
+      find.widgetWithText(FilterChip, 'P2 (09:00–09:50) · 3 iPad · 0 laptop'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('P2 · 9B · Science'), findsOneWidget);
+    expect(find.textContaining('7A · Math'), findsNothing);
+
+    await tester.ensureVisible(reserve);
+    await tester.tap(reserve);
+    await tester.pumpAndSettle();
+    expect(reservedCommands, hasLength(1));
+    expect(reservedCommands.single['periods'], [2]);
+    expect(reservedCommands.single['classId'], 'cls-2');
+    expect(reservedCommands.single['periodClasses'], {'2': 'cls-2'});
   });
 
   testWidgets('teacher with no classes can book equipment by date, period, and quantity',
@@ -1021,5 +1141,143 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('No class'), findsWidgets);
+  });
+
+  testWidgets('shows period time ranges, highlights open period, and handles 10-device batch pickup with retry',
+      (tester) async {
+    final seenOperationIds = <String>[];
+    var failOnce = true;
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'pickup') {
+          seenOperationIds.add(command['operationId'] as String);
+          final ids = List<String>.from(command['deviceIds'] as List);
+          if (failOnce) {
+            failOnce = false;
+            throw SharedEquipmentFailure(
+                'conflict', 'Device ${ids[8]} is unavailable.');
+          }
+          return {
+            'replayed': false,
+            'booking': {
+              'id': 'bk-10',
+              'teacherId': 't1',
+              'classId': 'no-class',
+              'date': '2026-12-14',
+              'periods': [5],
+              'quantities': {'ipad': 10},
+              'status': 'collected',
+              'items': [
+                for (final id in ids)
+                  {'deviceId': id, 'type': 'ipad', 'state': 'collected'},
+              ],
+            },
+          };
+        }
+        return {
+          'date': '2026-12-14',
+          'bookingOpen': true,
+          'openPeriod': 5,
+          'schoolMinute': 864,
+          'schoolTimeZone': 'Asia/Taipei',
+          'slots': [
+            {
+              'period': 5,
+              'startMinute': 720,
+              'endMinute': 900,
+              'remaining': {'ipad': 12},
+            },
+            {
+              'period': 6,
+              'startMinute': 900,
+              'endMinute': 1080,
+              'remaining': {'ipad': 12},
+            },
+          ],
+          'bookings': [
+            {
+              'id': 'bk-10',
+              'teacherId': 't1',
+              'classId': 'no-class',
+              'date': '2026-12-14',
+              'periods': [5],
+              'quantities': {'ipad': 10},
+              'status': 'reserved',
+            },
+          ],
+          'lessons': [],
+          'ownClasses': [],
+        };
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-14',
+          period: 5,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('P5 (12:00–15:00) · Now'), findsNWidgets(2));
+    expect(find.textContaining('P6 (15:00–18:00)'), findsOneWidget);
+    expect(find.textContaining('Teacher responsibility'), findsWidgets);
+    expect(find.text('Copy booking reference'), findsOneWidget);
+
+    // Verify batch pickup dialog preserves list on error and reuses operationId on retry.
+    const booking = SharedEquipmentBooking(
+      id: 'bk-10',
+      date: '2026-12-14',
+      periods: [5],
+      quantities: SharedEquipmentCounts(ipad: 10, laptop: 0),
+      status: 'reserved',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: EquipmentCustodyDialog(
+              booking: booking,
+              slots: const [
+                SharedEquipmentSlot(
+                  period: 5,
+                  remaining: SharedEquipmentCounts(ipad: 12, laptop: 0),
+                  bookingOpen: true,
+                  startMinute: 720,
+                  endMinute: 900,
+                ),
+              ],
+              openPeriod: 5,
+              onScanBatch: (target, initial) async => [
+                for (var i = 1; i <= 10; i++) 'IPAD-${i.toString().padLeft(2, '0')}',
+                'IPAD-01', // duplicate must be counted once
+              ],
+              onSubmit: (command, operationId) =>
+                  gateway.changeCustody(command, operationId: operationId),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Scan labels'));
+    await tester.pumpAndSettle();
+    expect(find.text('10 of 10 scanned'), findsOneWidget);
+
+    await tester.tap(find.text('Confirm pickup (10)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Device IPAD-09 is unavailable.'), findsOneWidget);
+    expect(find.text('10 of 10 scanned'), findsOneWidget);
+
+    // Retry with same list -> same operationId reused.
+    await tester.tap(find.text('Confirm pickup (10)'));
+    await tester.pumpAndSettle();
+    expect(seenOperationIds, hasLength(2));
+    expect(seenOperationIds[0], seenOperationIds[1]);
   });
 }

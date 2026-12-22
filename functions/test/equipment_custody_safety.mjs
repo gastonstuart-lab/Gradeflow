@@ -37,6 +37,16 @@ export async function checkCustodySafety(app,users){
   assert.deepEqual(slots.slots.map(s=>s.remaining.ipad),[0,0,0]);
   const late=(await reserve('teacher-a','future',[4],0,1)).booking;
   await assert.rejects(custody('teacher-a','pickup','too-early',late.id,'LAPTOP-01'),e=>e.code==='denied');
+  // Preceding-period early pickup is blocked when another teacher reserved P3, then succeeds once P3 is free.
+  const p3Block=(await reserve('teacher-b','p3-block',[3],0,1)).booking;
+  now=new Date('2026-12-10T10:15:00Z');
+  await assert.rejects(custody('teacher-a','pickup','early-blocked',late.id,'LAPTOP-01'),e=>e.code==='capacity');
+  await command('teacher-b',{action:'cancel',operationId:'p3-block-cancel',bookingId:p3Block.id});
+  await custody('teacher-a','pickup','early-ok',late.id,'LAPTOP-01');
+  const earlyHold=(await root.collection('equipmentPilotCustody').doc('LAPTOP-01').get()).data();
+  assert.equal(earlyHold.dueAt.toDate().toISOString(),'2026-12-10T11:50:00.000Z');
+  await custody('teacher-a','return','early-ok-return',late.id,'LAPTOP-01',{condition:'good'});
+  now=new Date('2026-12-10T08:15:00Z');
   await assert.rejects(custody(winner,'return','other-booking',lose.id,'IPAD-01',{condition:'good'}),e=>e.code==='denied');
   await custody(winner,'return','win-return',win.id,'IPAD-01',{condition:'good'});
   // Non-contiguous booking: return before the gap, then collect a fresh episode.

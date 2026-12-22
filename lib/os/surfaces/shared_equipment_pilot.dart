@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gradeflow/config/equipment_live_safety.dart';
 import 'package:gradeflow/config/gradeflow_existing_project_preview.dart';
@@ -140,12 +141,29 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     if (name != 'equipment-admin') await refresh();
   }
 
+  bool _periodHasEnded(SharedEquipmentDay snapshot, SharedEquipmentSlot slot) {
+    final schoolMinute = snapshot.schoolMinute;
+    final endMinute = slot.endMinute;
+    return (snapshot.schoolToday == null ||
+            snapshot.schoolToday == snapshot.date) &&
+        schoolMinute != null &&
+        endMinute != null &&
+        schoolMinute >= endMinute;
+  }
+
   Future<void> refresh() async {
     if (!mounted || busy || gateway == null) return;
     setState(() => busy = true);
     try {
       final next = await gateway!.loadDay(date: date);
-      if (mounted && next.date == date) setState(() => day = next);
+      if (mounted && next.date == date) {
+        setState(() {
+          day = next;
+          for (final slot in next.slots) {
+            if (_periodHasEnded(next, slot)) periods.remove(slot.period);
+          }
+        });
+      }
     } on SharedEquipmentFailure catch (e) {
       if (mounted) {
         setState(() {
@@ -270,17 +288,38 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     });
   }
 
+  bool showHistory = false;
+
   Future<void> manageDevices(SharedEquipmentBooking booking) async {
-    final command = await showDialog<Map<String, dynamic>>(
+    final result = await showDialog<Object?>(
       context: context,
-      builder: (_) => EquipmentCustodyDialog(booking: booking),
+      builder: (_) => EquipmentCustodyDialog(
+        booking: booking,
+        slots: day?.slots ?? const [],
+        openPeriod: day?.openPeriod,
+        onSubmit: (command, operationId) =>
+            gateway!.changeCustody(command, operationId: operationId),
+      ),
     );
-    if (!mounted || command == null) return;
-    final id = const Uuid().v4();
-    await submit(() async {
-      final result = await gateway!.changeCustody(command, operationId: id);
-      return 'Device update confirmed · ${result.status}';
-    });
+    if (!mounted) return;
+    if (result == null) {
+      await refresh();
+      return;
+    }
+    if (result is SharedEquipmentBooking) {
+      setState(() {
+        message = 'Device update confirmed · ${result.status}';
+      });
+      await refresh();
+      return;
+    }
+    if (result is Map<String, dynamic>) {
+      final id = const Uuid().v4();
+      await submit(() async {
+        final updated = await gateway!.changeCustody(result, operationId: id);
+        return 'Device update confirmed · ${updated.status}';
+      });
+    }
   }
 
   @override
@@ -707,21 +746,47 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                   runSpacing: 8,
                   children: [
                     for (final slot in currentDay.slots)
-                      FilterChip(
-                        label: Text(
-                          'P${slot.period} · ${currentDay.categories.map((c) => '${slot.remaining.forType(c.id)} ${c.id == 'laptop' && c.label == 'Laptop' ? 'laptop' : c.label}').join(' · ')}',
-                        ),
-                        selected: periods.contains(slot.period),
-                        onSelected: editable
-                            ? (add) => setState(() {
-                                  plannerClassId = null;
-                                  if (add) {
-                                    periods.add(slot.period);
-                                  } else {
-                                    periods.remove(slot.period);
-                                  }
-                                })
-                            : null,
+                      Builder(
+                        builder: (context) {
+                          final isEnded = _periodHasEnded(currentDay, slot);
+                          final isOpenNow =
+                              !isEnded && currentDay.openPeriod == slot.period;
+                          final range = slot.timeRangeLabel;
+                          final periodHeader = range == null
+                              ? 'P${slot.period}'
+                              : 'P${slot.period} ($range)';
+                          final countsLabel = currentDay.categories
+                              .map((c) =>
+                                  '${slot.remaining.forType(c.id)} ${c.id == 'laptop' && c.label == 'Laptop' ? 'laptop' : c.label}')
+                              .join(' · ');
+                          final statusSuffix = isOpenNow
+                              ? ' · Now'
+                              : isEnded
+                                  ? ' · Ended'
+                                  : '';
+                          return FilterChip(
+                            label: Text(
+                              '$periodHeader$statusSuffix · $countsLabel',
+                            ),
+                            selected: periods.contains(slot.period),
+                            side: isOpenNow
+                                ? const BorderSide(
+                                    color: OSColors.green,
+                                    width: 1.6,
+                                  )
+                                : null,
+                            onSelected: editable && !isEnded
+                                ? (add) => setState(() {
+                                      plannerClassId = null;
+                                      if (add) {
+                                        periods.add(slot.period);
+                                      } else {
+                                        periods.remove(slot.period);
+                                      }
+                                    })
+                                : null,
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -1047,15 +1112,74 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                 ),
               )
             else
-              for (final booking in currentDay.ownBookings) ...[
-                _buildBookingCard(
-                  dark: dark,
-                  currentDay: currentDay,
-                  booking: booking,
-                  editable: editable,
-                ),
-                const SizedBox(height: 10),
-              ],
+              Builder(
+                builder: (context) {
+                  final activeBookings = currentDay.ownBookings
+                      .where((b) =>
+                          b.status == 'reserved' || b.status == 'collected')
+                      .toList(growable: false);
+                  final historyBookings = currentDay.ownBookings
+                      .where((b) =>
+                          b.status == 'completed' || b.status == 'cancelled')
+                      .toList(growable: false);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (activeBookings.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            'No active bookings for this date.',
+                            style: TextStyle(
+                              color: OSColors.textSecondary(dark),
+                              fontSize: 13,
+                            ),
+                          ),
+                        )
+                      else
+                        for (final booking in activeBookings) ...[
+                          _buildBookingCard(
+                            dark: dark,
+                            currentDay: currentDay,
+                            booking: booking,
+                            editable: editable,
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                      if (historyBookings.isNotEmpty) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () =>
+                                setState(() => showHistory = !showHistory),
+                            icon: Icon(
+                              showHistory
+                                  ? Icons.expand_less_rounded
+                                  : Icons.history_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              showHistory
+                                  ? 'Hide history (${historyBookings.length})'
+                                  : 'Show history (${historyBookings.length})',
+                            ),
+                          ),
+                        ),
+                        if (showHistory)
+                          for (final booking in historyBookings) ...[
+                            _buildBookingCard(
+                              dark: dark,
+                              currentDay: currentDay,
+                              booking: booking,
+                              editable: editable,
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                      ],
+                    ],
+                  );
+                },
+              ),
           ],
         ),
       );
@@ -1073,6 +1197,37 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         .where((c) => booking.quantities.forType(c.id) > 0)
         .map((c) => '${booking.quantities.forType(c.id)} ${c.label}')
         .join(' · ');
+
+    final periodWindows = booking.periods.map((p) {
+      final range = currentDay.slots
+          .where((s) => s.period == p)
+          .firstOrNull
+          ?.timeRangeLabel;
+      return range == null ? 'P$p' : 'P$p ($range)';
+    }).join(', ');
+    final isBookingOpenNow = currentDay.openPeriod != null &&
+        booking.periods.contains(currentDay.openPeriod);
+    final returnedCount = booking.custodyItems
+        .where((i) => i.state == 'returned')
+        .length;
+    final totalCustody = booking.custodyItems.length;
+    final statusLabel = switch (booking.status) {
+      'reserved' => 'Reserved',
+      'collected' => hasOverdue
+          ? 'Overdue'
+          : (returnedCount > 0 && returnedCount < totalCustody
+              ? 'In custody · $returnedCount of $totalCustody returned'
+              : 'In custody'),
+      'completed' => 'Returned',
+      'cancelled' => 'Cancelled',
+      _ => booking.status,
+    };
+    final classDisplay = booking.classId ??
+        (booking.periodClasses.isEmpty
+            ? 'Teacher responsibility'
+            : booking.periodClasses.entries
+                .map((e) => 'P${e.key}: ${e.value}')
+                .join(', '));
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1092,7 +1247,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
             children: [
               Expanded(
                 child: Text(
-                  '${booking.classId ?? (booking.periodClasses.isEmpty ? "No class" : booking.periodClasses.entries.map((e) => "P${e.key}: ${e.value}").join(", "))} · P${booking.periods.join(", ")} · ${booking.status}',
+                  '$classDisplay · ${booking.date} · $periodWindows${isBookingOpenNow ? " · Now" : ""}',
                   style: TextStyle(
                     color: OSColors.text(dark),
                     fontWeight: FontWeight.w800,
@@ -1102,7 +1257,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
               ),
               const SizedBox(width: 8),
               equipmentStatusPill(
-                hasOverdue ? 'overdue' : booking.status,
+                statusLabel,
                 statusColor,
                 dark: dark,
               ),
@@ -1174,6 +1329,16 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                     onPressed: editable ? () => cancel(booking.id) : null,
                     child: const Text('Cancel booking'),
                   ),
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: booking.id));
+                    setState(() {
+                      message = 'Booking reference copied.';
+                    });
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 15),
+                  label: const Text('Copy booking reference'),
+                ),
               ],
             ),
           ],

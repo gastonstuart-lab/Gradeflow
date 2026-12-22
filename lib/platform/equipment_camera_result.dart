@@ -19,3 +19,8 @@ class EquipmentLabelScanResult {
   final String? rawValue;
   final String? deviceId;
 }
+
+/// Restrict the QR centre to the middle half of the camera guide so a
+/// neighbouring label clipped by the edge does not count as the target.
+bool equipmentQrIsCentered(double x, double y) =>
+    x >= 0.25 && x <= 0.75 && y >= 0.25 && y <= 0.75;

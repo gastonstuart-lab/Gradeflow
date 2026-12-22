@@ -15,6 +15,7 @@ extension type _Detector._(JSObject _) implements JSObject {
 
 extension type _Code._(JSObject _) implements JSObject {
   external String get rawValue;
+  external web.DOMRectReadOnly get boundingBox;
 }
 
 @JS('jsQR')
@@ -30,6 +31,17 @@ external _JsQrCode? _jsQrDecode(
 
 extension type _JsQrCode._(JSObject _) implements JSObject {
   external String? get data;
+  external _QrLocation get location;
+}
+
+extension type _QrLocation._(JSObject _) implements JSObject {
+  external _QrPoint get topLeftCorner;
+  external _QrPoint get bottomRightCorner;
+}
+
+extension type _QrPoint._(JSObject _) implements JSObject {
+  external double get x;
+  external double get y;
 }
 
 class _CaptureOutcome {
@@ -46,7 +58,9 @@ bool get _hasJsQr => _jsQrGlobal != null;
 _Detector? _tryCreateQrDetector() {
   if (!_hasBarcodeDetector) return null;
   try {
-    return _Detector({'formats': ['qr_code']}.jsify()!);
+    return _Detector({
+      'formats': ['qr_code']
+    }.jsify()!);
   } catch (_) {
     try {
       return _Detector();
@@ -56,7 +70,8 @@ _Detector? _tryCreateQrDetector() {
   }
 }
 
-Future<List<String>> _detectRawCodes(_Detector detector, JSObject source) async {
+Future<List<String>> _detectRawCodes(
+    _Detector detector, JSObject source) async {
   final codes = (await detector.detect(source).toDart).toDart;
   return [
     for (final code in codes)
@@ -68,23 +83,15 @@ EquipmentLabelScanResult? _matchCodes(List<String> rawCodes) {
   for (final raw in rawCodes) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) continue;
-    final parsed = parseEquipmentQrPayload(trimmed);
-    if (parsed != null) {
+    final id = trimmed.startsWith('GF-EQ:')
+        ? trimmed.substring(6)
+        : parseEquipmentQrPayload(trimmed);
+    if (id != null && RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id)) {
       return EquipmentLabelScanResult(
         status: EquipmentScanStatus.success,
         rawValue: trimmed,
-        deviceId: parsed,
+        deviceId: id,
       );
-    }
-    if (trimmed.startsWith('GF-EQ:')) {
-      final candidate = trimmed.substring(6).trim();
-      if (RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(candidate)) {
-        return EquipmentLabelScanResult(
-          status: EquipmentScanStatus.success,
-          rawValue: trimmed,
-          deviceId: candidate,
-        );
-      }
     }
   }
   return null;
@@ -166,7 +173,10 @@ web.HTMLCanvasElement? _renderBitmapCrop(
   return canvas;
 }
 
-String? _decodeCanvasWithJsQr(web.HTMLCanvasElement canvas) {
+String? _decodeCanvasWithJsQr(
+  web.HTMLCanvasElement canvas, {
+  bool requireCenter = false,
+}) {
   if (!_hasJsQr) return null;
   final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
   if (ctx == null) return null;
@@ -177,11 +187,22 @@ String? _decodeCanvasWithJsQr(web.HTMLCanvasElement canvas) {
     canvas.height,
     {'inversionAttempts': 'attemptBoth'}.jsify(),
   );
+  if (result != null && requireCenter) {
+    final left = result.location.topLeftCorner;
+    final right = result.location.bottomRightCorner;
+    if (!equipmentQrIsCentered(
+      (left.x + right.x) / (2 * canvas.width),
+      (left.y + right.y) / (2 * canvas.height),
+    )) {
+      return null;
+    }
+  }
   final value = result?.data?.trim();
   return value == null || value.isEmpty ? null : value;
 }
 
-Future<EquipmentLabelScanResult?> _tryLiveStreamScan(_Detector? detector) async {
+Future<EquipmentLabelScanResult?> _tryLiveStreamScan(
+    _Detector? detector) async {
   final body = web.document.body;
   if (body == null) return null;
 
@@ -194,8 +215,9 @@ Future<EquipmentLabelScanResult?> _tryLiveStreamScan(_Detector? detector) async 
         'height': {'ideal': 720},
       }.jsify()!,
     );
-    stream =
-        await web.window.navigator.mediaDevices.getUserMedia(constraints).toDart;
+    stream = await web.window.navigator.mediaDevices
+        .getUserMedia(constraints)
+        .toDart;
   } catch (_) {
     return null;
   }
@@ -534,4 +556,268 @@ Future<EquipmentLabelScanResult> scanEquipmentLabel() async {
 Future<String?> readEquipmentLabel() async {
   final result = await scanEquipmentLabel();
   return result.status == EquipmentScanStatus.success ? result.rawValue : null;
+}
+
+/// Opens a single live camera session to scan multiple GradeFlow QR labels
+/// in succession, deduplicating repeats and reporting live progress.
+Future<List<String>> scanEquipmentLabelsBatch({
+  required int targetCount,
+  List<String> initialScanned = const [],
+  bool Function(String id)? acceptsDevice,
+}) async {
+  final scanned = <String>[...initialScanned];
+  final seen = <String>{...initialScanned};
+  final detector = _tryCreateQrDetector();
+  if (detector == null && !_hasJsQr) {
+    throw StateError('No QR decoder available');
+  }
+
+  final body = web.document.body;
+  if (body == null) return scanned;
+
+  web.AudioContext? audio;
+  try {
+    audio = web.AudioContext();
+    // Resume while the scan button's user activation is still available.
+    unawaited(audio.resume().toDart.then<void>((_) {}, onError: (_) {}));
+  } catch (_) {
+    audio = null;
+  }
+
+  final web.MediaStream stream;
+  try {
+    final constraints = web.MediaStreamConstraints(
+      video: {
+        'facingMode': {'ideal': 'environment'},
+        'width': {'ideal': 1280},
+        'height': {'ideal': 720},
+      }.jsify()!,
+    );
+    stream = await web.window.navigator.mediaDevices
+        .getUserMedia(constraints)
+        .toDart;
+  } catch (_) {
+    if (audio != null) {
+      unawaited(audio.close().toDart.then<void>((_) {}, onError: (_) {}));
+    }
+    rethrow;
+  }
+
+  final overlay = web.HTMLDivElement()
+    ..style.position = 'fixed'
+    ..style.inset = '0'
+    ..style.zIndex = '2147483647'
+    ..style.background = 'rgba(10, 14, 20, 0.94)'
+    ..style.display = 'flex'
+    ..style.flexDirection = 'column'
+    ..style.alignItems = 'center'
+    ..style.justifyContent = 'center'
+    ..style.padding = '16px'
+    ..style.gap = '12px'
+    ..style.overflowY = 'auto';
+
+  final prompt = web.HTMLDivElement()
+    ..textContent = '${scanned.length} of $targetCount scanned'
+    ..style.color = '#ffffff'
+    ..style.fontFamily = 'sans-serif'
+    ..style.fontSize = '18px'
+    ..style.fontWeight = '700'
+    ..style.textAlign = 'center';
+
+  final ack = web.HTMLDivElement()
+    ..textContent = 'Centre one QR label inside the box and hold steady'
+    ..style.color = '#93c5fd'
+    ..style.fontFamily = 'sans-serif'
+    ..style.fontSize = '14px'
+    ..style.fontWeight = '600'
+    ..style.textAlign = 'center';
+
+  const cropFraction = 0.42;
+  final frameBox = web.HTMLDivElement()
+    ..style.position = 'relative'
+    ..style.width = 'min(92vw, 420px)'
+    ..style.aspectRatio = '4 / 3'
+    ..style.flexShrink = '0'
+    ..style.borderRadius = '16px'
+    ..style.overflow = 'hidden'
+    ..style.border = '2px solid rgba(56, 189, 248, 0.85)'
+    ..style.background = '#000000';
+
+  final video = web.HTMLVideoElement()
+    ..autoplay = true
+    ..muted = true
+    ..style.width = '100%'
+    ..style.height = '100%'
+    ..style.objectFit = 'contain';
+  video.setAttribute('playsinline', 'true');
+  video.srcObject = stream;
+
+  final guide = web.HTMLDivElement()
+    ..style.position = 'absolute'
+    ..style.left = '${(1 - cropFraction) * 50}%'
+    ..style.top = '${(1 - cropFraction) * 50}%'
+    ..style.width = '${cropFraction * 100}%'
+    ..style.height = '${cropFraction * 100}%'
+    ..style.boxSizing = 'border-box'
+    ..style.border = '2px dashed rgba(255, 255, 255, 0.85)'
+    ..style.borderRadius = '12px'
+    ..style.pointerEvents = 'none';
+
+  frameBox.append(video);
+  frameBox.append(guide);
+
+  final actions = web.HTMLDivElement()
+    ..style.display = 'flex'
+    ..style.gap = '12px'
+    ..style.flexWrap = 'wrap'
+    ..style.justifyContent = 'center';
+
+  final doneBtn = web.HTMLButtonElement()
+    ..textContent = 'Done (${scanned.length})'
+    ..style.padding = '10px 18px'
+    ..style.borderRadius = '10px'
+    ..style.border = 'none'
+    ..style.background = '#0d9488'
+    ..style.color = '#ffffff'
+    ..style.fontSize = '14px'
+    ..style.fontWeight = '700'
+    ..style.cursor = 'pointer';
+
+  final cancelBtn = web.HTMLButtonElement()
+    ..textContent = 'Cancel'
+    ..style.padding = '10px 18px'
+    ..style.borderRadius = '10px'
+    ..style.border = '1px solid rgba(255,255,255,0.35)'
+    ..style.background = 'rgba(255,255,255,0.12)'
+    ..style.color = '#ffffff'
+    ..style.fontSize = '14px'
+    ..style.fontWeight = '600'
+    ..style.cursor = 'pointer';
+
+  actions.append(doneBtn);
+  actions.append(cancelBtn);
+  overlay.append(prompt);
+  overlay.append(ack);
+  overlay.append(frameBox);
+  overlay.append(actions);
+  body.append(overlay);
+
+  final completer = Completer<List<String>>();
+  Timer? scanTimer;
+  var decodingFrame = false;
+  String? previousFrameId;
+
+  void finish(List<String> result) {
+    scanTimer?.cancel();
+    if (!completer.isCompleted) {
+      completer.complete(List<String>.of(result));
+    }
+  }
+
+  final onDone = ((web.Event _) => finish(scanned)).toJS;
+  final onCancel = ((web.Event _) => finish(initialScanned)).toJS;
+  doneBtn.addEventListener('click', onDone);
+  cancelBtn.addEventListener('click', onCancel);
+
+  void accept(String id) {
+    if (seen.contains(id)) {
+      ack.textContent = 'Already scanned $id (counted once)';
+      ack.style.color = '#fbbf24';
+    } else if (acceptsDevice?.call(id) == false) {
+      ack.textContent = '$id is not eligible for this list';
+      ack.style.color = '#fbbf24';
+    } else {
+      seen.add(id);
+      scanned.add(id);
+      prompt.textContent = '${scanned.length} of $targetCount scanned';
+      doneBtn.textContent = 'Done (${scanned.length})';
+      ack.textContent = 'Accepted $id (${scanned.length} of $targetCount)';
+      ack.style.color = '#4ade80';
+      try {
+        web.window.navigator.vibrate(55.toJS);
+      } catch (_) {}
+      final context = audio;
+      if (context != null && context.state == 'running') {
+        try {
+          final tone = context.createOscillator();
+          final volume = context.createGain();
+          tone.frequency.value = 880;
+          volume.gain.value = 0.15;
+          tone.connect(volume);
+          volume.connect(context.destination);
+          tone.start();
+          tone.stop(context.currentTime + 0.12);
+        } catch (_) {}
+      }
+    }
+  }
+
+  try {
+    await video.play().toDart;
+    scanTimer = Timer.periodic(const Duration(milliseconds: 160), (_) async {
+      if (completer.isCompleted ||
+          decodingFrame ||
+          scanned.length >= targetCount) return;
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
+      final aspectRatio = video.videoWidth / video.videoHeight;
+      frameBox.style
+        ..aspectRatio = '$aspectRatio'
+        ..width = 'min(92vw, 420px, calc(44dvh * $aspectRatio))';
+      decodingFrame = true;
+      try {
+        // Decode only the pixels shown inside the guide, including on browsers
+        // that lack BarcodeDetector. Never fall back to the full camera frame.
+        final canvas = _renderVideoCrop(video,
+            cropFraction: cropFraction, maxDimension: 640);
+        if (canvas == null) return;
+        String? raw;
+        if (detector != null) {
+          final codes = await detector
+              .detect(canvas)
+              .toDart
+              .then((matches) => matches.toDart, onError: (_) => <_Code>[]);
+          if (codes.length > 1) {
+            previousFrameId = null;
+            ack.textContent = 'Move closer so only one label is inside the box';
+            ack.style.color = '#fbbf24';
+            return;
+          }
+          if (codes.length == 1) {
+            final bounds = codes.single.boundingBox;
+            if (equipmentQrIsCentered(
+              (bounds.x + bounds.width / 2) / canvas.width,
+              (bounds.y + bounds.height / 2) / canvas.height,
+            )) {
+              raw = codes.single.rawValue;
+            }
+          }
+        }
+        raw ??= _decodeCanvasWithJsQr(canvas, requireCenter: true);
+        final id = raw == null ? null : _matchCodes([raw])?.deviceId;
+        if (id != null && id == previousFrameId && !completer.isCompleted) {
+          accept(id);
+        }
+        previousFrameId = id;
+      } catch (_) {
+        previousFrameId = null;
+      } finally {
+        decodingFrame = false;
+      }
+    });
+    return await completer.future;
+  } catch (_) {
+    return List<String>.from(scanned);
+  } finally {
+    scanTimer?.cancel();
+    doneBtn.removeEventListener('click', onDone);
+    cancelBtn.removeEventListener('click', onCancel);
+    final tracks = stream.getTracks().toDart;
+    for (final track in tracks) {
+      track.stop();
+    }
+    overlay.remove();
+    if (audio != null) {
+      unawaited(audio.close().toDart.then<void>((_) {}, onError: (_) {}));
+    }
+  }
 }
