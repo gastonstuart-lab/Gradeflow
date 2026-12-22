@@ -464,6 +464,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'phone custody error banner stays visible without scrolling after scanning 10 items',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final tenIds = [
+      for (var i = 4; i <= 13; i++) 'IPAD-${i.toString().padLeft(2, '0')}',
+    ];
+    const booking = SharedEquipmentBooking(
+      id: 'phone-10-error',
+      date: '2026-12-22',
+      periods: [8],
+      quantities: SharedEquipmentCounts(ipad: 10, laptop: 0),
+      status: 'reserved',
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: EquipmentCustodyDialog(
+          booking: booking,
+          openPeriod: 7,
+          onScanBatch: (_, __) async => tenIds,
+          onSubmit: (_, __) async => throw const SharedEquipmentFailure(
+            'denied',
+            'Pick up during a reserved open school period.',
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Scan labels'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm pickup (10)'));
+    await tester.pumpAndSettle();
+
+    final errorFinder =
+        find.text('Pick up during a reserved open school period.');
+    expect(errorFinder, findsOneWidget);
+    final rect = tester.getRect(errorFinder);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(844));
+    expect(tester.takeException(), isNull);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {

@@ -540,7 +540,9 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
       }
       if (c.action === "pickup" || c.action === "assign" || c.action === "return") {
         const updated = await changeCustody({tx,root,configRef,config:config!,bookingRef,
-          booking:bookingSnap.data(),receipt,digest,uid,command:c,now:clock()});
+          booking:bookingSnap.data(),receipt,digest,uid,command:c,now:clock(),
+          remainingForPeriod: async (day, p) =>
+            remainingEquipment(physicalSlot((await tx.get(ledger(day, p))).data(), day, p))});
         return {booking:updated as Booking,replayed:false};
       }
       let booking:Booking;
