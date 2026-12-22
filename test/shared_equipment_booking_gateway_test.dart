@@ -812,6 +812,93 @@ void main() {
     expect(find.text('Booking reserved'), findsOneWidget);
   });
 
+  testWidgets('expired default P1 is omitted when reserving P2', (tester) async {
+    final reservedCommands = <Map<String, dynamic>>[];
+    final gateway = IsolatedEquipmentBookingAdapter(
+      schoolKey: 'pilot-school',
+      request: (command) async {
+        if (command['action'] == 'reserve') {
+          reservedCommands.add(Map<String, dynamic>.from(command));
+          return {
+            'replayed': false,
+            'booking': {
+              'id': 'bk-p2',
+              'teacherId': 't1',
+              'classId': command['classId'],
+              'date': command['date'],
+              'periods': command['periods'],
+              'quantities': command['quantities'],
+              'status': 'reserved',
+            },
+          };
+        }
+        return {
+          'date': '2026-12-22',
+          'schoolToday': '2026-12-22',
+          'schoolMinute': 530,
+          'bookingOpen': true,
+          'slots': [
+            {
+              'period': 1,
+              'startMinute': 480,
+              'endMinute': 530,
+              'remaining': {'ipad': 3, 'laptop': 0},
+            },
+            {
+              'period': 2,
+              'startMinute': 540,
+              'endMinute': 590,
+              'remaining': {'ipad': 3, 'laptop': 0},
+            },
+          ],
+          'bookings': [],
+          'lessons': [
+            {'period': 1, 'classId': 'cls-1', 'label': '7A · Math'},
+            {'period': 2, 'classId': 'cls-2', 'label': '9B · Science'},
+          ],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedEquipmentPilot(
+          date: '2026-12-22',
+          period: 1,
+          authenticatedGateway: gateway,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final p1 = find.widgetWithText(
+      FilterChip,
+      'P1 (08:00–08:50) · Ended · 3 iPad · 0 laptop',
+    );
+    expect(tester.widget<FilterChip>(p1).onSelected, isNull);
+    expect(tester.widget<FilterChip>(p1).selected, isFalse);
+    expect(find.textContaining('7A · Math'), findsNothing);
+    final reserve = find.ancestor(
+      of: find.text('Reserve devices'),
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    );
+    expect(tester.widget<ButtonStyleButton>(reserve).enabled, isFalse);
+
+    await tester.tap(
+      find.widgetWithText(FilterChip, 'P2 (09:00–09:50) · 3 iPad · 0 laptop'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('P2 · 9B · Science'), findsOneWidget);
+    expect(find.textContaining('7A · Math'), findsNothing);
+
+    await tester.ensureVisible(reserve);
+    await tester.tap(reserve);
+    await tester.pumpAndSettle();
+    expect(reservedCommands, hasLength(1));
+    expect(reservedCommands.single['periods'], [2]);
+    expect(reservedCommands.single['classId'], 'cls-2');
+    expect(reservedCommands.single['periodClasses'], {'2': 'cls-2'});
+  });
+
   testWidgets('teacher with no classes can book equipment by date, period, and quantity',
       (tester) async {
     final reservedCommands = <Map<String, dynamic>>[];

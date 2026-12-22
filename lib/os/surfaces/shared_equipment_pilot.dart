@@ -141,12 +141,29 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
     if (name != 'equipment-admin') await refresh();
   }
 
+  bool _periodHasEnded(SharedEquipmentDay snapshot, SharedEquipmentSlot slot) {
+    final schoolMinute = snapshot.schoolMinute;
+    final endMinute = slot.endMinute;
+    return (snapshot.schoolToday == null ||
+            snapshot.schoolToday == snapshot.date) &&
+        schoolMinute != null &&
+        endMinute != null &&
+        schoolMinute >= endMinute;
+  }
+
   Future<void> refresh() async {
     if (!mounted || busy || gateway == null) return;
     setState(() => busy = true);
     try {
       final next = await gateway!.loadDay(date: date);
-      if (mounted && next.date == date) setState(() => day = next);
+      if (mounted && next.date == date) {
+        setState(() {
+          day = next;
+          for (final slot in next.slots) {
+            if (_periodHasEnded(next, slot)) periods.remove(slot.period);
+          }
+        });
+      }
     } on SharedEquipmentFailure catch (e) {
       if (mounted) {
         setState(() {
@@ -730,14 +747,9 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                     for (final slot in currentDay.slots)
                       Builder(
                         builder: (context) {
-                          final isOpenNow = currentDay.openPeriod == slot.period;
-                          final isToday = currentDay.schoolToday == null ||
-                              currentDay.schoolToday == currentDay.date;
-                          final isEnded = !isOpenNow &&
-                              isToday &&
-                              currentDay.schoolMinute != null &&
-                              slot.endMinute != null &&
-                              currentDay.schoolMinute! >= slot.endMinute!;
+                          final isEnded = _periodHasEnded(currentDay, slot);
+                          final isOpenNow =
+                              !isEnded && currentDay.openPeriod == slot.period;
                           final range = slot.timeRangeLabel;
                           final periodHeader = range == null
                               ? 'P${slot.period}'
@@ -755,7 +767,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                             label: Text(
                               '$periodHeader$statusSuffix · $countsLabel',
                             ),
-                            selected: !isEnded && periods.contains(slot.period),
+                            selected: periods.contains(slot.period),
                             side: isOpenNow
                                 ? const BorderSide(
                                     color: OSColors.green,
