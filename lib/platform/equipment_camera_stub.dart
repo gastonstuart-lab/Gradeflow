@@ -8,5 +8,6 @@ Future<String?> readEquipmentLabel() async => null;
 Future<List<String>> scanEquipmentLabelsBatch({
   required int targetCount,
   List<String> initialScanned = const [],
+  bool Function(String id)? acceptsDevice,
 }) async =>
-    List<String>.from(initialScanned);
+    throw UnsupportedError('Camera scanning is unavailable');

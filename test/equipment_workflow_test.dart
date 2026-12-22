@@ -78,6 +78,14 @@ class _PreviewRoster extends StudentService {
 }
 
 void main() {
+  test('camera guide rejects QR centres near neighbouring label edges', () {
+    expect(equipmentQrIsCentered(0.5, 0.5), isTrue);
+    expect(equipmentQrIsCentered(0.24, 0.5), isFalse);
+    expect(equipmentQrIsCentered(0.76, 0.5), isFalse);
+    expect(equipmentQrIsCentered(0.5, 0.24), isFalse);
+    expect(equipmentQrIsCentered(0.5, 0.76), isFalse);
+  });
+
   for (final code in ['IPAD-01', 'GF-EQ:IPAD-01']) {
     testWidgets('custody dialog submits pickup for $code', (tester) async {
       const booking = SharedEquipmentBooking(
@@ -184,6 +192,8 @@ void main() {
 
     expect(find.text('Scan label'), findsNothing);
     expect(find.text('iPad 01'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'iPad 01'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
@@ -328,6 +338,131 @@ void main() {
       });
     });
   }
+
+  testWidgets('phone custody records deliberate IDs and retries only failed returns',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const ids = ['IPAD-2', 'IPAD-10', 'rack-A'];
+    const quantities = SharedEquipmentCounts(ipad: 3, laptop: 0);
+    final returned = <String>{};
+    final attemptedReturns = <(String, String, String)>[];
+    Map<String, dynamic>? pickup;
+    var scanningReturn = false;
+    SharedEquipmentBooking? finished;
+    SharedEquipmentBooking booking(String status) => SharedEquipmentBooking(
+          id: 'phone-booking',
+          date: '2026-12-22',
+          periods: const [1],
+          quantities: quantities,
+          status: status,
+          custodyItems: pickup == null
+              ? const []
+              : [
+                  for (final id in ids.reversed)
+                    SharedEquipmentCustodyItem(
+                      deviceId: id,
+                      type: 'ipad',
+                      state: returned.contains(id) ? 'returned' : 'collected',
+                      segment: 1,
+                    ),
+                ],
+        );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              finished = await showDialog<SharedEquipmentBooking>(
+                context: context,
+                builder: (_) => EquipmentCustodyDialog(
+                  booking: booking('reserved'),
+                  openPeriod: 1,
+                  onScanBatch: (target, initial) async {
+                    expect(target, 3);
+                    return scanningReturn
+                        ? ['NEIGHBOUR', 'IPAD-10', 'rack-A', 'IPAD-2', 'IPAD-2']
+                        : ['IPAD-10', 'IPAD-2', 'IPAD-2'];
+                  },
+                  onSubmit: (command, operationId) async {
+                    if (command['action'] == 'pickup') {
+                      pickup = command;
+                      scanningReturn = true;
+                      return booking('collected');
+                    }
+                    final id = command['deviceId'] as String;
+                    attemptedReturns.add(
+                      (id, command['condition'] as String, operationId),
+                    );
+                    if (id == 'IPAD-10' &&
+                        attemptedReturns.where((entry) => entry.$1 == id).length == 1) {
+                      throw StateError('Lost confirmation');
+                    }
+                    returned.add(id);
+                    return booking(returned.length == 3 ? 'completed' : 'collected');
+                  },
+                ),
+              );
+            },
+            child: const Text('Open phone custody'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open phone custody'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use suggested'), findsNothing);
+    await tester.tap(find.text('Scan labels'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 3 scanned'), findsOneWidget);
+    final field = find.byType(TextField);
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'GF-EQ:rack-A');
+    await tester.tap(find.text('Confirm pickup (2)'));
+    await tester.pumpAndSettle();
+    expect(pickup, isNull);
+
+    final add = find.widgetWithText(FilledButton, 'Add');
+    // FilledButton.tonal uses the same button class.
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm pickup (3)'));
+    await tester.pumpAndSettle();
+    expect(pickup?['deviceIds'], ids);
+    expect(tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Return'),
+    ).selected, isTrue);
+    expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+    expect(attemptedReturns, isEmpty);
+
+    await tester.tap(find.text('Scan labels'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm return (3)'), findsOneWidget);
+    final damaged = find.byKey(const ValueKey('return-condition-IPAD-10'));
+    await tester.ensureVisible(damaged);
+    await tester.tap(damaged);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Damaged').last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Confirm return (3)'));
+    await tester.pumpAndSettle();
+    expect(attemptedReturns.map((record) => record.$1), ids);
+    expect(attemptedReturns.map((record) => record.$2), ['good', 'damaged', 'good']);
+    expect(find.text('Confirm return (1)'), findsOneWidget);
+
+    await tester.tap(find.text('Confirm return (1)'));
+    await tester.pumpAndSettle();
+    expect(attemptedReturns, hasLength(4));
+    expect(attemptedReturns.last, attemptedReturns[1]);
+    expect(finished?.status, 'completed');
+    expect(tester.takeException(), isNull);
+  });
 
   TestWidgetsFlutterBinding.ensureInitialized();
 

@@ -297,14 +297,15 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         booking: booking,
         slots: day?.slots ?? const [],
         openPeriod: day?.openPeriod,
-        suggestedDeviceIds: day?.suggestedDeviceIds ?? const [],
-        suggestedDeviceTypes: day?.suggestedDeviceTypes ?? const {},
-        recentReturnDeviceIds: day?.recentReturnDeviceIds ?? const [],
         onSubmit: (command, operationId) =>
             gateway!.changeCustody(command, operationId: operationId),
       ),
     );
-    if (!mounted || result == null) return;
+    if (!mounted) return;
+    if (result == null) {
+      await refresh();
+      return;
+    }
     if (result is SharedEquipmentBooking) {
       setState(() {
         message = 'Device update confirmed · ${result.status}';

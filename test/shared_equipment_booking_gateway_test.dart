@@ -150,25 +150,6 @@ void main() {
     expect(picks(null, []), isEmpty);
   });
 
-  testWidgets('one suggestion control selects only booked inventory types', (tester) async {
-    const booking = SharedEquipmentBooking(
-      id: 'only-laptops', date: '2026-12-10', periods: [3],
-      quantities: SharedEquipmentCounts(ipad:0,laptop:2), status:'reserved');
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(
-      body: EquipmentCustodyDialog(
-        booking:booking, openPeriod:3,
-        suggestedDeviceIds:['TABLET','LAP-1','LAP-2'],
-        suggestedDeviceTypes:{'TABLET':'ipad','LAP-1':'laptop','LAP-2':'laptop'},
-      ),
-    )));
-    await tester.pumpAndSettle();
-    expect(find.text('Use suggested'), findsOneWidget);
-    expect(find.text('TABLET'), findsNothing);
-    await tester.tap(find.text('Use suggested'));
-    await tester.pumpAndSettle();
-    expect(find.text('2 of 2 scanned'), findsOneWidget);
-  });
-
   test('reserve sends a stable operation ID and mixed period quantities', () async {
     final sent = <Map<String, dynamic>>[];
     final gateway = IsolatedEquipmentBookingAdapter(
@@ -677,8 +658,9 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Return'));
-    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Return'),
+    ).selected, isTrue);
     expect(find.text('Charging slot'), findsNothing);
 
     await tester.enterText(

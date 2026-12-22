@@ -16,9 +16,6 @@ class EquipmentCustodyDialog extends StatefulWidget {
     this.onSubmit,
     this.slots = const [],
     this.openPeriod,
-    this.suggestedDeviceIds = const [],
-    this.suggestedDeviceTypes = const {},
-    this.recentReturnDeviceIds = const [],
   });
 
   final SharedEquipmentBooking booking;
@@ -33,9 +30,6 @@ class EquipmentCustodyDialog extends StatefulWidget {
   )? onSubmit;
   final List<SharedEquipmentSlot> slots;
   final int? openPeriod;
-  final List<String> suggestedDeviceIds;
-  final Map<String, String> suggestedDeviceTypes;
-  final List<String> recentReturnDeviceIds;
 
   @override
   State<EquipmentCustodyDialog> createState() => _EquipmentCustodyDialogState();
@@ -48,9 +42,44 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   String? ackMessage;
   String? rejectedDeviceId;
   String? student;
+  String? _deviceSelection;
+  String? get _enteredId => _deviceSelection ?? resourceId(device.text);
   bool scanning = false;
   bool submitting = false;
-  final List<String> scannedBatch = [];
+  final _pickupIds = <String>[];
+  final _returnIds = <String>[];
+  final _returnConditions = <String, String>{};
+  final _returnOperations = <String, String>{};
+  final _returnFailures = <String, String>{};
+  SharedEquipmentBooking? _updatedBooking;
+  SharedEquipmentBooking get _booking => _updatedBooking ?? widget.booking;
+  List<String> get scannedBatch => action == 'return' ? _returnIds : _pickupIds;
+  static final _deviceParts = RegExp(r'[0-9]+|[^0-9]+');
+
+  @override
+  void initState() {
+    super.initState();
+    if (_heldItems.isNotEmpty && _remainingToCollect == 0) action = 'return';
+  }
+
+  int _compareIds(String left, String right) {
+    final a = _deviceParts.allMatches(left.toUpperCase()).iterator;
+    final b = _deviceParts.allMatches(right.toUpperCase()).iterator;
+    while (a.moveNext()) {
+      if (!b.moveNext()) return 1;
+      final x = a.current.group(0)!;
+      final y = b.current.group(0)!;
+      final numX = BigInt.tryParse(x);
+      final numY = BigInt.tryParse(y);
+      final order =
+          numX != null && numY != null ? numX.compareTo(numY) : x.compareTo(y);
+      if (order != 0) return order;
+    }
+    return b.moveNext() ? -1 : left.compareTo(right);
+  }
+
+  List<String> get _orderedIds => scannedBatch.toList()..sort(_compareIds);
+  bool get _editable => !scanning && !submitting;
   String? _pendingOperationId;
 
   @override
@@ -59,18 +88,20 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
     super.dispose();
   }
 
+  bool _validDeviceId(String id) =>
+      RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id) &&
+      !['constructor', 'prototype', '__proto__'].contains(id);
+
   String? resourceId(String raw) {
+    if (_heldItems.any((item) => item.deviceId == raw.trim()))
+      return raw.trim();
     final trimmed = raw.trim();
     // Existing device aliases remain supported. A resource can also have any
     // server-valid stable hardware ID, not just the original device prefixes.
     final parsed = parseEquipmentQrPayload(trimmed);
-    final candidate = trimmed.startsWith('GF-EQ:')
-        ? trimmed.substring(6)
-        : parsed ?? trimmed.toUpperCase();
-    return RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(candidate) &&
-            !['constructor', 'prototype', '__proto__'].contains(candidate)
-        ? candidate
-        : null;
+    final candidate =
+        trimmed.startsWith('GF-EQ:') ? trimmed.substring(6) : parsed ?? trimmed;
+    return _validDeviceId(candidate) ? candidate : null;
   }
 
   String _messageForFailure(EquipmentLabelScanResult result) {
@@ -101,21 +132,35 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   }
 
   int get _remainingToCollect {
-    final byType = remainingEquipmentPickupByType(widget.booking, widget.openPeriod);
+    final byType = remainingEquipmentPickupByType(_booking, widget.openPeriod);
     if (byType != null) return byType.values.fold(0, (sum, n) => sum + n);
-    final activeCount = widget.booking.custodyItems
-        .where((i) => i.state != 'returned')
-        .length;
-    final rem = _totalRequested - activeCount;
-    return rem > 0 ? rem : _totalRequested;
+    if (_booking.status == 'completed') return 0;
+    final remaining = _totalRequested - _heldItems.length;
+    return remaining > 0 ? remaining : 0;
   }
 
-  bool get _isBatchMode => action == 'pickup' && _remainingToCollect > 1;
+  bool get _isBatchMode =>
+      (action == 'pickup' && _remainingToCollect > 1) ||
+      (action == 'return' && (_heldItems.length > 1 || _returnIds.isNotEmpty));
+
+  int get _scanTarget =>
+      action == 'return' ? _heldItems.length : _remainingToCollect;
+
+  bool _canQueue(String id) {
+    final held = _heldItems.any((item) => item.deviceId == id);
+    return action == 'return' ? held : !held;
+  }
 
   void _addToBatch(String raw) {
     final id = resourceId(raw);
     if (id == null) {
       setState(() => feedback = 'Enter or scan a valid device code.');
+      return;
+    }
+    if (!_canQueue(id)) {
+      setState(() => feedback = action == 'return'
+          ? '$id is not in this booking’s custody.'
+          : '$id is already in this booking’s custody.');
       return;
     }
     if (scannedBatch.contains(id)) {
@@ -125,13 +170,18 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
       });
       return;
     }
+    if (scannedBatch.length >= _scanTarget) {
+      setState(() => feedback = 'The device list is full.');
+      return;
+    }
     setState(() {
       scannedBatch.add(id);
       _pendingOperationId = null;
       rejectedDeviceId = null;
       feedback = null;
-      ackMessage = 'Accepted $id (${scannedBatch.length} of $_remainingToCollect)';
+      ackMessage = 'Accepted $id (${scannedBatch.length} of $_scanTarget)';
       device.clear();
+      _deviceSelection = null;
     });
   }
 
@@ -143,23 +193,41 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
       ackMessage = null;
     });
     try {
-      if (_isBatchMode) {
+      if (_scanTarget > 0 && widget.onScanLabel == null) {
+        if (scannedBatch.length >= _scanTarget) return;
         final before = scannedBatch.length;
+        final existing = scannedBatch.toList();
+        final target = _scanTarget;
         final updated = await (widget.onScanBatch ??
             (target, initial) => scanEquipmentLabelsBatch(
                   targetCount: target,
                   initialScanned: initial,
-                ))(_remainingToCollect, scannedBatch);
+                  acceptsDevice: _canQueue,
+                ))(target, existing);
         if (!mounted) return;
         final unique = <String>[];
         final seen = <String>{};
-        for (final raw in updated) {
-          final id = resourceId(raw);
-          if (id != null && seen.add(id)) unique.add(id);
+        for (final id in [...existing, ...updated]) {
+          if (unique.length >= target) break;
+          if (_validDeviceId(id) && _canQueue(id) && seen.add(id)) {
+            unique.add(id);
+          }
+        }
+        if (!_isBatchMode && unique.isNotEmpty) {
+          final id = unique.single;
+          setState(() {
+            if (_enteredId != id) _pendingOperationId = null;
+            device.text = id;
+            _deviceSelection = id;
+          });
+          return;
         }
         setState(() {
           if (unique.length != scannedBatch.length ||
-              !unique.asMap().entries.every((e) => scannedBatch[e.key] == e.value)) {
+              !unique
+                  .asMap()
+                  .entries
+                  .every((e) => scannedBatch[e.key] == e.value)) {
             _pendingOperationId = null;
             rejectedDeviceId = null;
           }
@@ -168,7 +236,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
             ..addAll(unique);
           if (unique.length > before) {
             ackMessage =
-                'Accepted ${unique.length - before} label(s) (${unique.length} of $_remainingToCollect).';
+                'Accepted ${unique.length - before} label(s) (${unique.length} of $target).';
           }
         });
         return;
@@ -179,12 +247,17 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
         setState(() => feedback = _messageForFailure(result));
         return;
       }
-      final id = resourceId(result.rawValue ?? result.deviceId ?? '');
-      if (id == null || id.isEmpty) {
+      final id = result.deviceId;
+      if (_isBatchMode && id != null && _validDeviceId(id)) {
+        _addToBatch(id);
+        return;
+      }
+      if (id == null || !_validDeviceId(id)) {
         setState(() => feedback =
             'QR code decoded, but no valid device code was found. Tap Scan label to retry or enter the device code.');
         return;
       }
+      if (_enteredId != id) _pendingOperationId = null;
       device.value = TextEditingValue(
         text: id,
         selection: TextSelection.collapsed(offset: id.length),
@@ -194,11 +267,15 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
             'Could not update the device field. Tap Scan label to retry or enter the device code.');
         return;
       }
-      setState(() => feedback = null);
+      setState(() {
+        _deviceSelection = id;
+        feedback = null;
+      });
     } catch (_) {
       if (mounted) {
         setState(
-          () => feedback = 'Camera scanning unavailable. Enter the device code.',
+          () =>
+              feedback = 'Camera scanning unavailable. Enter the device code.',
         );
       }
     } finally {
@@ -208,17 +285,17 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
     }
   }
 
-  List<SharedEquipmentCustodyItem> get _heldItems => widget.booking.custodyItems
-      .where((item) => item.state != 'returned')
-      .toList(growable: false);
+  List<SharedEquipmentCustodyItem> get _heldItems =>
+      _booking.custodyItems.where((item) => item.state != 'returned').toList()
+        ..sort((a, b) => _compareIds(a.deviceId, b.deviceId));
 
   SharedEquipmentCustodyItem? _matchedCustodyItem() {
-    final id = resourceId(device.text);
+    final id = _enteredId;
     if (id == null) return null;
-    for (final item in widget.booking.custodyItems) {
+    for (final item in _booking.custodyItems) {
       if (item.deviceId == id && item.state != 'returned') return item;
     }
-    for (final item in widget.booking.custodyItems) {
+    for (final item in _booking.custodyItems) {
       if (item.deviceId == id) return item;
     }
     return null;
@@ -236,31 +313,30 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   }
 
   Future<void> confirm() async {
-    if (submitting) return;
+    if (!_editable) return;
+    if (action == 'return' && _isBatchMode && widget.onSubmit != null) {
+      await _confirmReturns();
+      return;
+    }
     Map<String, dynamic> command;
-    if (_isBatchMode && scannedBatch.isNotEmpty) {
-      final typed = device.text.trim();
-      if (typed.isNotEmpty) {
-        final id = resourceId(typed);
-        if (id == null) {
-          setState(() => feedback = 'Enter or scan a valid device code.');
-          return;
-        }
-        if (!scannedBatch.contains(id)) {
-          scannedBatch.add(id);
-          _pendingOperationId = null;
-        }
-        device.clear();
+    if (action == 'pickup' && _isBatchMode && scannedBatch.isNotEmpty) {
+      if (device.text.trim().isNotEmpty) {
+        setState(() => feedback = 'Tap Add to include the manual device code.');
+        return;
       }
       command = <String, dynamic>{
         'action': 'pickup',
-        'deviceIds': List<String>.from(scannedBatch),
+        'deviceIds': _orderedIds,
         'bookingId': widget.booking.id,
       };
     } else {
-      final id = resourceId(device.text);
+      final id = _enteredId;
       if (id == null) {
         setState(() => feedback = 'Enter or scan the device code.');
+        return;
+      }
+      if (action == 'return' && _heldItems.isNotEmpty && !_canQueue(id)) {
+        setState(() => feedback = '$id is not in this booking’s custody.');
         return;
       }
       if (action == 'assign' &&
@@ -290,7 +366,20 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
     try {
       final updated = await widget.onSubmit!(command, _pendingOperationId!);
       if (!mounted) return;
-      Navigator.pop(context, updated);
+      if (action == 'pickup') {
+        setState(() {
+          _updatedBooking = updated;
+          _pickupIds.clear();
+          _clearEntry();
+          submitting = false;
+          if (_remainingToCollect == 0 && _heldItems.isNotEmpty) {
+            action = 'return';
+          }
+          ackMessage = 'Pickup confirmed.';
+        });
+      } else {
+        Navigator.pop(context, updated);
+      }
     } on SharedEquipmentFailure catch (e) {
       if (!mounted) return;
       final bad = scannedBatch.cast<String?>().firstWhere(
@@ -312,6 +401,75 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
     }
   }
 
+  void _clearEntry() {
+    device.clear();
+    _deviceSelection = null;
+    _pendingOperationId = null;
+    rejectedDeviceId = null;
+    feedback = null;
+    ackMessage = null;
+    condition = 'good';
+  }
+
+  Future<void> _confirmReturns() async {
+    if (device.text.trim().isNotEmpty) {
+      setState(() => feedback = 'Tap Add to include the manual device code.');
+      return;
+    }
+    if (_returnIds.isEmpty) {
+      setState(() => feedback = 'Scan or select the devices to return.');
+      return;
+    }
+
+    final ids = _orderedIds;
+    setState(() {
+      submitting = true;
+      feedback = null;
+      ackMessage = null;
+    });
+    for (final id in ids) {
+      try {
+        final operationId = _returnOperations.putIfAbsent(
+          id,
+          () => const Uuid().v4(),
+        );
+        final updated = await widget.onSubmit!(
+          {
+            'action': 'return',
+            'bookingId': widget.booking.id,
+            'deviceId': id,
+            'condition': _returnConditions[id] ?? 'good',
+          },
+          operationId,
+        );
+        if (!mounted) return;
+        setState(() {
+          _updatedBooking = updated;
+          _returnIds.remove(id);
+          _returnFailures.remove(id);
+          _returnOperations.remove(id);
+          _returnConditions.remove(id);
+        });
+      } catch (error) {
+        if (!mounted) return;
+        setState(() => _returnFailures[id] = error is SharedEquipmentFailure
+            ? error.message
+            : 'Return not confirmed. Retry this device.');
+      }
+    }
+    if (!mounted) return;
+    if (_returnFailures.isEmpty) {
+      Navigator.pop(context, _updatedBooking);
+      return;
+    }
+    setState(() {
+      submitting = false;
+      final remaining = _returnIds.length;
+      feedback =
+          '${ids.length - remaining} returned. $remaining need attention.';
+    });
+  }
+
   String? get _pickupWindowSummary {
     if (widget.slots.isEmpty) return null;
     final parts = <String>[];
@@ -327,7 +485,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
         'assign' =>
           'Optional: link an already collected device to a lead pupil for this lesson.',
         'return' =>
-          'Scan the device label, place it in its assigned slot, then confirm the return.',
+          'Scan or select devices, check their conditions, then confirm the return.',
         _ =>
           'Collect hardware into teacher custody at the cart (no pupil selection needed).',
       };
@@ -335,7 +493,8 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return AlertDialog(
+    final dialog = AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       title: const Text('Manage devices'),
       content: SizedBox(
         width: 440,
@@ -356,20 +515,14 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                     ChoiceChip(
                       label: Text(item.value),
                       selected: action == item.key,
-                      onSelected: (_) => setState(() {
-                        action = item.key;
-                        feedback = null;
-                        if (action != 'pickup' &&
-                            device.text.trim().isEmpty &&
-                            _heldItems.length == 1) {
-                          final only = _heldItems.first.deviceId;
-                          device.value = TextEditingValue(
-                            text: only,
-                            selection:
-                                TextSelection.collapsed(offset: only.length),
-                          );
-                        }
-                      }),
+                      onSelected: !_editable ||
+                              action == item.key ||
+                              (item.key == 'pickup' && _remainingToCollect == 0)
+                          ? null
+                          : (_) => setState(() {
+                                action = item.key;
+                                _clearEntry();
+                              }),
                     ),
                 ],
               ),
@@ -406,114 +559,26 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                   ),
                 ),
               ],
-              if (action == 'pickup' && widget.suggestedDeviceIds.isNotEmpty) ...[
+              if (action != 'assign' &&
+                  (action != 'pickup' || _remainingToCollect > 0)) ...[
                 const SizedBox(height: 8),
-                Builder(
-                  builder: (context) {
-                    final recentSet = widget.recentReturnDeviceIds.toSet();
-                    final typed = _isBatchMode ? resourceId(device.text) : null;
-                    final picks = selectSuggestedEquipmentIds(
-                      booking: widget.booking,
-                      openPeriod: widget.openPeriod,
-                      suggestedDeviceIds: widget.suggestedDeviceIds,
-                      suggestedDeviceTypes: widget.suggestedDeviceTypes,
-                      scannedDeviceIds: [
-                        ...scannedBatch,
-                        if (typed != null) typed,
-                      ],
-                    );
-                    final hasRecent = picks.any(recentSet.contains);
-                    if (picks.isEmpty) return const SizedBox.shrink();
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (hasRecent ? OSColors.amber : OSColors.cyan)
-                            .withValues(alpha: dark ? 0.12 : 0.08),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: (hasRecent ? OSColors.amber : OSColors.cyan)
-                              .withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  hasRecent
-                                      ? 'Suggested from cart (includes recently returned · may need charging):'
-                                      : 'Suggested from cart (stayed in cart):',
-                                  style: TextStyle(
-                                    color: OSColors.text(dark),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              if (_isBatchMode)
-                                TextButton(
-                                  onPressed: submitting
-                                      ? null
-                                      : () => setState(() {
-                                            for (final id in picks) {
-                                              if (!scannedBatch.contains(id)) {
-                                                scannedBatch.add(id);
-                                              }
-                                            }
-                                            _pendingOperationId = null;
-                                            ackMessage =
-                                                'Selected ${picks.length} suggested device(s) (${scannedBatch.length} of $_remainingToCollect).';
-                                          }),
-                                  child: const Text('Use suggested'),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              for (final id in picks)
-                                ActionChip(
-                                  label: Text(
-                                    '${_formatDeviceLabel(id)}${recentSet.contains(id) ? ' · recent return' : ''}',
-                                  ),
-                                  onPressed: submitting
-                                      ? null
-                                      : () {
-                                          if (_isBatchMode) {
-                                            _addToBatch(id);
-                                          } else {
-                                            setState(() {
-                                              device.value = TextEditingValue(
-                                                text: id,
-                                                selection:
-                                                    TextSelection.collapsed(
-                                                  offset: id.length,
-                                                ),
-                                              );
-                                              feedback = null;
-                                            });
-                                          }
-                                        },
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: (scanning || submitting) ? null : scan,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: Text(
+                      scanning
+                          ? 'Scanning...'
+                          : (_isBatchMode ? 'Scan labels' : 'Scan label'),
+                    ),
+                  ),
                 ),
               ],
-              if (_isBatchMode) ...[
+              if (_isBatchMode && action == 'pickup') ...[
                 const SizedBox(height: 10),
                 Text(
-                  '${scannedBatch.length} of $_remainingToCollect scanned',
+                  '${scannedBatch.length} of $_scanTarget scanned',
                   style: TextStyle(
                     color: OSColors.text(dark),
                     fontSize: 13.5,
@@ -526,7 +591,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final id in scannedBatch)
+                      for (final id in _orderedIds)
                         InputChip(
                           label: Text(_formatDeviceLabel(id)),
                           backgroundColor: id == rejectedDeviceId
@@ -535,7 +600,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                           side: id == rejectedDeviceId
                               ? const BorderSide(color: OSColors.coral)
                               : null,
-                          onDeleted: submitting
+                          onDeleted: !_editable
                               ? null
                               : () => setState(() {
                                     scannedBatch.remove(id);
@@ -569,16 +634,30 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                     for (final held in _heldItems)
                       ChoiceChip(
                         label: Text(_formatDeviceLabel(held.deviceId)),
-                        selected: resourceId(device.text) == held.deviceId,
-                        onSelected: (_) => setState(() {
-                          device.value = TextEditingValue(
-                            text: held.deviceId,
-                            selection: TextSelection.collapsed(
-                              offset: held.deviceId.length,
-                            ),
-                          );
-                          feedback = null;
-                        }),
+                        selected: _isBatchMode
+                            ? _returnIds.contains(held.deviceId)
+                            : _enteredId == held.deviceId,
+                        onSelected: !_editable ||
+                                _returnOperations.containsKey(held.deviceId)
+                            ? null
+                            : (selected) {
+                                if (_isBatchMode && selected) {
+                                  _addToBatch('GF-EQ:${held.deviceId}');
+                                } else {
+                                  setState(() {
+                                    if (_isBatchMode) {
+                                      _returnIds.remove(held.deviceId);
+                                      _returnConditions.remove(held.deviceId);
+                                    } else {
+                                      _clearEntry();
+                                      if (selected) {
+                                        device.text = held.deviceId;
+                                        _deviceSelection = held.deviceId;
+                                      }
+                                    }
+                                  });
+                                }
+                              },
                       ),
                   ],
                 ),
@@ -589,7 +668,11 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                   Expanded(
                     child: TextField(
                       controller: device,
-                      onChanged: (_) => setState(() {}),
+                      enabled: _editable,
+                      onChanged: (_) => setState(() {
+                        _deviceSelection = null;
+                        _pendingOperationId = null;
+                      }),
                       onSubmitted: _isBatchMode ? _addToBatch : null,
                       decoration: InputDecoration(
                         labelText: _isBatchMode
@@ -602,29 +685,13 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                   if (_isBatchMode) ...[
                     const SizedBox(width: 8),
                     FilledButton.tonal(
-                      onPressed: submitting
-                          ? null
-                          : () => _addToBatch(device.text),
+                      onPressed:
+                          !_editable ? null : () => _addToBatch(device.text),
                       child: const Text('Add'),
                     ),
                   ],
                 ],
               ),
-              if (action == 'pickup' || _heldItems.isEmpty) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: (scanning || submitting) ? null : scan,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: Text(
-                      scanning
-                          ? 'Scanning...'
-                          : (_isBatchMode ? 'Scan labels' : 'Scan label'),
-                    ),
-                  ),
-                ),
-              ],
               if (ackMessage != null) ...[
                 const SizedBox(height: 8),
                 Container(
@@ -667,10 +734,24 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                       for (final s in widget.booking.roster)
                         DropdownMenuItem(value: s.id, child: Text(s.label)),
                     ],
-                    onChanged: (value) => setState(() => student = value),
+                    onChanged: !_editable
+                        ? null
+                        : (value) => setState(() {
+                              student = value;
+                              _pendingOperationId = null;
+                            }),
                   ),
               ],
-              if (action == 'return') ...[
+              if (action == 'return' && _isBatchMode) ...[
+                const SizedBox(height: 12),
+                Text(
+                    '${_returnIds.length} of ${_heldItems.length} selected for return'),
+                for (final id in _orderedIds) ...[
+                  const SizedBox(height: 8),
+                  _returnDeviceRow(id),
+                ],
+              ],
+              if (action == 'return' && !_isBatchMode) ...[
                 if (_matchedCustodyItem()?.assignedSlot != null) ...[
                   const SizedBox(height: 12),
                   Builder(
@@ -682,7 +763,8 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: OSColors.cyan.withValues(alpha: dark ? 0.14 : 0.10),
+                          color: OSColors.cyan
+                              .withValues(alpha: dark ? 0.14 : 0.10),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: OSColors.cyan.withValues(alpha: 0.45),
@@ -734,7 +816,12 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                           child: Text('Locked'),
                         ),
                       ],
-                      onChanged: (v) => setState(() => condition = v!),
+                      onChanged: !_editable
+                          ? null
+                          : (v) => setState(() {
+                                condition = v!;
+                                _pendingOperationId = null;
+                              }),
                     ),
                   ),
                 ),
@@ -763,21 +850,59 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: submitting ? null : () => Navigator.pop(context),
+          onPressed:
+              !_editable ? null : () => Navigator.pop(context, _updatedBooking),
           child: const Text('Close'),
         ),
         FilledButton(
-          onPressed: submitting ? null : confirm,
+          onPressed:
+              !_editable || (action == 'pickup' && _remainingToCollect == 0)
+                  ? null
+                  : confirm,
           child: Text(
             submitting
                 ? 'Confirming...'
                 : action == 'return'
-                    ? 'Confirm return'
+                    ? (_isBatchMode && _returnIds.isNotEmpty
+                        ? 'Confirm return (${_returnIds.length})'
+                        : 'Confirm return')
                     : (_isBatchMode && scannedBatch.isNotEmpty)
                         ? 'Confirm pickup (${scannedBatch.length})'
                         : 'Confirm',
           ),
         ),
+      ],
+    );
+    return PopScope(canPop: _editable, child: dialog);
+  }
+
+  Widget _returnDeviceRow(String id) {
+    final item = _heldItems.where((held) => held.deviceId == id).firstOrNull;
+    final slot = item?.assignedSlot;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey('return-condition-$id'),
+          initialValue: _returnConditions[id] ?? 'good',
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: '${_formatDeviceLabel(id)} condition',
+            helperText: slot == null ? null : 'Return to slot $slot',
+            border: const OutlineInputBorder(),
+          ),
+          items: const [
+            DropdownMenuItem(value: 'good', child: Text('Good')),
+            DropdownMenuItem(value: 'damaged', child: Text('Damaged')),
+            DropdownMenuItem(value: 'locked', child: Text('Locked')),
+          ],
+          onChanged: !_editable || _returnOperations.containsKey(id)
+              ? null
+              : (value) => setState(() => _returnConditions[id] = value!),
+        ),
+        if (_returnFailures[id] case final failure?)
+          Text(failure,
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
       ],
     );
   }
