@@ -281,6 +281,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
         slots: day?.slots ?? const [],
         openPeriod: day?.openPeriod,
         suggestedDeviceIds: day?.suggestedDeviceIds ?? const [],
+        suggestedDeviceTypes: day?.suggestedDeviceTypes ?? const {},
         recentReturnDeviceIds: day?.recentReturnDeviceIds ?? const [],
         onSubmit: (command, operationId) =>
             gateway!.changeCustody(command, operationId: operationId),

@@ -124,7 +124,7 @@ type Availability = {date:string; slots:{period:number; remaining:EquipmentQuant
 type LinkedLesson = {period:number;classId:string;label:string};
 type OwnClass = {classId:string;label:string};
 type Response = AdminResponse | {booking:Booking; replayed:boolean} | Availability |
-  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]; openPeriod?:number|null; schoolMinute?:number; schoolTimeZone?:string; suggestedDeviceIds?:string[]; recentReturnDeviceIds?:string[]});
+  (Availability & {bookings:Booking[]; bookingOpen:boolean; categories:ResourceCategory[]; lessons:LinkedLesson[]; ownClasses?:OwnClass[]; openPeriod?:number|null; schoolMinute?:number; schoolTimeZone?:string; suggestedDeviceIds?:string[]; suggestedDeviceTypes?:Record<string,string>; recentReturnDeviceIds?:string[]});
 
 function verifiedInventory(config: DocumentData | undefined): EquipmentQuantities {
   if (config?.enabled !== true || config?.schemaVersion !== 1 ||
@@ -498,10 +498,13 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
           }
         }
         const cartReadyIds: string[] = [];
+        const suggestedDeviceTypes: Record<string, string> = {};
         const recentReturnEntries: { id: string; ms: number }[] = [];
         for (const rawItem of config!.inventory as DocumentData[]) {
           if (rawItem?.status !== "ready" || typeof rawItem.id !== "string") continue;
           if (heldIds.has(rawItem.id)) continue;
+          if (!validResourceType(rawItem.type)) continue;
+          suggestedDeviceTypes[rawItem.id] = rawItem.type;
           const retMs = returnedTodayMs.get(rawItem.id);
           if (retMs !== undefined) {
             recentReturnEntries.push({ id: rawItem.id, ms: retMs });
@@ -519,6 +522,7 @@ async function runEquipment(app:App,uid:string,raw:unknown,clock:()=>Date,
           schoolToday: sc.day,
           schoolTimeZone: config!.timeZone as string,
           suggestedDeviceIds: [...cartReadyIds, ...recentReturnIds],
+          suggestedDeviceTypes,
           recentReturnDeviceIds: recentReturnIds};
       }
       const opKey = hash(uid+":"+c.operationId);

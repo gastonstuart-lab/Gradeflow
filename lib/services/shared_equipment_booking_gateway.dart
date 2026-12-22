@@ -69,12 +69,14 @@ class SharedEquipmentCustodyItem {
     this.overdue = false,
     this.condition,
     this.placementVerified,
+    this.segment,
   });
 
   final String deviceId, type, state;
   final String? studentId, assignedSlot, condition;
   final bool overdue;
   final bool? placementVerified;
+  final int? segment;
 }
 
 class SharedEquipmentBooking {
@@ -133,6 +135,7 @@ class SharedEquipmentDay {
     this.schoolToday,
     this.schoolTimeZone,
     this.suggestedDeviceIds = const [],
+    this.suggestedDeviceTypes = const {},
     this.recentReturnDeviceIds = const [],
   });
   final List<SharedEquipmentCategory> categories;
@@ -147,7 +150,69 @@ class SharedEquipmentDay {
   final String? schoolToday;
   final String? schoolTimeZone;
   final List<String> suggestedDeviceIds;
+  final Map<String, String> suggestedDeviceTypes;
   final List<String> recentReturnDeviceIds;
+}
+
+/// Match the server's contiguous reserved period group. Return null outside
+/// an open booked period, rather than advising pickup at the wrong time.
+Map<String, int>? remainingEquipmentPickupByType(
+    SharedEquipmentBooking booking, int? openPeriod) {
+  if (openPeriod == null || !booking.periods.contains(openPeriod)) return null;
+  final periods = booking.periods.toSet();
+  var segment = openPeriod;
+  while (periods.contains(segment - 1)) {
+    segment--;
+  }
+  final remaining = Map<String, int>.of(booking.quantities.quantities);
+  for (final item in booking.custodyItems) {
+    // New payloads include the actual segment. For older payloads without a
+    // segment, conservatively count all active items.
+    if (item.segment != segment &&
+        !(item.segment == null && item.state != 'returned')) continue;
+    if (remaining.containsKey(item.type) && remaining[item.type]! > 0) {
+      remaining[item.type] = remaining[item.type]! - 1;
+    }
+  }
+  return remaining;
+}
+
+/// Select only actual inventory types, never infer types from an asset ID.
+/// Account for previously collected and currently scanned devices; a missing
+/// type on a scanned device makes the remaining suggestion uncertain.
+List<String> selectSuggestedEquipmentIds({
+  required SharedEquipmentBooking booking,
+  required int? openPeriod,
+  required List<String> suggestedDeviceIds,
+  required Map<String, String> suggestedDeviceTypes,
+  required List<String> scannedDeviceIds,
+}) {
+  final remaining = remainingEquipmentPickupByType(booking, openPeriod);
+  if (remaining == null || openPeriod == null) return const [];
+  final seen = <String>{};
+  for (final id in scannedDeviceIds) {
+    if (!seen.add(id)) continue;
+    final type = suggestedDeviceTypes[id];
+    if (type == null || (remaining[type] ?? 0) <= 0) return const [];
+    remaining[type] = remaining[type]! - 1;
+  }
+  // A device returned within this same group cannot be picked up again.
+  final periods = booking.periods.toSet();
+  var segment = openPeriod;
+  while (periods.contains(segment - 1)) {
+    segment--;
+  }
+  seen.addAll(booking.custodyItems.where((item) =>
+      item.segment == segment || item.state != 'returned').map((item) => item.deviceId));
+  final picks = <String>[];
+  for (final id in suggestedDeviceIds) {
+    if (!seen.add(id)) continue;
+    final type = suggestedDeviceTypes[id];
+    if (type == null || (remaining[type] ?? 0) <= 0) continue;
+    picks.add(id);
+    remaining[type] = remaining[type]! - 1;
+  }
+  return picks;
 }
 
 /// Errors are surfaced to teachers without claiming a booking succeeded.
@@ -413,6 +478,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
         studentId: item['studentId'] is String ? item['studentId'] as String : null,
         assignedSlot: item['assignedSlot'] is String ? item['assignedSlot'] as String : null,
         overdue: item['overdue'] == true,
+        segment: item['segment'] is int ? item['segment'] as int : null,
         condition: item['condition'] is String ? item['condition'] as String : null,
         placementVerified: item['placementVerified'] is bool
             ? item['placementVerified'] as bool
@@ -462,6 +528,15 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     final open = result['bookingOpen'] == true;
     final rawOpenPeriod = result['openPeriod'];
     final rawSchoolMinute = result['schoolMinute'];
+    final rawDeviceTypes = result['suggestedDeviceTypes'];
+    final suggestedDeviceTypes = <String, String>{};
+    if (rawDeviceTypes is Map) {
+      for (final entry in rawDeviceTypes.entries) {
+        if (entry.key is String && entry.value is String) {
+          suggestedDeviceTypes[entry.key as String] = entry.value as String;
+        }
+      }
+    }
     return SharedEquipmentDay(
       date: _string(result['date']),
       bookingOpen: open,
@@ -486,6 +561,7 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
               .whereType<String>()
               .toList(growable: false)
           : const [],
+      suggestedDeviceTypes: suggestedDeviceTypes,
       recentReturnDeviceIds: result['recentReturnDeviceIds'] is List
           ? (result['recentReturnDeviceIds'] as List)
               .whereType<String>()

@@ -17,6 +17,7 @@ class EquipmentCustodyDialog extends StatefulWidget {
     this.slots = const [],
     this.openPeriod,
     this.suggestedDeviceIds = const [],
+    this.suggestedDeviceTypes = const {},
     this.recentReturnDeviceIds = const [],
   });
 
@@ -33,6 +34,7 @@ class EquipmentCustodyDialog extends StatefulWidget {
   final List<SharedEquipmentSlot> slots;
   final int? openPeriod;
   final List<String> suggestedDeviceIds;
+  final Map<String, String> suggestedDeviceTypes;
   final List<String> recentReturnDeviceIds;
 
   @override
@@ -99,6 +101,8 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
   }
 
   int get _remainingToCollect {
+    final byType = remainingEquipmentPickupByType(widget.booking, widget.openPeriod);
+    if (byType != null) return byType.values.fold(0, (sum, n) => sum + n);
     final activeCount = widget.booking.custodyItems
         .where((i) => i.state != 'returned')
         .length;
@@ -407,11 +411,17 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                 Builder(
                   builder: (context) {
                     final recentSet = widget.recentReturnDeviceIds.toSet();
-                    final needed = _remainingToCollect;
-                    final picks = widget.suggestedDeviceIds
-                        .where((id) => !scannedBatch.contains(id))
-                        .take(needed)
-                        .toList(growable: false);
+                    final typed = _isBatchMode ? resourceId(device.text) : null;
+                    final picks = selectSuggestedEquipmentIds(
+                      booking: widget.booking,
+                      openPeriod: widget.openPeriod,
+                      suggestedDeviceIds: widget.suggestedDeviceIds,
+                      suggestedDeviceTypes: widget.suggestedDeviceTypes,
+                      scannedDeviceIds: [
+                        ...scannedBatch,
+                        if (typed != null) typed,
+                      ],
+                    );
                     final hasRecent = picks.any(recentSet.contains);
                     if (picks.isEmpty) return const SizedBox.shrink();
                     return Container(
@@ -589,105 +599,7 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
                       ),
                     ),
                   ),
-                  if (action == 'pickup' && widget.suggestedDeviceIds.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Builder(
-                  builder: (context) {
-                    final recentSet = widget.recentReturnDeviceIds.toSet();
-                    final needed = _remainingToCollect;
-                    final picks = widget.suggestedDeviceIds
-                        .where((id) => !scannedBatch.contains(id))
-                        .take(needed)
-                        .toList(growable: false);
-                    final hasRecent = picks.any(recentSet.contains);
-                    if (picks.isEmpty) return const SizedBox.shrink();
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (hasRecent ? OSColors.amber : OSColors.cyan)
-                            .withValues(alpha: dark ? 0.12 : 0.08),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: (hasRecent ? OSColors.amber : OSColors.cyan)
-                              .withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  hasRecent
-                                      ? 'Suggested from cart (includes recently returned · may need charging):'
-                                      : 'Suggested from cart (stayed in cart):',
-                                  style: TextStyle(
-                                    color: OSColors.text(dark),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              if (_isBatchMode)
-                                TextButton(
-                                  onPressed: submitting
-                                      ? null
-                                      : () => setState(() {
-                                            for (final id in picks) {
-                                              if (!scannedBatch.contains(id)) {
-                                                scannedBatch.add(id);
-                                              }
-                                            }
-                                            _pendingOperationId = null;
-                                            ackMessage =
-                                                'Selected ${picks.length} suggested device(s) (${scannedBatch.length} of $_remainingToCollect).';
-                                          }),
-                                  child: const Text('Use suggested'),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              for (final id in picks)
-                                ActionChip(
-                                  label: Text(
-                                    '${_formatDeviceLabel(id)}${recentSet.contains(id) ? ' · recent return' : ''}',
-                                  ),
-                                  onPressed: submitting
-                                      ? null
-                                      : () {
-                                          if (_isBatchMode) {
-                                            _addToBatch(id);
-                                          } else {
-                                            setState(() {
-                                              device.value = TextEditingValue(
-                                                text: id,
-                                                selection:
-                                                    TextSelection.collapsed(
-                                                  offset: id.length,
-                                                ),
-                                              );
-                                              feedback = null;
-                                            });
-                                          }
-                                        },
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ],
-              if (_isBatchMode) ...[
+                  if (_isBatchMode) ...[
                     const SizedBox(width: 8),
                     FilledButton.tonal(
                       onPressed: submitting

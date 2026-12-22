@@ -9,6 +9,14 @@
       ]
     },
     {
+      "collectionGroup": "equipmentPilotEvents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "deviceIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "at", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "equipmentPilotAdminEvents",
       "queryScope": "COLLECTION",
       "fields": [

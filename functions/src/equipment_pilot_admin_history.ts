@@ -43,9 +43,15 @@ export async function readAdminItemHistory(tx:Transaction,root:DocumentReference
   hold:DocumentData|undefined,now:Date):Promise<AdminItemHistory> {
   const query=(name:string)=>root.collection(name).where("deviceId","==",deviceId)
     .orderBy("at","desc").limit(historyLimit+1);
-  const [teacherEvents,adminEvents]=await Promise.all([
-    tx.get(query("equipmentPilotEvents")),tx.get(query("equipmentPilotAdminEvents")),
+  // A batch pickup has one event shared by its newly collected devices.
+  // Read both legacy scalar and batch shapes without duplicating an event.
+  const [scalarEvents,batchEvents,adminEvents]=await Promise.all([
+    tx.get(query("equipmentPilotEvents")),
+    tx.get(root.collection("equipmentPilotEvents").where("deviceIds","array-contains",deviceId)
+      .orderBy("at","desc").limit(historyLimit+1)),
+    tx.get(query("equipmentPilotAdminEvents")),
   ]);
+  const teacherEvents=new Map([...scalarEvents.docs,...batchEvents.docs].map(d=>[d.id,d]));
   const bookingCache=new Map<string,Promise<DocumentData|undefined>>();
   const getBooking=(bookingId:string)=>{
     let pending=bookingCache.get(bookingId);
@@ -67,10 +73,16 @@ export async function readAdminItemHistory(tx:Transaction,root:DocumentReference
     currentCustody={...details,collectedAt:timestamp(hold.at),dueAt,overdue:Date.parse(dueAt)<now.getTime()};
   }
   const events:HistoryEvent[]=[];
-  for(const doc of teacherEvents.docs) {
+  for(const doc of teacherEvents.values()) {
     const event=doc.data();
-    if(event.deviceId!==deviceId||event.schoolKey!==root.id||
-       !["pickup","assign","return"].includes(event.action)) conflict("Invalid custody history.");
+    if(event.schoolKey!==root.id||!["pickup","assign","return"].includes(event.action))
+      conflict("Invalid custody history.");
+    if(Array.isArray(event.deviceIds)) {
+      if(event.action!=="pickup") conflict("Invalid batch custody history.");
+      for(const id of event.deviceIds) identifier(id);
+      // Older callers could supply both fields; pickup used the array, not the scalar.
+      if(!event.deviceIds.includes(deviceId)) continue;
+    } else if(event.deviceId!==deviceId) conflict("Invalid custody history.");
     const actorId=identifier(event.teacherId),bookingId=identifier(event.bookingId);
     const details=lesson(await getBooking(bookingId),bookingId,actorId,root.id);
     events.push({action:event.action,actorRole:"teacher",actorId,at:timestamp(event.at),
@@ -84,12 +96,17 @@ export async function readAdminItemHistory(tx:Transaction,root:DocumentReference
   }
   for(const doc of adminEvents.docs) {
     const event=doc.data();
-    if(event.deviceId!==deviceId||!["adminAddItem","adminSetUnavailable","adminRepair"].includes(event.action)||
-      typeof event.reason!=="string"||event.reason.length>300||
-      !["ready","maintenance","quarantined"].includes(event.after?.status))
+    const removed=event.action==="adminRemoveItem";
+    const status=event.after?.status;
+    const validStatus=removed
+      ? event.after===null||status==="retired"
+      : ["ready","maintenance","quarantined"].includes(status);
+    if(event.deviceId!==deviceId||
+      !["adminAddItem","adminSetUnavailable","adminRepair","adminRemoveItem"].includes(event.action)||
+      typeof event.reason!=="string"||event.reason.length>300||!validStatus)
       conflict("Invalid administrator history.");
     events.push({action:event.action,actorRole:"admin",actorId:identifier(event.adminId),
-      at:timestamp(event.at),reason:event.reason,status:event.after.status});
+      at:timestamp(event.at),reason:event.reason,...(status?{status}:{})});
   }
   events.sort((a,b)=>b.at.localeCompare(a.at)||a.action.localeCompare(b.action));
   return {deviceId,currentCustody,events:events.slice(0,historyLimit),truncated:events.length>historyLimit};

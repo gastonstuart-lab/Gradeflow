@@ -81,7 +81,7 @@ void main() {
     'quantities': {'ipad': 10, 'laptop': 2},
     'status': 'reserved',
     'roster':[{'id':'student-1','label':'Sample lead'}],
-    'items':[{'deviceId':'IPAD-01','state':'collected','overdue':true}],
+    'items':[{'deviceId':'IPAD-01','type':'ipad','segment':3,'state':'collected','overdue':true}],
   };
 
   test('day maps authoritative availability, open flag and own bookings', () async {
@@ -95,6 +95,8 @@ void main() {
           'bookingOpen': true,
           'slots': [slot],
           'bookings': [booking],
+          'suggestedDeviceIds': ['CUSTOM-LAPTOP', 'CUSTOM-TABLET'],
+          'suggestedDeviceTypes': {'CUSTOM-LAPTOP': 'laptop', 'CUSTOM-TABLET': 'ipad'},
           'ownClasses': [
             {'classId': 'cls-1', 'label': '7A · Science'}
           ],
@@ -116,6 +118,55 @@ void main() {
     expect(day.ownBookings.single.periods, [3, 4]);
     expect(day.ownBookings.single.roster.single.id,'student-1');
     expect(day.ownBookings.single.custody.single,'IPAD-01 · collected · overdue');
+    expect(day.ownBookings.single.custodyItems.single.segment,3);
+    expect(day.suggestedDeviceTypes, {'CUSTOM-LAPTOP':'laptop','CUSTOM-TABLET':'ipad'});
+  });
+
+  test('suggestions use authoritative types and current segment quotas', () {
+    const booking = SharedEquipmentBooking(
+      id: 'mixed', date: '2026-12-10', periods: [1,3,4],
+      quantities: SharedEquipmentCounts(ipad: 2, laptop: 2),
+      status: 'collected',
+      custodyItems: [
+        SharedEquipmentCustodyItem(deviceId:'PREVIOUS',type:'ipad',state:'returned',segment:1),
+        SharedEquipmentCustodyItem(deviceId:'HELD',type:'ipad',state:'collected',segment:3),
+        SharedEquipmentCustodyItem(deviceId:'RETURNED',type:'laptop',state:'returned',segment:3),
+      ],
+    );
+    const ids = ['RETURNED','IPAD-AS-LAPTOP','LAPTOP-AS-IPAD','EXTRA-IPAD','EXTRA-LAPTOP','UNKNOWN'];
+    const types = {
+      'RETURNED':'laptop','IPAD-AS-LAPTOP':'laptop','LAPTOP-AS-IPAD':'ipad',
+      'EXTRA-IPAD':'ipad','EXTRA-LAPTOP':'laptop',
+    };
+    List<String> picks(int? period, List<String> scanned, {Map<String,String> map=types}) =>
+        selectSuggestedEquipmentIds(booking:booking,openPeriod:period,
+          suggestedDeviceIds:ids,suggestedDeviceTypes:map,scannedDeviceIds:scanned);
+    expect(remainingEquipmentPickupByType(booking, 4), {'ipad':1,'laptop':1});
+    expect(picks(4, []), ['IPAD-AS-LAPTOP','LAPTOP-AS-IPAD']);
+    expect(picks(4, ['IPAD-AS-LAPTOP','IPAD-AS-LAPTOP']), ['LAPTOP-AS-IPAD']);
+    expect(picks(4, ['UNKNOWN']), isEmpty);
+    expect(picks(4, [], map: const {}), isEmpty);
+    expect(picks(2, []), isEmpty);
+    expect(picks(null, []), isEmpty);
+  });
+
+  testWidgets('one suggestion control selects only booked inventory types', (tester) async {
+    const booking = SharedEquipmentBooking(
+      id: 'only-laptops', date: '2026-12-10', periods: [3],
+      quantities: SharedEquipmentCounts(ipad:0,laptop:2), status:'reserved');
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(
+      body: EquipmentCustodyDialog(
+        booking:booking, openPeriod:3,
+        suggestedDeviceIds:['TABLET','LAP-1','LAP-2'],
+        suggestedDeviceTypes:{'TABLET':'ipad','LAP-1':'laptop','LAP-2':'laptop'},
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Use suggested'), findsOneWidget);
+    expect(find.text('TABLET'), findsNothing);
+    await tester.tap(find.text('Use suggested'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 2 scanned'), findsOneWidget);
   });
 
   test('reserve sends a stable operation ID and mixed period quantities', () async {

@@ -243,7 +243,15 @@ export async function changeCustody(d: Dependencies): Promise<DocumentData> {
       custodyTimes[c.deviceId] = { ...custodyTimes[c.deviceId] };
     }
     tx.set(d.bookingRef,{...updated,custodyTimes});
-    tx.create(root.collection("equipmentPilotEvents").doc(d.receipt.id),{...c,teacherId:uid,
+    // The receipt retains the requested batch for idempotency. The event
+    // records only newly collected hardware, not previously held devices
+    // included in a later request (and never an ignored scalar ID).
+    const eventCommand={...c};
+    if(c.action==="pickup"&&c.deviceIds) {
+      delete eventCommand.deviceId;
+      eventCommand.deviceIds=collectedIds;
+    }
+    tx.create(root.collection("equipmentPilotEvents").doc(d.receipt.id),{...eventCommand,teacherId:uid,
       ...(c.action==="return"&&singleAsset&&singlePrior?{
         ...(typeof singleAsset.slot==="string"?{assignedSlot:singleAsset.slot}:{}),
         placementVerified:false,
