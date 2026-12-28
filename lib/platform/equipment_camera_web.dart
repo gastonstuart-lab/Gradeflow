@@ -52,6 +52,75 @@ class _CaptureOutcome {
 
 enum _LiveChoice { photoFallback, cancelled }
 
+web.AudioContext? _sharedScanAudio;
+
+web.AudioContext? _prepareScanAudio() {
+  try {
+    var context = _sharedScanAudio;
+    if (context == null || context.state == 'closed') {
+      context = web.AudioContext();
+      _sharedScanAudio = context;
+    }
+    // Resume and prime with a 1-sample silent buffer while user activation is
+    // active so mobile browsers unlock audio even if getUserMedia prompts.
+    unawaited(context.resume().toDart.then<void>((_) {}, onError: (_) {}));
+    try {
+      final silent = context.createBuffer(1, 1, 22050);
+      final source = context.createBufferSource();
+      source.buffer = silent;
+      source.connect(context.destination);
+      source.start(0);
+    } catch (_) {}
+    return context;
+  } catch (_) {
+    return null;
+  }
+}
+
+void _resumeScanAudio(web.AudioContext? context) {
+  if (context == null || context.state == 'closed' || context.state == 'running') {
+    return;
+  }
+  unawaited(context.resume().toDart.then<void>((_) {}, onError: (_) {}));
+}
+
+void _playScanTone(web.AudioContext context) {
+  try {
+    final now = context.currentTime;
+    final tone = context.createOscillator();
+    final volume = context.createGain();
+    tone.type = 'sine';
+    tone.frequency.setValueAtTime(880, now);
+    volume.gain.setValueAtTime(0.18, now);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    tone.connect(volume);
+    volume.connect(context.destination);
+    tone.start(now);
+    tone.stop(now + 0.12);
+  } catch (_) {}
+}
+
+void _confirmScanFeedback(web.AudioContext? context) {
+  try {
+    web.window.navigator.vibrate(55.toJS);
+  } catch (_) {}
+  if (context == null || context.state == 'closed') return;
+  if (context.state == 'running') {
+    _playScanTone(context);
+    return;
+  }
+  unawaited(
+    context.resume().toDart.then<void>(
+      (_) {
+        if (context.state == 'running') {
+          _playScanTone(context);
+        }
+      },
+      onError: (_) {},
+    ),
+  );
+}
+
 bool get _hasBarcodeDetector => _barcodeDetectorGlobal != null;
 bool get _hasJsQr => _jsQrGlobal != null;
 
@@ -206,6 +275,8 @@ Future<EquipmentLabelScanResult?> _tryLiveStreamScan(
   final body = web.document.body;
   if (body == null) return null;
 
+  final audio = _prepareScanAudio();
+
   final web.MediaStream stream;
   try {
     final constraints = web.MediaStreamConstraints(
@@ -330,6 +401,7 @@ Future<EquipmentLabelScanResult?> _tryLiveStreamScan(
 
   try {
     await video.play().toDart;
+    _resumeScanAudio(audio);
     scanTimer = Timer.periodic(const Duration(milliseconds: 160), (_) async {
       if (completer.isCompleted || decodingFrame) return;
       if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
@@ -348,6 +420,7 @@ Future<EquipmentLabelScanResult?> _tryLiveStreamScan(
               final codes = await _detectRawCodes(detector, canvas);
               final match = _matchCodes(codes);
               if (match != null) {
+                _confirmScanFeedback(audio);
                 finish(match, null);
                 return;
               }
@@ -358,6 +431,7 @@ Future<EquipmentLabelScanResult?> _tryLiveStreamScan(
             if (decoded != null) {
               final match = _matchCodes([decoded]);
               if (match != null) {
+                _confirmScanFeedback(audio);
                 finish(match, null);
                 return;
               }
@@ -575,14 +649,7 @@ Future<List<String>> scanEquipmentLabelsBatch({
   final body = web.document.body;
   if (body == null) return scanned;
 
-  web.AudioContext? audio;
-  try {
-    audio = web.AudioContext();
-    // Resume while the scan button's user activation is still available.
-    unawaited(audio.resume().toDart.then<void>((_) {}, onError: (_) {}));
-  } catch (_) {
-    audio = null;
-  }
+  final audio = _prepareScanAudio();
 
   final web.MediaStream stream;
   try {
@@ -597,9 +664,6 @@ Future<List<String>> scanEquipmentLabelsBatch({
         .getUserMedia(constraints)
         .toDart;
   } catch (_) {
-    if (audio != null) {
-      unawaited(audio.close().toDart.then<void>((_) {}, onError: (_) {}));
-    }
     rethrow;
   }
 
@@ -716,8 +780,10 @@ Future<List<String>> scanEquipmentLabelsBatch({
 
   final onDone = ((web.Event _) => finish(scanned)).toJS;
   final onCancel = ((web.Event _) => finish(initialScanned)).toJS;
+  final onUnlockAudio = ((web.Event _) => _resumeScanAudio(audio)).toJS;
   doneBtn.addEventListener('click', onDone);
   cancelBtn.addEventListener('click', onCancel);
+  overlay.addEventListener('pointerdown', onUnlockAudio);
 
   void accept(String id) {
     if (seen.contains(id)) {
@@ -733,27 +799,13 @@ Future<List<String>> scanEquipmentLabelsBatch({
       doneBtn.textContent = 'Done (${scanned.length})';
       ack.textContent = 'Accepted $id (${scanned.length} of $targetCount)';
       ack.style.color = '#4ade80';
-      try {
-        web.window.navigator.vibrate(55.toJS);
-      } catch (_) {}
-      final context = audio;
-      if (context != null && context.state == 'running') {
-        try {
-          final tone = context.createOscillator();
-          final volume = context.createGain();
-          tone.frequency.value = 880;
-          volume.gain.value = 0.15;
-          tone.connect(volume);
-          volume.connect(context.destination);
-          tone.start();
-          tone.stop(context.currentTime + 0.12);
-        } catch (_) {}
-      }
+      _confirmScanFeedback(audio);
     }
   }
 
   try {
     await video.play().toDart;
+    _resumeScanAudio(audio);
     scanTimer = Timer.periodic(const Duration(milliseconds: 160), (_) async {
       if (completer.isCompleted ||
           decodingFrame ||
@@ -811,13 +863,11 @@ Future<List<String>> scanEquipmentLabelsBatch({
     scanTimer?.cancel();
     doneBtn.removeEventListener('click', onDone);
     cancelBtn.removeEventListener('click', onCancel);
+    overlay.removeEventListener('pointerdown', onUnlockAudio);
     final tracks = stream.getTracks().toDart;
     for (final track in tracks) {
       track.stop();
     }
     overlay.remove();
-    if (audio != null) {
-      unawaited(audio.close().toDart.then<void>((_) {}, onError: (_) {}));
-    }
   }
 }
