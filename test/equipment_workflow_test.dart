@@ -372,6 +372,8 @@ void main() {
                 ],
         );
 
+    var currentBooking = booking('reserved');
+
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Builder(
@@ -380,7 +382,7 @@ void main() {
               finished = await showDialog<SharedEquipmentBooking>(
                 context: context,
                 builder: (_) => EquipmentCustodyDialog(
-                  booking: booking('reserved'),
+                  booking: currentBooking,
                   openPeriod: 1,
                   onScanBatch: (target, initial) async {
                     expect(target, 3);
@@ -392,7 +394,8 @@ void main() {
                     if (command['action'] == 'pickup') {
                       pickup = command;
                       scanningReturn = true;
-                      return booking('collected');
+                      currentBooking = booking('collected');
+                      return currentBooking;
                     }
                     final id = command['deviceId'] as String;
                     attemptedReturns.add(
@@ -403,7 +406,9 @@ void main() {
                       throw StateError('Lost confirmation');
                     }
                     returned.add(id);
-                    return booking(returned.length == 3 ? 'completed' : 'collected');
+                    currentBooking =
+                        booking(returned.length == 3 ? 'completed' : 'collected');
+                    return currentBooking;
                   },
                 ),
               );
@@ -434,11 +439,15 @@ void main() {
     await tester.tap(find.text('Confirm pickup (3)'));
     await tester.pumpAndSettle();
     expect(pickup?['deviceIds'], ids);
+    expect(finished?.status, 'collected');
+    expect(find.text('Manage devices'), findsNothing);
+    expect(attemptedReturns, isEmpty);
+
+    await tester.tap(find.text('Open phone custody'));
+    await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(
       find.widgetWithText(ChoiceChip, 'Return'),
     ).selected, isTrue);
-    expect(tester.widget<TextField>(field).controller?.text, isEmpty);
-    expect(attemptedReturns, isEmpty);
 
     await tester.tap(find.text('Scan labels'));
     await tester.pumpAndSettle();
@@ -461,6 +470,175 @@ void main() {
     expect(attemptedReturns, hasLength(4));
     expect(attemptedReturns.last, attemptedReturns[1]);
     expect(finished?.status, 'completed');
+    expect(find.text('Manage devices'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'custody dialog stays open on failed or partial pickup and auto-closes only when complete',
+      (tester) async {
+    const quantities = SharedEquipmentCounts(ipad: 3, laptop: 0);
+    final collected = <String>[];
+    final pickupOps = <String>[];
+    var failFirst = true;
+    SharedEquipmentBooking? closedResult;
+
+    SharedEquipmentBooking makeBooking() => SharedEquipmentBooking(
+          id: 'partial-pickup',
+          date: '2026-12-28',
+          periods: const [5],
+          quantities: quantities,
+          status: collected.isEmpty ? 'reserved' : 'collected',
+          custodyItems: [
+            for (final id in collected)
+              SharedEquipmentCustodyItem(
+                deviceId: id,
+                type: 'ipad',
+                state: 'collected',
+                segment: 5,
+              ),
+          ],
+        );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              closedResult = await showDialog<SharedEquipmentBooking>(
+                context: context,
+                builder: (_) => EquipmentCustodyDialog(
+                  booking: makeBooking(),
+                  openPeriod: 5,
+                  onScanBatch: (target, initial) async => target == 3
+                      ? ['IPAD-01', 'IPAD-02']
+                      : ['IPAD-04'],
+                  onSubmit: (command, operationId) async {
+                    pickupOps.add(operationId);
+                    if (failFirst) {
+                      failFirst = false;
+                      throw StateError('Temporary network failure');
+                    }
+                    final ids = command['deviceIds'] is List
+                        ? List<String>.from(command['deviceIds'] as List)
+                        : [command['deviceId'] as String];
+                    collected.addAll(ids);
+                    return makeBooking();
+                  },
+                ),
+              );
+            },
+            child: const Text('Open partial pickup'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Open partial pickup'));
+    await tester.pumpAndSettle();
+
+    // Scan 2 of 3 devices; first submit fails -> dialog stays open with retry.
+    await tester.tap(find.text('Scan labels'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm pickup (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Manage devices'), findsOneWidget);
+    expect(
+      find.text(
+          'Could not confirm the equipment update. Tap Confirm to retry safely.'),
+      findsOneWidget,
+    );
+    expect(closedResult, isNull);
+
+    // Retry reuses the exact same operationId and succeeds, but 1 device remains -> stays open.
+    await tester.tap(find.text('Confirm pickup (2)'));
+    await tester.pumpAndSettle();
+    expect(pickupOps, hasLength(2));
+    expect(pickupOps[0], pickupOps[1]);
+    expect(find.text('Manage devices'), findsOneWidget);
+    expect(find.text('Pickup confirmed. 1 remaining.'), findsOneWidget);
+    expect(closedResult, isNull);
+
+    // Collect the remaining 1 device -> dialog auto-closes with updated booking.
+    await tester.tap(find.text('Scan label'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Manage devices'), findsNothing);
+    expect(closedResult?.custodyItems, hasLength(3));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'custody dialog stays open after partial batch return until all held devices are returned',
+      (tester) async {
+    const ids = ['IPAD-01', 'IPAD-02', 'IPAD-04'];
+    const quantities = SharedEquipmentCounts(ipad: 3, laptop: 0);
+    final returned = <String>{};
+    SharedEquipmentBooking? closedResult;
+
+    SharedEquipmentBooking makeBooking() => SharedEquipmentBooking(
+          id: 'partial-return',
+          date: '2026-12-28',
+          periods: const [5],
+          quantities: quantities,
+          status: returned.length == ids.length ? 'completed' : 'collected',
+          custodyItems: [
+            for (final id in ids)
+              SharedEquipmentCustodyItem(
+                deviceId: id,
+                type: 'ipad',
+                state: returned.contains(id) ? 'returned' : 'collected',
+                segment: 5,
+              ),
+          ],
+        );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              closedResult = await showDialog<SharedEquipmentBooking>(
+                context: context,
+                builder: (_) => EquipmentCustodyDialog(
+                  booking: makeBooking(),
+                  openPeriod: 5,
+                  onScanBatch: (target, initial) async => target == 3
+                      ? ['IPAD-01', 'IPAD-02']
+                      : ['IPAD-04'],
+                  onSubmit: (command, operationId) async {
+                    returned.add(command['deviceId'] as String);
+                    return makeBooking();
+                  },
+                ),
+              );
+            },
+            child: const Text('Open partial return'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Open partial return'));
+    await tester.pumpAndSettle();
+
+    // Return 2 of 3 held devices -> succeeds but 1 still in custody, so dialog stays open.
+    await tester.tap(find.text('Scan labels'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm return (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Manage devices'), findsOneWidget);
+    expect(find.text('2 returned. 1 still in custody.'), findsOneWidget);
+    expect(closedResult, isNull);
+
+    // Return the final held device -> all returned, dialog auto-closes.
+    await tester.tap(find.text('Scan label'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm return'));
+    await tester.pumpAndSettle();
+    expect(find.text('Manage devices'), findsNothing);
+    expect(closedResult?.status, 'completed');
     expect(tester.takeException(), isNull);
   });
 

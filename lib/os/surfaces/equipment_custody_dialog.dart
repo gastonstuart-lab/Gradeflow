@@ -367,15 +367,16 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
       final updated = await widget.onSubmit!(command, _pendingOperationId!);
       if (!mounted) return;
       if (action == 'pickup') {
+        _updatedBooking = updated;
+        if (_remainingToCollect == 0) {
+          Navigator.pop(context, updated);
+          return;
+        }
         setState(() {
-          _updatedBooking = updated;
           _pickupIds.clear();
           _clearEntry();
           submitting = false;
-          if (_remainingToCollect == 0 && _heldItems.isNotEmpty) {
-            action = 'return';
-          }
-          ackMessage = 'Pickup confirmed.';
+          ackMessage = 'Pickup confirmed. $_remainingToCollect remaining.';
         });
       } else {
         Navigator.pop(context, updated);
@@ -458,15 +459,20 @@ class _EquipmentCustodyDialogState extends State<EquipmentCustodyDialog> {
       }
     }
     if (!mounted) return;
-    if (_returnFailures.isEmpty) {
+    if (_returnFailures.isEmpty && _heldItems.isEmpty) {
       Navigator.pop(context, _updatedBooking);
       return;
     }
     setState(() {
       submitting = false;
-      final remaining = _returnIds.length;
-      feedback =
-          '${ids.length - remaining} returned. $remaining need attention.';
+      if (_returnFailures.isEmpty) {
+        ackMessage =
+            '${ids.length} returned. ${_heldItems.length} still in custody.';
+      } else {
+        final remaining = _returnIds.length;
+        feedback =
+            '${ids.length - remaining} returned. $remaining need attention.';
+      }
     });
   }
 
