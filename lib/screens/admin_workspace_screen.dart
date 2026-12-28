@@ -6,7 +6,9 @@ import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/providers/app_providers.dart';
 import 'package:gradeflow/repositories/repository_factory.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/class_trash_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
@@ -208,6 +210,10 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     final themeMode = context.watch<ThemeModeNotifier>().themeMode;
     final classTrash = context.watch<ClassTrashService>();
     final communicationService = context.watch<CommunicationService>();
+    final attendanceService = Provider.of<AttendanceFollowUpService?>(context);
+    final inTeachMode =
+        Provider.of<GradeFlowOSController?>(context)?.activeSurface ==
+            OSSurface.teach;
     final workspace = _workspaceSnapshot;
 
     return WorkspaceScaffold(
@@ -248,6 +254,8 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
       child: _buildBody(
         context,
         communicationService: communicationService,
+        attendanceService: attendanceService,
+        inTeachMode: inTeachMode,
       ),
     );
   }
@@ -255,6 +263,8 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
   Widget _buildBody(
     BuildContext context, {
     required CommunicationService communicationService,
+    AttendanceFollowUpService? attendanceService,
+    bool inTeachMode = false,
   }) {
     if (_loading) {
       return const WorkspaceLoadingState(
@@ -279,11 +289,62 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
       );
     }
 
+    final showOfficeInboxEntry = !inTeachMode &&
+        attendanceService != null &&
+        attendanceService.canAccessOfficeView;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (showOfficeInboxEntry) ...[
+            CommandSurfaceCard(
+              key: const ValueKey('admin-office-inbox-entry-card'),
+              surfaceType: SurfaceType.tool,
+              padding: const EdgeInsets.all(16),
+              actions: [
+                FilledButton.icon(
+                  key: const ValueKey('admin-open-office-inbox-btn'),
+                  onPressed: () =>
+                      context.go('${AppRoutes.communication}?tab=office'),
+                  icon: const Icon(Icons.inbox_outlined, size: 18),
+                  label: const Text('Open Office Inbox'),
+                  style: WorkspaceButtonStyles.filled(context),
+                ),
+              ],
+              header: const WorkspaceSectionHeader(
+                title: 'Academic Affairs · Attendance Office Inbox',
+                subtitle:
+                    'Role-gated attendance follow-up queue synced from Class Attendance. Teacher reports only — not the official register.',
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _AdminSummaryChip(
+                    icon: Icons.mark_email_unread_outlined,
+                    label: 'Awaiting review',
+                    value: '${attendanceService.newFollowUpCount}',
+                    emphasized: attendanceService.newFollowUpCount > 0,
+                  ),
+                  _AdminSummaryChip(
+                    icon: Icons.forum_outlined,
+                    label: 'In progress',
+                    value: '${attendanceService.repliedInProgressCount}',
+                    accent: Theme.of(context).colorScheme.secondary,
+                  ),
+                  _AdminSummaryChip(
+                    icon: Icons.check_circle_outline_rounded,
+                    label: 'Handled',
+                    value: '${attendanceService.handledFollowUpCount}',
+                    accent: Theme.of(context).colorScheme.primary,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           CommandSurfaceCard(
             surfaceType: SurfaceType.tool,
             padding: const EdgeInsets.all(16),

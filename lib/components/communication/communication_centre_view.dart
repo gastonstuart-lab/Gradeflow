@@ -158,7 +158,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
                           _AttendanceEntryPill(
                             key: const ValueKey('comm-attendance-entry-btn'),
                             label: isOffice
-                                ? 'Office View'
+                                ? 'Office Inbox'
                                 : 'Attendance follow-ups',
                             count: openFollowUps > 0
                                 ? openFollowUps
