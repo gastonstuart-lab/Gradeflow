@@ -72,6 +72,12 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _completeAuthNavigation() {
+    final auth = Provider.of<AuthService?>(context, listen: false);
+    final attSvc =
+        Provider.of<AttendanceFollowUpService?>(context, listen: false);
+    if (attSvc != null && !attSvc.isGrantResolvedFor(auth?.currentUser?.userId)) {
+      return;
+    }
     context.go(_postAuthDestination());
   }
 
@@ -467,8 +473,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
+    final attSvc = Provider.of<AttendanceFollowUpService?>(context);
     final router = GoRouter.of(context);
-    if (auth.isAuthenticated)
+    final grantResolved =
+        attSvc == null || attSvc.isGrantResolvedFor(auth.currentUser?.userId);
+    if (auth.isAuthenticated && grantResolved)
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) router.go(_postAuthDestination());
       });
