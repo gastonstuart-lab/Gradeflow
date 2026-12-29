@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/models/school_notice_models.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/config/planner_v2_staging_safety.dart';
 import 'package:gradeflow/config/browser_entry_path_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/config/browser_entry_path_web.dart'
@@ -48,14 +51,34 @@ class AppRouter {
     ).toString();
   }
 
-  static String postAuthDestination(String? rawLocation) {
+  static String postAuthDestination(
+    String? rawLocation, {
+    bool isOfficeUser = false,
+  }) {
     final dest = _validatedInternalAppLocation(rawLocation);
-    if (dest == null) return AppRoutes.osHome;
+    if (dest == null) return isOfficeUser ? AppRoutes.admin : AppRoutes.osHome;
     if (!EquipmentSurface.routeAvailable &&
         Uri.tryParse(dest)?.path == AppRoutes.osEquipment) {
-      return AppRoutes.osHome;
+      return isOfficeUser ? AppRoutes.admin : AppRoutes.osHome;
     }
     return dest;
+  }
+
+  static bool isOfficeOnlyUser({
+    required AttendanceFollowUpService? attendanceService,
+    required ClassService? classService,
+  }) {
+    if (attendanceService == null || !attendanceService.canAccessOfficeView) {
+      return false;
+    }
+    final grant = attendanceService.grant;
+    if (grant == null) return false;
+    final hasClasses = classService != null && classService.classes.isNotEmpty;
+    final hasClassAudience =
+        grant.audienceIds.any((a) => a.startsWith('class-'));
+    if (hasClasses || hasClassAudience) return false;
+    return grant.role == NoticeStaffRole.admin ||
+        grant.audienceIds.contains('attendance-office');
   }
 
   // The synthetic-only staging build must respect deep links on full page
@@ -100,15 +123,31 @@ class AppRouter {
           return AppRoutes.osHome;
         }
         final os = Provider.of<GradeFlowOSController?>(context, listen: false);
+        final attSvc =
+            Provider.of<AttendanceFollowUpService?>(context, listen: false);
+        final classSvc = Provider.of<ClassService?>(context, listen: false);
+        final isOffice = attSvc?.canAccessOfficeView == true;
         if (auth.isAuthenticated && loggingIn) {
           final dest = AppRouter.postAuthDestination(
             state.uri.queryParameters['from'],
+            isOfficeUser: isOffice,
           );
           if (os?.presenterMode == true) {
             return PresenterModePolicy.presenterRedirectFor(Uri.parse(dest)) ??
                 dest;
           }
           return dest;
+        }
+        // Office-only staff must never land in Teacher Home unless they hold
+        // an independent teacher workspace and explicitly switched to it.
+        if (auth.isAuthenticated &&
+            state.matchedLocation == AppRoutes.osHome &&
+            state.uri.queryParameters['workspace'] != 'teacher' &&
+            AppRouter.isOfficeOnlyUser(
+              attendanceService: attSvc,
+              classService: classSvc,
+            )) {
+          return AppRoutes.admin;
         }
         if (auth.isAuthenticated && os != null && os.presenterMode) {
           final presenterTarget = PresenterModePolicy.presenterRedirectFor(
@@ -447,8 +486,11 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.admin,
         name: 'admin',
-        pageBuilder: (context, state) =>
-            _shellPage(state, const AdminWorkspaceScreen()),
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: AdminWorkspaceScreen(
+            initialTab: state.uri.queryParameters['tab'],
+          ),
+        ),
       ),
       GoRoute(
         path: AppRoutes.classes,
