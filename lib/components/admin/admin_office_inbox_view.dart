@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/components/admin/cover_request_sheet.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
@@ -128,7 +129,7 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
         (coverSvc?.confirmedCount ?? 0);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -139,16 +140,16 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
             ),
             title: _t('Office Inbox', '行政收件匣'),
             subtitle: _t(
-              'One shared list for attendance follow-ups and resolutions · Teacher reports are not the official register.',
-              '集中處理教師點名追蹤、回覆與結案紀錄・此紀錄非正式官方點名冊。',
+              'One shared list for cover, attendance follow-ups and resolutions · Teacher reports are not the official register.',
+              '集中處理代課、教師點名追蹤、回覆與結案紀錄・此紀錄非正式官方點名冊。',
             ),
             dateLabel: formatAdminDateBadge(_now, zh: widget.zh),
             subDateLabel: _t(
-              'Connected to live attendance queue',
-              '已連線至點名追蹤佇列',
+              'Connected to live office queue',
+              '已連線至即時行政佇列',
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
 
           // 4-card real KPI strip (zero fake metrics)
           LayoutBuilder(
@@ -225,7 +226,7 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
               );
             },
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
 
           // Unified V2 Inbox Container (Filter bar + 2-pane split)
           Expanded(
@@ -236,7 +237,7 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                 children: [
                   // Filter bar matching V2_02
                   Container(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
                     decoration: BoxDecoration(
                       border: Border(bottom: BorderSide(color: p.border)),
                     ),
@@ -703,27 +704,27 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
           ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
             children: [
               Text(
                 '${cov.shortCode} / ${_t('COVER REQUEST', '代課申請')}',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.6,
                   color: p.teal,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 '${cov.className} · ${cov.period}',
                 style: TextStyle(
-                  fontSize: 21,
+                  fontSize: 19,
                   fontWeight: FontWeight.w800,
                   color: p.ink,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
@@ -843,9 +844,42 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                       icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
                       label: Text(_t('Mark confirmed', '標記已確認')),
                     ),
+                  OutlinedButton.icon(
+                    key: ValueKey('inbox-open-handover-btn-${cov.requestKey}'),
+                    onPressed: () => showCoverHandoverWorkspaceSheet(
+                      context,
+                      requestKey: cov.requestKey,
+                      zh: widget.zh,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: p.tealSoft,
+                      foregroundColor: p.tealInk,
+                      side: BorderSide(color: p.border),
+                    ),
+                    icon: const Icon(Icons.description_outlined, size: 16),
+                    label: Text(_t('Open handover', '開啟交接單')),
+                  ),
                 ],
               ),
-              const SizedBox(height: 16),
+              if (cov.hasHandback) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.greenBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${_t('Handback', '課後回報')} (${cov.handbackByName ?? 'Cover'}): ${cov.handbackNote}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.greenInk,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
               Text(
                 _t('Activity', '處理歷程'),
                 style: TextStyle(
@@ -921,28 +955,28 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
         Expanded(
           child: ListView(
             key: const ValueKey('office-detail-list'),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
             children: [
               Text(
                 'ATT-${rec.studentCode} / ${_t('ATTENDANCE FOLLOW-UP', '點名追蹤紀錄')}',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.6,
                   color: p.teal,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 '${rec.studentDisplayName} · ${rec.className}',
                 style: TextStyle(
-                  fontSize: 21,
+                  fontSize: 19,
                   fontWeight: FontWeight.w800,
                   color: p.ink,
                   letterSpacing: -0.3,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,

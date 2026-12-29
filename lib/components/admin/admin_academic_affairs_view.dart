@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/components/admin/cover_request_sheet.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
@@ -117,7 +118,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     final selectedCover = coverSvc?.selectedRequest;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -138,7 +139,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
               '僅顯示真實連線資料・不含虛構統計',
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 11),
 
           // 4-card real KPI strip
           LayoutBuilder(
@@ -222,7 +223,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
               );
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // 2-column V2_03 layout
           LayoutBuilder(
@@ -689,8 +690,8 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
           const SizedBox(height: 2),
           Text(
             _t(
-              'School staff directory · double-booking check enabled',
-              '來自學校教職員名冊・自動檢查同時段衝堂',
+              'Double-booking check active · school timetable unlinked',
+              '已檢查代課衝堂・全校週課表尚未連線（不推測空堂）',
             ),
             style: TextStyle(fontSize: 11.5, color: p.inkMuted),
           ),
@@ -771,7 +772,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                                 ? _t('Conflict', '時段衝堂')
                                 : (isPicked
                                     ? _t('Selected', '已選取')
-                                    : _t('Available', '可代課')),
+                                    : _t('No cover conflict', '無代課衝堂')),
                             background: hasConflict
                                 ? p.dangerBg
                                 : (isPicked ? p.greenBg : p.blueBg),
@@ -804,23 +805,57 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
             ),
             const SizedBox(height: 12),
           ],
-          FilledButton(
-            key: const ValueKey('confirm-one-lesson-cover-btn'),
-            onPressed: _assigning || effectivePicked == null
-                ? null
-                : () => _confirmAssignment(coverSvc, selected, candidates),
-            style: FilledButton.styleFrom(
-              backgroundColor: p.teal,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(11),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('confirm-one-lesson-cover-btn'),
+                  onPressed: _assigning || effectivePicked == null
+                      ? null
+                      : () => _confirmAssignment(coverSvc, selected, candidates),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.teal,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  child: Text(
+                    _t('Confirm one-lesson cover', '確認單節代課指派'),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
               ),
-            ),
-            child: Text(
-              _t('Confirm one-lesson cover', '確認單節代課指派'),
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: ValueKey(
+                  'academic-preview-handover-btn-${selected.requestKey}',
+                ),
+                onPressed: () => showCoverHandoverWorkspaceSheet(
+                  context,
+                  requestKey: selected.requestKey,
+                  zh: widget.zh,
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: p.tealSoft,
+                  foregroundColor: p.tealInk,
+                  side: BorderSide(color: p.border),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                icon: const Icon(Icons.description_outlined, size: 16),
+                label: Text(
+                  _t('Preview handover', '預覽交接單'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(

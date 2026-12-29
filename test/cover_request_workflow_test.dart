@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
 import 'package:gradeflow/os/os_controller.dart';
@@ -318,6 +319,164 @@ void main() {
         osCtrl.dispose();
         attRepo.dispose();
         coverRepo.dispose();
+      },
+    );
+
+    testWidgets(
+      'A4 handover PDF, compact seating grid, handback note, and official register toggle share one record',
+      (tester) async {
+        final grants = {
+          'uid_claire': claireGrant,
+          'uid_grace': graceOfficeGrant,
+          'uid_sam': samTeacherBGrant,
+        };
+        final coverRepo = InMemoryCoverRequestRepository(
+          grants: grants,
+          staffBySchool: {'school-a': staffList},
+        );
+        final attRepo = InMemoryAttendanceFollowUpRepository(grants: grants);
+        final coverClaire = CoverRequestService(
+          repository: coverRepo,
+          useCloudBackend: true,
+        );
+        final coverSam = CoverRequestService(
+          repository: coverRepo,
+          useCloudBackend: true,
+        );
+        final coverGrace = CoverRequestService(
+          repository: coverRepo,
+          useCloudBackend: true,
+        );
+        final attSam = AttendanceFollowUpService(
+          repository: attRepo,
+          useCloudBackend: true,
+        );
+
+        late CoverRequestRecord created;
+        await tester.runAsync(() async {
+          await coverClaire.bindForUid('uid_claire');
+          await coverSam.bindForUid('uid_sam');
+          await coverGrace.bindForUid('uid_grace');
+          await attSam.bindForUid('uid_sam');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+
+          created = (await coverClaire.submitCoverRequest(
+            classId: 'j2b-sci',
+            className: 'J2B Science',
+            dateIso: '2026-12-29',
+            period: 'P7',
+            roomLabel: 'Room 207',
+            reason: 'Medical appointment',
+            handoverSummary: 'Finish Ch. 4 review.',
+            lessonGoal: 'Complete Ch. 4 lab summary questions.',
+            booksAndMaterials: 'Workbook pp. 42-43; handouts on front desk.',
+            essentialNotes: 'No lab burners today; quiet group work.',
+            seatingSnapshot: const [
+              CoverSeatEntry(
+                seatNo: '1',
+                studentName: 'Ethan Wu',
+                studentCode: 'stu-ethan-wu',
+                row: 0,
+                col: 0,
+              ),
+              CoverSeatEntry(
+                seatNo: '2',
+                studentName: 'Maya Lin',
+                studentCode: 'stu-maya-lin',
+                row: 0,
+                col: 1,
+              ),
+            ],
+            initialCoverUid: 'uid_sam',
+            initialCoverName: 'Sam Wu',
+          ))!;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+
+        // Verify A4 PDF generation succeeds and starts with %PDF-
+        final pdfBytes = await tester.runAsync(
+          () => generateCoverHandoverA4Pdf(
+            created,
+            coverUrl: 'https://staging.example/cover/${created.requestKey}',
+          ),
+        );
+        expect(pdfBytes, isNotNull);
+        expect(pdfBytes!.length, greaterThan(500));
+        expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+
+        // Sam (covering teacher) opens the interactive CoverHandoverWorkspace
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<CoverRequestService>.value(
+                value: coverSam,
+              ),
+              ChangeNotifierProvider<AttendanceFollowUpService>.value(
+                value: attSam,
+              ),
+            ],
+            child: MaterialApp(
+              home: CoverHandoverWorkspace(requestKey: created.requestKey),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Complete Ch. 4 lab summary'), findsOneWidget);
+        expect(find.text('Ethan Wu'), findsOneWidget);
+        expect(find.text('Maya Lin'), findsOneWidget);
+
+        // Sam writes a brief handback note on the shared record
+        await tester.enterText(
+          find.byKey(const ValueKey('handover-handback-input')),
+          'Finished pp. 42-43; all calm and on task.',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('handover-save-handback-btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('handover-save-handback-btn')),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pumpAndSettle();
+
+        // Both Claire (original teacher) and Grace (office) see Sam's handback
+        expect(
+          coverClaire.findByKey(created.requestKey)?.handbackNote,
+          'Finished pp. 42-43; all calm and on task.',
+        );
+        expect(
+          coverGrace.findByKey(created.requestKey)?.handbackByName,
+          'Sam Wu',
+        );
+
+        // Grace marks attendance officially submitted to the separate school register
+        await tester.runAsync(() async {
+          final ok = await coverGrace.setOfficialAttendanceSubmitted(
+            requestKey: created.requestKey,
+            submitted: true,
+          );
+          expect(ok, isTrue);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+        expect(
+          coverClaire.findByKey(created.requestKey)?.officialAttendanceSubmitted,
+          isTrue,
+        );
+
+        coverClaire.dispose();
+        coverSam.dispose();
+        coverGrace.dispose();
+        attSam.dispose();
+        coverRepo.dispose();
+        attRepo.dispose();
       },
     );
   });

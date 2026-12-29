@@ -286,7 +286,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
     final noticesAttention = noticeSvc?.totalAttentionCount ?? 0;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -306,7 +306,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               '個人專屬工作區（與校務資料隔離）',
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 11),
 
           // 4-card KPI row (100% real counts, zero fake metrics)
           LayoutBuilder(
@@ -389,7 +389,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               );
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // Main 2-column V2 layout (stacked cleanly on mobile)
           LayoutBuilder(
@@ -399,7 +399,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildPlannerCard(p, visibleEvents),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   _buildTodoCard(p, tasks),
                 ],
               );
@@ -407,13 +407,13 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildCalendarCard(p, reminderDays, today),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   _buildPriorityOfficeInboxCard(
                     p,
                     openOfficeItems,
                     unassignedCovers,
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   _buildWithinReachCard(context, p),
                 ],
               );
@@ -422,9 +422,9 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 62, child: leftColumn),
-                    const SizedBox(width: 16),
-                    Expanded(flex: 38, child: rightColumn),
+                    Expanded(flex: 60, child: leftColumn),
+                    const SizedBox(width: 12),
+                    Expanded(flex: 40, child: rightColumn),
                   ],
                 );
               }
@@ -805,7 +805,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           Row(
             children: [
               for (final w in weekdays)
@@ -814,7 +814,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                     child: Text(
                       w,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         color: p.inkMuted,
                       ),
@@ -823,14 +823,14 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: leadingBlanks + daysInMonth,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
-              mainAxisExtent: 34,
+              mainAxisExtent: 25,
             ),
             itemBuilder: (context, index) {
               if (index < leadingBlanks) return const SizedBox.shrink();
@@ -840,23 +840,23 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               final isSelected = cellDate == _selectedDate;
               final hasDot = reminderDays.contains(cellDate);
               return InkWell(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(7),
                 onTap: () => setState(() => _selectedDate = cellDate),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Container(
-                      width: 26,
-                      height: 24,
+                      width: 24,
+                      height: 20,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: isSelected ? p.teal : Colors.transparent,
-                        borderRadius: BorderRadius.circular(7),
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         '$dayNum',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight:
                               isSelected ? FontWeight.w800 : FontWeight.w600,
                           color: isSelected ? Colors.white : p.ink,
@@ -865,9 +865,9 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                     ),
                     if (hasDot)
                       Container(
-                        width: 4,
-                        height: 4,
-                        margin: const EdgeInsets.only(top: 2),
+                        width: 3.5,
+                        height: 3.5,
+                        margin: const EdgeInsets.only(top: 1),
                         decoration: BoxDecoration(
                           color: p.teal,
                           shape: BoxShape.circle,
@@ -878,7 +878,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               );
             },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -1095,21 +1095,22 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
   Widget _buildWithinReachCard(BuildContext context, AdminV2Palette p) {
     final hasRouter = GoRouter.maybeOf(context) != null;
     return AdminV2Card(
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             _t('Within reach', '常用工具'),
             style: TextStyle(
-              fontSize: 15.5,
+              fontSize: 14.5,
               fontWeight: FontWeight.w800,
               color: p.ink,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 7),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               ActionChip(
                 backgroundColor: p.tealSoft,

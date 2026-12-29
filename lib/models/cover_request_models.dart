@@ -58,6 +58,48 @@ class StaffDirectoryCandidate {
   }
 }
 
+/// Compact A4-ready seat entry captured from the class's saved seating plan.
+/// Stores normalized grid coordinates `(row, col)` + student display name & seat
+/// number so the cover teacher and Office see a clean, readable A4 seating map
+/// without needing access to the original teacher's private classroom canvas.
+class CoverSeatEntry {
+  const CoverSeatEntry({
+    required this.seatNo,
+    required this.studentName,
+    this.studentCode = '',
+    required this.row,
+    required this.col,
+  });
+
+  final String seatNo;
+  final String studentName;
+  final String studentCode;
+  final int row;
+  final int col;
+
+  Map<String, dynamic> toMap() => {
+        'seatNo': seatNo,
+        'studentName': studentName,
+        if (studentCode.isNotEmpty) 'studentCode': studentCode,
+        'row': row,
+        'col': col,
+      };
+
+  static CoverSeatEntry? tryFromDynamic(dynamic raw) {
+    if (raw is! Map) return null;
+    final name = (raw['studentName'] as String?)?.trim() ?? '';
+    final seatNo = (raw['seatNo'] as String?)?.trim() ?? '';
+    if (name.isEmpty && seatNo.isEmpty) return null;
+    return CoverSeatEntry(
+      seatNo: seatNo,
+      studentName: name,
+      studentCode: (raw['studentCode'] as String?)?.trim() ?? '',
+      row: (raw['row'] as num?)?.toInt() ?? 0,
+      col: (raw['col'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// Shared one-lesson cover request stored at
 /// `schools/{schoolKey}/coverRequests/{requestKey}`.
 ///
@@ -85,12 +127,23 @@ class CoverRequestRecord {
     required this.updatedAt,
     this.lessonTimeLabel = '',
     this.roomLabel = '',
+    this.lessonGoal = '',
+    this.booksAndMaterials = '',
+    this.essentialNotes = '',
+    this.seatingSnapshot = const [],
     this.assignedCoverUid,
     this.assignedCoverName,
     this.assignedByUid,
     this.assignedByName,
     this.assignedByRoleLabel,
     this.confirmedAt,
+    this.handbackNote = '',
+    this.handbackByUid,
+    this.handbackByName,
+    this.handbackAt,
+    this.officialAttendanceSubmitted = false,
+    this.officialSubmittedByName,
+    this.officialSubmittedAt,
   });
 
   final String requestKey;
@@ -105,6 +158,10 @@ class CoverRequestRecord {
   final String requestedByName;
   final String reason;
   final String handoverSummary;
+  final String lessonGoal;
+  final String booksAndMaterials;
+  final String essentialNotes;
+  final List<CoverSeatEntry> seatingSnapshot;
   final CoverRequestStatus status;
   final int revision;
   final DateTime createdAt;
@@ -115,6 +172,13 @@ class CoverRequestRecord {
   final String? assignedByName;
   final String? assignedByRoleLabel;
   final DateTime? confirmedAt;
+  final String handbackNote;
+  final String? handbackByUid;
+  final String? handbackByName;
+  final DateTime? handbackAt;
+  final bool officialAttendanceSubmitted;
+  final String? officialSubmittedByName;
+  final DateTime? officialSubmittedAt;
 
   bool get isActive => status != CoverRequestStatus.cancelled;
   bool get isUnassigned => status == CoverRequestStatus.unassigned;
@@ -122,6 +186,16 @@ class CoverRequestRecord {
       (assignedCoverUid ?? '').trim().isNotEmpty &&
       (status == CoverRequestStatus.assigned ||
           status == CoverRequestStatus.confirmed);
+  bool get hasStructuredHandover =>
+      lessonGoal.trim().isNotEmpty ||
+      booksAndMaterials.trim().isNotEmpty ||
+      essentialNotes.trim().isNotEmpty ||
+      handoverSummary.trim().isNotEmpty ||
+      seatingSnapshot.isNotEmpty;
+  bool get hasHandback => handbackNote.trim().isNotEmpty;
+
+  String get effectiveLessonGoal =>
+      lessonGoal.trim().isNotEmpty ? lessonGoal.trim() : handoverSummary.trim();
 
   String get shortCode {
     final hash = requestKey.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0xFFF);
@@ -133,6 +207,10 @@ class CoverRequestRecord {
     String? handoverSummary,
     String? lessonTimeLabel,
     String? roomLabel,
+    String? lessonGoal,
+    String? booksAndMaterials,
+    String? essentialNotes,
+    List<CoverSeatEntry>? seatingSnapshot,
     CoverRequestStatus? status,
     int? revision,
     DateTime? updatedAt,
@@ -142,6 +220,13 @@ class CoverRequestRecord {
     String? assignedByName,
     String? assignedByRoleLabel,
     DateTime? confirmedAt,
+    String? handbackNote,
+    String? handbackByUid,
+    String? handbackByName,
+    DateTime? handbackAt,
+    bool? officialAttendanceSubmitted,
+    String? officialSubmittedByName,
+    DateTime? officialSubmittedAt,
     bool clearAssignment = false,
   }) {
     return CoverRequestRecord(
@@ -157,6 +242,10 @@ class CoverRequestRecord {
       requestedByName: requestedByName,
       reason: reason ?? this.reason,
       handoverSummary: handoverSummary ?? this.handoverSummary,
+      lessonGoal: lessonGoal ?? this.lessonGoal,
+      booksAndMaterials: booksAndMaterials ?? this.booksAndMaterials,
+      essentialNotes: essentialNotes ?? this.essentialNotes,
+      seatingSnapshot: seatingSnapshot ?? this.seatingSnapshot,
       status: status ?? this.status,
       revision: revision ?? this.revision,
       createdAt: createdAt,
@@ -174,6 +263,15 @@ class CoverRequestRecord {
           ? null
           : (assignedByRoleLabel ?? this.assignedByRoleLabel),
       confirmedAt: clearAssignment ? null : (confirmedAt ?? this.confirmedAt),
+      handbackNote: handbackNote ?? this.handbackNote,
+      handbackByUid: handbackByUid ?? this.handbackByUid,
+      handbackByName: handbackByName ?? this.handbackByName,
+      handbackAt: handbackAt ?? this.handbackAt,
+      officialAttendanceSubmitted:
+          officialAttendanceSubmitted ?? this.officialAttendanceSubmitted,
+      officialSubmittedByName:
+          officialSubmittedByName ?? this.officialSubmittedByName,
+      officialSubmittedAt: officialSubmittedAt ?? this.officialSubmittedAt,
     );
   }
 
@@ -203,6 +301,14 @@ class CoverRequestRecord {
       orElse: () => CoverRequestStatus.unassigned,
     );
     final now = DateTime.now();
+    final rawSeats = data['seatingSnapshot'];
+    final seats = <CoverSeatEntry>[];
+    if (rawSeats is List) {
+      for (final item in rawSeats) {
+        final parsed = CoverSeatEntry.tryFromDynamic(item);
+        if (parsed != null) seats.add(parsed);
+      }
+    }
     return CoverRequestRecord(
       requestKey: requestKey,
       schoolKey: schoolKey,
@@ -217,6 +323,10 @@ class CoverRequestRecord {
           (data['requestedByName'] as String?)?.trim() ?? 'Class Teacher',
       reason: (data['reason'] as String?)?.trim() ?? '',
       handoverSummary: (data['handoverSummary'] as String?)?.trim() ?? '',
+      lessonGoal: (data['lessonGoal'] as String?)?.trim() ?? '',
+      booksAndMaterials: (data['booksAndMaterials'] as String?)?.trim() ?? '',
+      essentialNotes: (data['essentialNotes'] as String?)?.trim() ?? '',
+      seatingSnapshot: seats,
       status: status,
       revision: (data['revision'] as num?)?.toInt() ?? 1,
       createdAt: _parseCoverTs(data['createdAt'], now),
@@ -228,6 +338,18 @@ class CoverRequestRecord {
       assignedByRoleLabel: (data['assignedByRoleLabel'] as String?)?.trim(),
       confirmedAt: data['confirmedAt'] != null
           ? _parseCoverTs(data['confirmedAt'], now)
+          : null,
+      handbackNote: (data['handbackNote'] as String?)?.trim() ?? '',
+      handbackByUid: (data['handbackByUid'] as String?)?.trim(),
+      handbackByName: (data['handbackByName'] as String?)?.trim(),
+      handbackAt: data['handbackAt'] != null
+          ? _parseCoverTs(data['handbackAt'], now)
+          : null,
+      officialAttendanceSubmitted: data['officialAttendanceSubmitted'] == true,
+      officialSubmittedByName:
+          (data['officialSubmittedByName'] as String?)?.trim(),
+      officialSubmittedAt: data['officialSubmittedAt'] != null
+          ? _parseCoverTs(data['officialSubmittedAt'], now)
           : null,
     );
   }

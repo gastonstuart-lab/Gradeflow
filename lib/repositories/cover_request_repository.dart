@@ -23,6 +23,10 @@ abstract class CoverRequestRepository {
     required String handoverSummary,
     String lessonTimeLabel = '',
     String roomLabel = '',
+    String lessonGoal = '',
+    String booksAndMaterials = '',
+    String essentialNotes = '',
+    List<CoverSeatEntry> seatingSnapshot = const [],
     String? initialCoverUid,
     String? initialCoverName,
   });
@@ -37,6 +41,18 @@ abstract class CoverRequestRepository {
   Future<void> confirmCoverAssignment({
     required NoticeAccessGrant actorGrant,
     required String requestKey,
+  });
+
+  Future<void> submitHandbackNote({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required String handbackNote,
+  });
+
+  Future<void> setOfficialAttendanceSubmitted({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required bool submitted,
   });
 
   Future<void> cancelCoverRequest({
@@ -172,6 +188,10 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
     required String handoverSummary,
     String lessonTimeLabel = '',
     String roomLabel = '',
+    String lessonGoal = '',
+    String booksAndMaterials = '',
+    String essentialNotes = '',
+    List<CoverSeatEntry> seatingSnapshot = const [],
     String? initialCoverUid,
     String? initialCoverName,
   }) async {
@@ -189,6 +209,8 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
     final roleLabel = grantHasOfficeAccess(requesterGrant)
         ? 'Academic Affairs'
         : 'Class Teacher';
+    final serializedSeats =
+        seatingSnapshot.map((s) => s.toMap()).toList(growable: false);
 
     final nextRev = await _db.runTransaction<int>((tx) async {
       final existing = await tx.get(ref);
@@ -199,6 +221,10 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
           'handoverSummary': handoverSummary.trim(),
           'lessonTimeLabel': lessonTimeLabel.trim(),
           'roomLabel': roomLabel.trim(),
+          'lessonGoal': lessonGoal.trim(),
+          'booksAndMaterials': booksAndMaterials.trim(),
+          'essentialNotes': essentialNotes.trim(),
+          if (serializedSeats.isNotEmpty) 'seatingSnapshot': serializedSeats,
           'status': status.name,
           'revision': rev,
           'updatedAt': Timestamp.fromDate(now),
@@ -232,6 +258,10 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
         'requestedByName': requesterGrant.displayName,
         'reason': reason.trim(),
         'handoverSummary': handoverSummary.trim(),
+        'lessonGoal': lessonGoal.trim(),
+        'booksAndMaterials': booksAndMaterials.trim(),
+        'essentialNotes': essentialNotes.trim(),
+        if (serializedSeats.isNotEmpty) 'seatingSnapshot': serializedSeats,
         'status': status.name,
         'revision': rev,
         'createdAt': Timestamp.fromDate(now),
@@ -260,6 +290,10 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
       requestedByName: requesterGrant.displayName,
       reason: reason.trim(),
       handoverSummary: handoverSummary.trim(),
+      lessonGoal: lessonGoal.trim(),
+      booksAndMaterials: booksAndMaterials.trim(),
+      essentialNotes: essentialNotes.trim(),
+      seatingSnapshot: seatingSnapshot,
       status: status,
       revision: nextRev,
       createdAt: now,
@@ -342,6 +376,61 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
       tx.update(ref, {
         'status': CoverRequestStatus.confirmed.name,
         'confirmedAt': Timestamp.fromDate(now),
+        'updatedAt': Timestamp.fromDate(now),
+        'revision': current.revision + 1,
+      });
+    });
+  }
+
+  @override
+  Future<void> submitHandbackNote({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required String handbackNote,
+  }) async {
+    final ref = _requestsRef(actorGrant.schoolKey).doc(requestKey);
+    final now = DateTime.now();
+    await _db.runTransaction<void>((tx) async {
+      final snap = await tx.get(ref);
+      final current = CoverRequestRecord.tryFromData(
+        requestKey,
+        actorGrant.schoolKey,
+        snap.data(),
+      );
+      if (current == null) throw StateError('Cover request not found.');
+      tx.update(ref, {
+        'handbackNote': handbackNote.trim(),
+        'handbackByUid': actorGrant.uid,
+        'handbackByName': actorGrant.displayName,
+        'handbackAt': Timestamp.fromDate(now),
+        'updatedAt': Timestamp.fromDate(now),
+        'revision': current.revision + 1,
+      });
+    });
+  }
+
+  @override
+  Future<void> setOfficialAttendanceSubmitted({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required bool submitted,
+  }) async {
+    final ref = _requestsRef(actorGrant.schoolKey).doc(requestKey);
+    final now = DateTime.now();
+    await _db.runTransaction<void>((tx) async {
+      final snap = await tx.get(ref);
+      final current = CoverRequestRecord.tryFromData(
+        requestKey,
+        actorGrant.schoolKey,
+        snap.data(),
+      );
+      if (current == null) throw StateError('Cover request not found.');
+      tx.update(ref, {
+        'officialAttendanceSubmitted': submitted,
+        'officialSubmittedByName':
+            submitted ? actorGrant.displayName : FieldValue.delete(),
+        'officialSubmittedAt':
+            submitted ? Timestamp.fromDate(now) : FieldValue.delete(),
         'updatedAt': Timestamp.fromDate(now),
         'revision': current.revision + 1,
       });
@@ -440,6 +529,10 @@ class InMemoryCoverRequestRepository implements CoverRequestRepository {
     required String handoverSummary,
     String lessonTimeLabel = '',
     String roomLabel = '',
+    String lessonGoal = '',
+    String booksAndMaterials = '',
+    String essentialNotes = '',
+    List<CoverSeatEntry> seatingSnapshot = const [],
     String? initialCoverUid,
     String? initialCoverName,
   }) async {
@@ -469,6 +562,12 @@ class InMemoryCoverRequestRepository implements CoverRequestRepository {
       requestedByName: prev?.requestedByName ?? requesterGrant.displayName,
       reason: reason.trim(),
       handoverSummary: handoverSummary.trim(),
+      lessonGoal: lessonGoal.trim(),
+      booksAndMaterials: booksAndMaterials.trim(),
+      essentialNotes: essentialNotes.trim(),
+      seatingSnapshot: seatingSnapshot.isNotEmpty
+          ? seatingSnapshot
+          : (prev?.seatingSnapshot ?? const []),
       status: hasCover
           ? CoverRequestStatus.assigned
           : CoverRequestStatus.unassigned,
@@ -480,6 +579,13 @@ class InMemoryCoverRequestRepository implements CoverRequestRepository {
       assignedByUid: hasCover ? requesterGrant.uid : null,
       assignedByName: hasCover ? requesterGrant.displayName : null,
       assignedByRoleLabel: hasCover ? roleLabel : null,
+      handbackNote: prev?.handbackNote ?? '',
+      handbackByUid: prev?.handbackByUid,
+      handbackByName: prev?.handbackByName,
+      handbackAt: prev?.handbackAt,
+      officialAttendanceSubmitted: prev?.officialAttendanceSubmitted ?? false,
+      officialSubmittedByName: prev?.officialSubmittedByName,
+      officialSubmittedAt: prev?.officialSubmittedAt,
     );
     schoolMap[key] = rec;
     _emit();
@@ -529,6 +635,47 @@ class InMemoryCoverRequestRepository implements CoverRequestRepository {
     schoolMap![requestKey] = current.copyWith(
       status: CoverRequestStatus.confirmed,
       confirmedAt: now,
+      updatedAt: now,
+      revision: current.revision + 1,
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> submitHandbackNote({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required String handbackNote,
+  }) async {
+    final schoolMap = _bySchool[actorGrant.schoolKey];
+    final current = schoolMap?[requestKey];
+    if (current == null) throw StateError('Cover request not found.');
+    final now = DateTime.now();
+    schoolMap![requestKey] = current.copyWith(
+      handbackNote: handbackNote.trim(),
+      handbackByUid: actorGrant.uid,
+      handbackByName: actorGrant.displayName,
+      handbackAt: now,
+      updatedAt: now,
+      revision: current.revision + 1,
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> setOfficialAttendanceSubmitted({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required bool submitted,
+  }) async {
+    final schoolMap = _bySchool[actorGrant.schoolKey];
+    final current = schoolMap?[requestKey];
+    if (current == null) throw StateError('Cover request not found.');
+    final now = DateTime.now();
+    schoolMap![requestKey] = current.copyWith(
+      officialAttendanceSubmitted: submitted,
+      officialSubmittedByName: submitted ? actorGrant.displayName : null,
+      officialSubmittedAt: submitted ? now : null,
       updatedAt: now,
       revision: current.revision + 1,
     );

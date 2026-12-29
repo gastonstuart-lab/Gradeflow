@@ -182,6 +182,13 @@ class CoverRequestService extends ChangeNotifier {
     notifyListeners();
   }
 
+  CoverRequestRecord? findByKey(String requestKey) {
+    for (final r in _requests) {
+      if (r.requestKey == requestKey) return r;
+    }
+    return null;
+  }
+
   Future<CoverRequestRecord?> submitCoverRequest({
     required String classId,
     required String className,
@@ -191,6 +198,10 @@ class CoverRequestService extends ChangeNotifier {
     required String handoverSummary,
     String lessonTimeLabel = '',
     String roomLabel = '',
+    String lessonGoal = '',
+    String booksAndMaterials = '',
+    String essentialNotes = '',
+    List<CoverSeatEntry> seatingSnapshot = const [],
     String? initialCoverUid,
     String? initialCoverName,
   }) async {
@@ -224,6 +235,10 @@ class CoverRequestService extends ChangeNotifier {
         handoverSummary: handoverSummary,
         lessonTimeLabel: lessonTimeLabel,
         roomLabel: roomLabel,
+        lessonGoal: lessonGoal,
+        booksAndMaterials: booksAndMaterials,
+        essentialNotes: essentialNotes,
+        seatingSnapshot: seatingSnapshot,
         initialCoverUid: initialCoverUid,
         initialCoverName: initialCoverName,
       );
@@ -285,6 +300,46 @@ class CoverRequestService extends ChangeNotifier {
       await _repository.confirmCoverAssignment(
         actorGrant: g,
         requestKey: requestKey,
+      );
+      return true;
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> submitHandback({
+    required String requestKey,
+    required String handbackNote,
+  }) async {
+    final g = _grant;
+    if (g == null) return false;
+    try {
+      await _repository.submitHandbackNote(
+        actorGrant: g,
+        requestKey: requestKey,
+        handbackNote: handbackNote,
+      );
+      return true;
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> setOfficialAttendanceSubmitted({
+    required String requestKey,
+    required bool submitted,
+  }) async {
+    final g = _grant;
+    if (g == null) return false;
+    try {
+      await _repository.setOfficialAttendanceSubmitted(
+        actorGrant: g,
+        requestKey: requestKey,
+        submitted: submitted,
       );
       return true;
     } catch (err) {

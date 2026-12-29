@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/seating_service.dart';
+import 'package:gradeflow/services/student_service.dart';
 
 /// Shared modal sheet allowing a provisioned teacher to:
 /// 1. Request one-lesson cover (arranging a colleague by default, or leaving
@@ -15,6 +19,9 @@ Future<void> showCoverRequestSheet(
 }) async {
   final coverSvc = Provider.of<CoverRequestService?>(context, listen: false);
   final classSvc = Provider.of<ClassService?>(context, listen: false);
+  final attSvc = Provider.of<AttendanceFollowUpService?>(context, listen: false);
+  final seatingSvc = Provider.of<SeatingService?>(context, listen: false);
+  final studentSvc = Provider.of<StudentService?>(context, listen: false);
   if (coverSvc == null || !coverSvc.hasAccess) return;
 
   await showDialog<void>(
@@ -25,6 +32,14 @@ Future<void> showCoverRequestSheet(
           ChangeNotifierProvider<CoverRequestService>.value(value: coverSvc),
           if (classSvc != null)
             ChangeNotifierProvider<ClassService>.value(value: classSvc),
+          if (attSvc != null)
+            ChangeNotifierProvider<AttendanceFollowUpService>.value(
+              value: attSvc,
+            ),
+          if (seatingSvc != null)
+            ChangeNotifierProvider<SeatingService>.value(value: seatingSvc),
+          if (studentSvc != null)
+            ChangeNotifierProvider<StudentService>.value(value: studentSvc),
         ],
         child: _CoverRequestDialog(zh: zh),
       );
@@ -47,6 +62,7 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
   final TextEditingController _reasonCtrl =
       TextEditingController(text: 'Sudden illness');
   final TextEditingController _handoverCtrl = TextEditingController();
+  final TextEditingController _materialsCtrl = TextEditingController();
   late String _dateIso;
   String _period = 'P7';
   String? _selectedColleagueUid;
@@ -73,6 +89,7 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
     _roomCtrl.dispose();
     _reasonCtrl.dispose();
     _handoverCtrl.dispose();
+    _materialsCtrl.dispose();
     super.dispose();
   }
 
@@ -95,6 +112,25 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
         }
       }
     }
+    // Attach saved classroom seating map snapshot if this matches a real class.
+    var seatingSnap = const <CoverSeatEntry>[];
+    final classes =
+        Provider.of<ClassService?>(context, listen: false)?.classes ?? const [];
+    final seatingSvc = Provider.of<SeatingService?>(context, listen: false);
+    final studentSvc = Provider.of<StudentService?>(context, listen: false);
+    for (final cls in classes) {
+      if (cls.className.toLowerCase() == className.toLowerCase()) {
+        final layout = seatingSvc?.activeLayout(cls.classId);
+        final students = studentSvc?.students ?? const [];
+        if (layout != null || students.isNotEmpty) {
+          seatingSnap = buildCoverSeatingSnapshot(
+            layout: layout,
+            students: students,
+          );
+        }
+        break;
+      }
+    }
     final rec = await svc.submitCoverRequest(
       classId: classId.isEmpty ? 'class-cover' : classId,
       className: className,
@@ -105,6 +141,9 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
           ? _t('Cover needed', '需要代課')
           : _reasonCtrl.text.trim(),
       handoverSummary: _handoverCtrl.text.trim(),
+      lessonGoal: _handoverCtrl.text.trim(),
+      booksAndMaterials: _materialsCtrl.text.trim(),
+      seatingSnapshot: seatingSnap,
       initialCoverUid: _selectedColleagueUid,
       initialCoverName: coverName,
     );
@@ -112,6 +151,7 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
     setState(() => _submitting = false);
     if (rec != null) {
       _handoverCtrl.clear();
+      _materialsCtrl.clear();
     }
   }
 
@@ -274,10 +314,24 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                     controller: _handoverCtrl,
                     maxLines: 2,
                     decoration: InputDecoration(
-                      labelText: _t('Handover note (lesson instructions)', '代課交接說明'),
+                      labelText: _t('Lesson instructions & goals', '課程目標與教學說明'),
                       hintText: _t(
-                        'e.g. Worksheet on desk, seating map in Classroom',
-                        '例如：學習單已放講桌，座位表於教室頁',
+                        'e.g. Complete Ch. 4 review questions; no minute-by-minute script needed',
+                        '例如：完成第四章複習題（簡明目標即可）',
+                      ),
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('cover-materials-input'),
+                    controller: _materialsCtrl,
+                    decoration: InputDecoration(
+                      labelText: _t('Books, pages & materials (optional)', '課本、頁數與教材（選填）'),
+                      hintText: _t(
+                        'e.g. Workbook pp. 42–43, worksheet on front desk',
+                        '例如：習作第 42–43 頁、講桌學習單',
                       ),
                       border: const OutlineInputBorder(),
                       isDense: true,
@@ -394,6 +448,22 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                                     ),
                                   ),
                                 ],
+                              ),
+                            ),
+                            IconButton(
+                              key: ValueKey(
+                                'cover-open-handover-btn-${rec.requestKey}',
+                              ),
+                              tooltip: _t('Open A4 handover & handback', '開啟 A4 交接單'),
+                              onPressed: () => showCoverHandoverWorkspaceSheet(
+                                context,
+                                requestKey: rec.requestKey,
+                                zh: widget.zh,
+                              ),
+                              icon: Icon(
+                                Icons.description_outlined,
+                                size: 18,
+                                color: p.teal,
                               ),
                             ),
                             if (rec.assignedCoverUid == myUid &&

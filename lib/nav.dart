@@ -22,6 +22,7 @@ import 'package:gradeflow/screens/final_results_screen.dart';
 import 'package:gradeflow/screens/demo_dashboard_preview_screen.dart';
 import 'package:gradeflow/screens/communication_hub_screen.dart';
 import 'package:gradeflow/screens/admin_workspace_screen.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/screens/school_data_inbox_screen.dart';
 import 'package:gradeflow/screens/teacher_whiteboard_screen.dart';
 import 'package:gradeflow/components/teacher_whiteboard.dart';
@@ -622,6 +623,16 @@ class AppRouter {
         },
       ),
       GoRoute(
+        path: '${AppRoutes.cover}/:requestKey',
+        name: 'coverHandover',
+        pageBuilder: (context, state) {
+          final key = Uri.decodeComponent(
+            state.pathParameters['requestKey'] ?? '',
+          );
+          return _fadePage(CoverHandoverWorkspace(requestKey: key));
+        },
+      ),
+      GoRoute(
         path: '${AppRoutes.classDetail}/:classId/results',
         name: 'results',
         redirect: (context, state) {
@@ -640,6 +651,7 @@ class AppRoutes {
   static const String previewDashboard = '/preview/dashboard';
   static const String communication = '/communication';
   static const String admin = '/admin';
+  static const String cover = '/cover';
   static const String classes = '/classes';
   static const String classTrash = '/classes/trash';
   static const String classDetail = '/class';

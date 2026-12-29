@@ -1,6 +1,8 @@
 import 'package:gradeflow/services/equipment_service.dart';
 import 'package:gradeflow/components/academic_calendar_dialog.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/components/cover_handover_dialog.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
 import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/academic_calendar.dart';
@@ -357,6 +359,64 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
       );
       if (!mounted) return;
       setState(() => _coverHandovers = next);
+
+      // Write once, use both: sync this Planner cover handover straight into
+      // the shared school CoverRequestService so Office Inbox, Academic Affairs,
+      // and the covering teacher see the exact same record + seating map.
+      final coverReqSvc = Provider.of<CoverRequestService?>(
+        context,
+        listen: false,
+      );
+      if (coverReqSvc != null && coverReqSvc.hasAccess) {
+        final periodLabel = savedHandover.formattedPeriodSummary.isNotEmpty
+            ? savedHandover.formattedPeriodSummary
+            : (savedHandover.lessonSlotKey.isNotEmpty
+                ? savedHandover.lessonSlotKey
+                : 'Lesson');
+        final seatingSnap = buildCoverSeatingSnapshot(
+          layout: layout,
+          students: students,
+        );
+        // Match typed colleague name to staffDirectory if possible.
+        String? matchedUid;
+        String? matchedName;
+        final typedCover = savedHandover.coverTeacher.trim().toLowerCase();
+        if (typedCover.isNotEmpty) {
+          for (final staff in coverReqSvc.staffCandidates) {
+            if (staff.displayName.toLowerCase() == typedCover ||
+                staff.displayName.toLowerCase().contains(typedCover)) {
+              matchedUid = staff.uid;
+              matchedName = staff.displayName;
+              break;
+            }
+          }
+        }
+        final goalText = [
+          if (savedHandover.topic.trim().isNotEmpty) savedHandover.topic.trim(),
+          if (savedHandover.lessonPlan.trim().isNotEmpty)
+            savedHandover.lessonPlan.trim(),
+        ].join('\n');
+        unawaited(
+          coverReqSvc.submitCoverRequest(
+            classId: linked.classId,
+            className: linked.className,
+            dateIso: savedHandover.dateIso,
+            period: periodLabel,
+            reason: savedHandover.status == CoverStatus.agreed
+                ? 'Teacher-arranged cover'
+                : 'Cover requested from Planner',
+            handoverSummary: goalText.isNotEmpty
+                ? goalText
+                : 'See structured handover & seating map.',
+            lessonGoal: goalText,
+            booksAndMaterials: savedHandover.materials.trim(),
+            essentialNotes: savedHandover.feedback.trim(),
+            seatingSnapshot: seatingSnap,
+            initialCoverUid: matchedUid,
+            initialCoverName: matchedName,
+          ),
+        );
+      }
     } else {
       setState(() {
         _coverHandovers = Map<String, CoverHandover>.from(_coverHandovers)

@@ -249,12 +249,12 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                             children: [
                               Padding(
                                 padding:
-                                    const EdgeInsets.fromLTRB(14, 14, 0, 14),
+                                    const EdgeInsets.fromLTRB(12, 10, 0, 10),
                                 child: SizedBox(
-                                  width: 224,
+                                  width: 216,
                                   child: AdminV2Card(
                                     padding: const EdgeInsets.symmetric(
-                                      vertical: 12,
+                                      vertical: 10,
                                       horizontal: 10,
                                     ),
                                     color: p.sidebarBg,
@@ -287,8 +287,8 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     final initial =
         displayName.trim().isNotEmpty ? displayName.trim()[0].toUpperCase() : 'O';
     return Container(
-      height: 58,
-      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 20 : 12),
+      height: 52,
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 18 : 12),
       decoration: BoxDecoration(
         color: p.topBarBg,
         border: Border(bottom: BorderSide(color: p.border)),

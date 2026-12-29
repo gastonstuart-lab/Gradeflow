@@ -133,8 +133,8 @@ class AdminV2Card extends StatelessWidget {
   const AdminV2Card({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
-    this.radius = 16,
+    this.padding = const EdgeInsets.all(14),
+    this.radius = 14,
     this.borderColor,
     this.color,
   });
@@ -245,12 +245,12 @@ class AdminV2KpiCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
     return AdminV2Card(
-      radius: 14,
+      radius: 13,
       padding: EdgeInsets.fromLTRB(
-        compact ? 12 : 16,
-        compact ? 10 : 13,
-        compact ? 12 : 16,
-        compact ? 10 : 13,
+        compact ? 11 : 14,
+        compact ? 8 : 10,
+        compact ? 11 : 14,
+        compact ? 8 : 10,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,7 +264,7 @@ class AdminV2KpiCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: compact ? 11.5 : 12.5,
+                    fontSize: compact ? 11 : 12,
                     fontWeight: FontWeight.w600,
                     color: p.inkSecondary,
                   ),
@@ -272,34 +272,34 @@ class AdminV2KpiCard extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Container(
-                width: compact ? 20 : 22,
-                height: compact ? 20 : 22,
+                width: compact ? 18 : 20,
+                height: compact ? 18 : 20,
                 decoration: BoxDecoration(
                   color: badgeBg,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Icon(
                   badgeIcon,
-                  size: compact ? 12 : 13,
+                  size: compact ? 11 : 12,
                   color: badgeColor,
                 ),
               ),
             ],
           ),
-          SizedBox(height: compact ? 4 : 6),
+          SizedBox(height: compact ? 3 : 4),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: compact ? 22 : 26,
+              fontSize: compact ? 20 : 23,
               fontWeight: FontWeight.w800,
               color: p.ink,
               height: 1.05,
               letterSpacing: -0.5,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           Text(
             subtitle,
             maxLines: 1,
@@ -344,30 +344,30 @@ class AdminV2PageHeader extends StatelessWidget {
             Text(
               breadcrumb,
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 10,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.7,
                 color: p.teal,
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(
               title,
               style: TextStyle(
-                fontSize: narrow ? 22 : 28,
+                fontSize: narrow ? 20 : 24,
                 fontWeight: FontWeight.w800,
                 color: p.ink,
                 letterSpacing: -0.5,
-                height: 1.12,
+                height: 1.1,
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(
               subtitle,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 color: p.inkSecondary,
-                height: 1.35,
+                height: 1.3,
               ),
             ),
           ],
