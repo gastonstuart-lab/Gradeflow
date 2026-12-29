@@ -386,5 +386,15 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // Published school-wide master timetable (synced by Admin/Head Teachers
+    // from shared Google Drive or .xlsx; read-only for all active school staff
+    // to power real free-period cover matching and Academic Affairs grid).
+    match /schools/{schoolKey}/publishedTimetable/{docId} {
+      allow read: if hasActiveSchoolAccess(schoolKey);
+      allow create, update: if hasOfficeAccess(schoolKey) &&
+        request.resource.data.schoolKey == schoolKey;
+      allow delete: if false;
+    }
   }
 }

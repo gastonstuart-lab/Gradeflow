@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
 import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
+import 'package:gradeflow/models/school_timetable_models.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/school_timetable_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/student_service.dart';
 
@@ -22,6 +24,8 @@ Future<void> showCoverRequestSheet(
   final attSvc = Provider.of<AttendanceFollowUpService?>(context, listen: false);
   final seatingSvc = Provider.of<SeatingService?>(context, listen: false);
   final studentSvc = Provider.of<StudentService?>(context, listen: false);
+  final timetableSvc =
+      Provider.of<SchoolTimetableService?>(context, listen: false);
   if (coverSvc == null || !coverSvc.hasAccess) return;
 
   await showDialog<void>(
@@ -40,6 +44,10 @@ Future<void> showCoverRequestSheet(
             ChangeNotifierProvider<SeatingService>.value(value: seatingSvc),
           if (studentSvc != null)
             ChangeNotifierProvider<StudentService>.value(value: studentSvc),
+          if (timetableSvc != null)
+            ChangeNotifierProvider<SchoolTimetableService>.value(
+              value: timetableSvc,
+            ),
         ],
         child: _CoverRequestDialog(zh: zh),
       );
@@ -159,6 +167,7 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
     final svc = context.watch<CoverRequestService>();
+    final timetableSvc = Provider.of<SchoolTimetableService?>(context);
     final myUid = svc.grant?.uid ?? '';
     final colleagues = svc.staffCandidates
         .where((c) => c.uid != myUid)
@@ -360,14 +369,40 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                         ),
                       ),
                       for (final c in colleagues)
-                        DropdownMenuItem<String?>(
-                          value: c.uid,
-                          child: Text(
-                            c.department.isEmpty
-                                ? c.displayName
-                                : '${c.displayName} (${c.department})',
-                          ),
-                        ),
+                        () {
+                          final hasConflict = svc.hasSlotConflict(
+                            candidateUid: c.uid,
+                            dateIso: _dateIso,
+                            period: _period,
+                          );
+                          final avail = timetableSvc?.evaluateCandidate(
+                            staffDisplayName: c.displayName,
+                            dateIso: _dateIso,
+                            period: _period,
+                            subjectHint: _classCtrl.text,
+                            hasCoverConflict: hasConflict,
+                          );
+                          final statusHint = switch (avail?.kind) {
+                            CoverAvailabilityKind.recommendedFreeSubject =>
+                              _t('Free · Subject match', '空堂・同科'),
+                            CoverAvailabilityKind.free =>
+                              _t('Free (${avail!.dailyLoad} lessons)', '空堂（今日${avail.dailyLoad}節）'),
+                            CoverAvailabilityKind.teaching =>
+                              _t('Teaching ${avail!.busyLabel}', '上課中 ${avail.busyLabel}'),
+                            CoverAvailabilityKind.coverConflict =>
+                              _t('Cover conflict', '已有代課'),
+                            _ => c.department,
+                          };
+                          return DropdownMenuItem<String?>(
+                            value: c.uid,
+                            child: Text(
+                              statusHint.isEmpty
+                                  ? c.displayName
+                                  : '${c.displayName} — $statusHint',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }(),
                     ],
                     onChanged: (v) => setState(() => _selectedColleagueUid = v),
                   ),

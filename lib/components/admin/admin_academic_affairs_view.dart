@@ -1,17 +1,23 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
 import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/components/admin/cover_request_sheet.dart';
+import 'package:gradeflow/components/drive_file_picker_dialog.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
+import 'package:gradeflow/models/school_timetable_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/google_auth_service.dart';
+import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
+import 'package:gradeflow/services/school_timetable_service.dart';
 
 /// InstructOS V2 Administration — Surface 3: Academic Affairs / School Today.
 ///
@@ -50,8 +56,18 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
   List<TimeSlotClass> _todaySlots = const [];
   String? _pickedCandidateUid;
   bool _assigning = false;
+  bool _syncingTimetable = false;
+  String _gridMode = 'teachers'; // 'teachers' | 'classes'
+  late int _selectedWeekday; // 0 = Mon .. 4 = Fri
 
   DateTime get _now => widget.nowOverride ?? DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    final wd = _now.weekday - 1;
+    _selectedWeekday = (wd >= 0 && wd <= 4) ? wd : 0;
+  }
 
   @override
   void didChangeDependencies() {
@@ -105,11 +121,94 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     setState(() => _assigning = false);
   }
 
+  Future<void> _showSyncTimetableDialog(
+    BuildContext context,
+    SchoolTimetableService timetableSvc,
+  ) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(
+          _t('Sync school master timetable', '同步全校總課表'),
+        ),
+        content: Text(
+          _t(
+            'Publish the school\'s multi-sheet teacher timetable (.xlsx) from Google Drive or a local file. Minor time typos are repaired automatically with clear warnings, and all teachers immediately get real free-period cover matching.',
+            '從共享 Google 雲端硬碟或本機匯入全校教師總課表（.xlsx）。若個別節次時間有誤將自動以標準鐘點修正並提示警告，發佈後全校教師立即同步空堂代課資訊。',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: Text(_t('Cancel', '取消')),
+          ),
+          OutlinedButton.icon(
+            key: const ValueKey('sync-timetable-upload-btn'),
+            onPressed: () => Navigator.pop(dialogCtx, 'upload'),
+            icon: const Icon(Icons.upload_file_rounded, size: 17),
+            label: Text(_t('Upload .xlsx', '上傳 .xlsx')),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('sync-timetable-drive-btn'),
+            onPressed: () => Navigator.pop(dialogCtx, 'drive'),
+            icon: const Icon(Icons.cloud_sync_rounded, size: 17),
+            label: Text(_t('Import from Google Drive', '從 Google 雲端匯入')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+
+    setState(() => _syncingTimetable = true);
+    try {
+      if (choice == 'upload') {
+        final picked = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['xlsx'],
+          withData: true,
+        );
+        final file = picked?.files.firstOrNull;
+        if (file?.bytes != null) {
+          await timetableSvc.parseAndPublishXlsx(
+            bytes: file!.bytes!,
+            fileName: file.name,
+          );
+        }
+      } else if (choice == 'drive') {
+        final driveSvc = GoogleDriveService(
+          authService: Provider.of<GoogleAuthService?>(context, listen: false),
+        );
+        final selected = await showDialog<DriveFile>(
+          context: context,
+          builder: (_) => DriveFilePickerDialog(
+            driveService: driveSvc,
+            allowedExtensions: const ['xlsx'],
+          ),
+        );
+        if (selected != null) {
+          final bytes = selected.mimeType == GoogleDriveService.googleSheetMimeType
+              ? await driveSvc.exportFileBytes(
+                  selected.id,
+                  GoogleDriveService.exportXlsxMimeType,
+                )
+              : await driveSvc.downloadFileBytes(selected.id);
+          await timetableSvc.parseAndPublishXlsx(
+            bytes: bytes,
+            fileName: selected.name,
+          );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _syncingTimetable = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
     final attSvc = context.watch<AttendanceFollowUpService>();
     final coverSvc = Provider.of<CoverRequestService?>(context);
+    final timetableSvc = Provider.of<SchoolTimetableService?>(context);
     final noticeSvc = Provider.of<SchoolNoticeService?>(context);
     final hasRouter = GoRouter.maybeOf(context) != null;
 
@@ -236,6 +335,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                     context,
                     p,
                     coverSvc,
+                    timetableSvc,
                     activeCovers,
                     selectedCover,
                   ),
@@ -253,6 +353,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
               final rightColumn = _buildCoverAssignmentPane(
                 p,
                 coverSvc,
+                timetableSvc,
                 selectedCover,
               );
 
@@ -285,9 +386,13 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     BuildContext context,
     AdminV2Palette p,
     CoverRequestService? coverSvc,
+    SchoolTimetableService? timetableSvc,
     List<CoverRequestRecord> activeCovers,
     CoverRequestRecord? selectedCover,
   ) {
+    final published = timetableSvc?.published;
+    final weekdaysEn = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    final weekdaysZh = const ['週一', '週二', '週三', '週四', '週五'];
     return AdminV2Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,24 +404,58 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _t('School timetable · today', '今日課表與代課狀態'),
+                      published != null
+                          ? '${_t('School timetable', '全校課表')} · ${published.semesterLabel}'
+                          : _t('School timetable · today', '今日課表與代課狀態'),
                       style: TextStyle(
-                        fontSize: 17,
+                        fontSize: 16.5,
                         fontWeight: FontWeight.w800,
                         color: p.ink,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _t(
-                        'One-lesson cover records preserve the recurring timetable.',
-                        '單節代課異動不影響既有週課表。',
-                      ),
-                      style: TextStyle(fontSize: 12, color: p.inkMuted),
+                      published != null
+                          ? _t(
+                              'Synced from ${published.sourceFileName} · ${published.teachers.length} teachers · one-lesson covers preserve weekly timetable',
+                              '已同步自 ${published.sourceFileName}（${published.teachers.length} 位教師）・單節代課不更動週課表',
+                            )
+                          : _t(
+                              'One-lesson cover records preserve the recurring timetable.',
+                              '單節代課異動不影響既有週課表。',
+                            ),
+                      style: TextStyle(fontSize: 11.5, color: p.inkMuted),
                     ),
                   ],
                 ),
               ),
+              if (timetableSvc != null && timetableSvc.canPublish) ...[
+                OutlinedButton.icon(
+                  key: const ValueKey('academic-sync-timetable-btn'),
+                  onPressed: _syncingTimetable
+                      ? null
+                      : () => _showSyncTimetableDialog(context, timetableSvc),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: p.surfaceMuted,
+                    foregroundColor: p.ink,
+                    side: BorderSide(color: p.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.cloud_sync_outlined, size: 15),
+                  label: Text(
+                    _syncingTimetable
+                        ? _t('Syncing...', '同步中...')
+                        : _t('Sync Drive / .xlsx', '同步總課表'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               if (coverSvc != null && coverSvc.hasAccess)
                 OutlinedButton.icon(
                   key: const ValueKey('academic-new-cover-btn'),
@@ -329,18 +468,73 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  icon: const Icon(Icons.add_rounded, size: 16),
+                  icon: const Icon(Icons.add_rounded, size: 15),
                   label: Text(
                     _t('New cover', '新增代課'),
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          if (published != null && published.warnings.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: p.amberBg,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                '${_t('Import check', '匯入提醒')} (${published.warnings.length}): ${published.warnings.first.message}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: p.amberInk,
+                ),
+              ),
+            ),
+          ],
+          if (published != null && published.lessons.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _modeChip(
+                  p,
+                  label: _t('Teachers', '依教師'),
+                  active: _gridMode == 'teachers',
+                  onTap: () => setState(() => _gridMode = 'teachers'),
+                ),
+                _modeChip(
+                  p,
+                  label: _t('Classes', '依班級'),
+                  active: _gridMode == 'classes',
+                  onTap: () => setState(() => _gridMode = 'classes'),
+                ),
+                const SizedBox(width: 6),
+                for (var d = 0; d < 5; d++)
+                  _modeChip(
+                    p,
+                    label: widget.zh ? weekdaysZh[d] : weekdaysEn[d],
+                    active: _selectedWeekday == d,
+                    onTap: () => setState(() => _selectedWeekday = d),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _buildPublishedTimetableGrid(
+              p,
+              published,
+              activeCovers,
+              coverSvc,
+            ),
+          ],
+          const SizedBox(height: 10),
           if (activeCovers.isNotEmpty) ...[
             Text(
               _t(
@@ -453,26 +647,231 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
             ),
             const SizedBox(height: 8),
           ],
-          Container(
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              color: p.surfaceMuted,
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: p.border),
-            ),
-            child: Text(
-              _t(
-                'School-wide recurring timetable feed not enabled in Phase 1. Live one-lesson cover requests above are synced in real time; double-booking checks run against all active cover assignments.',
-                '第一階段尚未啟用全校週課表匯入。上方單節代課紀錄已即時同步，系統會自動檢查所有進行中代課紀錄以避免重複指派衝堂。',
+          if (published == null || published.lessons.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: p.surfaceMuted,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: p.border),
               ),
-              style: TextStyle(
-                fontSize: 12,
-                color: p.inkSecondary,
-                height: 1.4,
+              child: Text(
+                _t(
+                  'No school master timetable published yet. Use "Sync Drive / .xlsx" above to publish the semester teacher schedule so Academic Affairs and teachers get live free-period cover matching.',
+                  '尚未發佈全校總課表。點擊上方「同步總課表」從 Google 雲端或 .xlsx 發佈後，教務處與全校教師即可即時檢視空堂代課配對。',
+                ),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: p.inkSecondary,
+                  height: 1.4,
+                ),
               ),
             ),
-          ),
         ],
+      ),
+    );
+  }
+
+  Widget _modeChip(
+    AdminV2Palette p, {
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? p.tealSoft : p.surfaceMuted,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: active ? p.teal : p.border),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: active ? p.tealInk : p.inkSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPublishedTimetableGrid(
+    AdminV2Palette p,
+    PublishedSchoolTimetable published,
+    List<CoverRequestRecord> activeCovers,
+    CoverRequestService? coverSvc,
+  ) {
+    final rowKeys = _gridMode == 'teachers'
+        ? published.teachers.take(6).toList()
+        : published.uniqueClassesForDay(_selectedWeekday).take(6).toList();
+    if (rowKeys.isEmpty) {
+      return Text(
+        _t('No lessons scheduled for this day.', '當日無排定課程。'),
+        style: TextStyle(fontSize: 12, color: p.inkMuted),
+      );
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SizedBox(
+        width: 574,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                SizedBox(
+                  width: 78,
+                  child: Text(
+                    _gridMode == 'teachers'
+                        ? _t('Teacher', '教師')
+                        : _t('Class', '班級'),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.inkMuted,
+                    ),
+                  ),
+                ),
+                for (final per in kStandardPeriods)
+                  SizedBox(
+                    width: 62,
+                    child: Center(
+                      child: Text(
+                        per,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: p.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            for (final rk in rowKeys) ...[
+              Row(
+                children: [
+                  SizedBox(
+                    width: 78,
+                    child: Text(
+                      rk,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: p.ink,
+                      ),
+                    ),
+                  ),
+                  for (final per in kStandardPeriods)
+                    () {
+                      final lesson = _gridMode == 'teachers'
+                          ? published.lessonForTeacher(
+                              rk,
+                              dayOfWeek: _selectedWeekday,
+                              period: per,
+                            )
+                          : published.lessonForClass(
+                              rk,
+                              dayOfWeek: _selectedWeekday,
+                              period: per,
+                            );
+                      CoverRequestRecord? matchingCover;
+                      for (final cov in activeCovers) {
+                        if (cov.period != per) continue;
+                        final teacherMatch = _gridMode == 'teachers' &&
+                            cov.requestedByName
+                                .toLowerCase()
+                                .contains(rk.toLowerCase());
+                        final classMatch = _gridMode == 'classes' &&
+                            cov.className
+                                .toLowerCase()
+                                .contains(rk.toLowerCase());
+                        if (teacherMatch || classMatch) {
+                          matchingCover = cov;
+                          break;
+                        }
+                      }
+                      final isGap = matchingCover?.isUnassigned == true;
+                      final isCovered = matchingCover?.hasAssignedCover == true;
+                      return SizedBox(
+                        width: 62,
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(7),
+                            onTap: matchingCover == null
+                                ? null
+                                : () {
+                                    coverSvc?.selectRequest(
+                                      matchingCover!.requestKey,
+                                    );
+                                    setState(() => _pickedCandidateUid =
+                                        matchingCover!.assignedCoverUid);
+                                  },
+                            child: Container(
+                              height: 26,
+                              alignment: Alignment.center,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              decoration: BoxDecoration(
+                                color: isGap
+                                    ? p.dangerBg
+                                    : (isCovered
+                                        ? p.greenBg
+                                        : (lesson != null
+                                            ? p.surfaceMuted
+                                            : Colors.transparent)),
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(
+                                  color: isGap
+                                      ? p.danger
+                                      : (isCovered
+                                          ? p.green
+                                          : (lesson != null
+                                              ? p.border
+                                              : p.border
+                                                  .withValues(alpha: 0.35))),
+                                ),
+                              ),
+                              child: Text(
+                                isGap
+                                    ? '! ${lesson?.subject.split(' ').first ?? 'Gap'}'
+                                    : (lesson?.subject.split(' ').first ?? '—'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: isGap || lesson != null
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: isGap
+                                      ? p.dangerInk
+                                      : (isCovered
+                                          ? p.greenInk
+                                          : (lesson != null
+                                              ? p.ink
+                                              : p.inkMuted)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }(),
+                ],
+              ),
+              const SizedBox(height: 3),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -550,6 +949,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
   Widget _buildCoverAssignmentPane(
     AdminV2Palette p,
     CoverRequestService? coverSvc,
+    SchoolTimetableService? timetableSvc,
     CoverRequestRecord? selected,
   ) {
     if (coverSvc == null || selected == null) {
@@ -689,10 +1089,15 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
           ),
           const SizedBox(height: 2),
           Text(
-            _t(
-              'Double-booking check active · school timetable unlinked',
-              '已檢查代課衝堂・全校週課表尚未連線（不推測空堂）',
-            ),
+            timetableSvc?.hasPublishedTimetable == true
+                ? _t(
+                    'Live free-period matching from published school timetable',
+                    '依據已發佈全校課表即時比對空堂與當日節數',
+                  )
+                : _t(
+                    'Double-booking check active · school timetable unlinked',
+                    '已檢查代課衝堂・全校週課表尚未連線（不推測空堂）',
+                  ),
             style: TextStyle(fontSize: 11.5, color: p.inkMuted),
           ),
           const SizedBox(height: 10),
@@ -711,11 +1116,60 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                     period: selected.period,
                     excludeRequestKey: selected.requestKey,
                   );
+                  final avail = timetableSvc?.evaluateCandidate(
+                    staffDisplayName: c.displayName,
+                    dateIso: selected.dateIso,
+                    period: selected.period,
+                    subjectHint: selected.className,
+                    hasCoverConflict: hasConflict,
+                  );
+                  final blocked = hasConflict ||
+                      avail?.kind == CoverAvailabilityKind.teaching;
                   final isPicked = effectivePicked == c.uid;
+                  final badgeLabel = switch (avail?.kind) {
+                    CoverAvailabilityKind.coverConflict =>
+                      _t('Conflict', '時段衝堂'),
+                    CoverAvailabilityKind.teaching =>
+                      _t('Teaching ${avail!.busyLabel}', '上課中'),
+                    CoverAvailabilityKind.recommendedFreeSubject =>
+                      isPicked
+                          ? _t('Selected', '已選取')
+                          : _t('Recommended', '推薦・空堂'),
+                    CoverAvailabilityKind.free => isPicked
+                        ? _t('Selected', '已選取')
+                        : _t('Free', '空堂'),
+                    _ => hasConflict
+                        ? _t('Conflict', '時段衝堂')
+                        : (isPicked
+                            ? _t('Selected', '已選取')
+                            : _t('No cover conflict', '無代課衝堂')),
+                  };
+                  final badgeBg = blocked
+                      ? p.dangerBg
+                      : (isPicked ||
+                              avail?.kind ==
+                                  CoverAvailabilityKind.recommendedFreeSubject
+                          ? p.greenBg
+                          : p.blueBg);
+                  final badgeFg = blocked
+                      ? p.dangerInk
+                      : (isPicked ||
+                              avail?.kind ==
+                                  CoverAvailabilityKind.recommendedFreeSubject
+                          ? p.greenInk
+                          : p.blueInk);
+                  final detailLine = (avail != null &&
+                          (avail.kind == CoverAvailabilityKind.free ||
+                              avail.kind ==
+                                  CoverAvailabilityKind.recommendedFreeSubject))
+                      ? '${c.department.isEmpty ? c.role : c.department} · ${_t('free ${selected.period} · ${avail.dailyLoad} lessons today', '${selected.period} 空堂・當日 ${avail.dailyLoad} 節')}'
+                      : (c.department.isEmpty
+                          ? c.role
+                          : '${c.department} · ${c.role}');
                   return InkWell(
                     key: ValueKey('cover-candidate-${c.uid}'),
                     borderRadius: BorderRadius.circular(11),
-                    onTap: hasConflict
+                    onTap: blocked
                         ? null
                         : () => setState(() => _pickedCandidateUid = c.uid),
                     child: Container(
@@ -727,7 +1181,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                         border: Border.all(
                           color: isPicked
                               ? p.teal
-                              : (hasConflict ? p.danger : p.border),
+                              : (blocked ? p.danger : p.border),
                           width: isPicked ? 1.5 : 1,
                         ),
                       ),
@@ -738,7 +1192,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                                 ? Icons.radio_button_checked_rounded
                                 : Icons.radio_button_off_rounded,
                             size: 18,
-                            color: hasConflict
+                            color: blocked
                                 ? p.inkMuted
                                 : (isPicked ? p.teal : p.inkMuted),
                           ),
@@ -756,9 +1210,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                                   ),
                                 ),
                                 Text(
-                                  c.department.isEmpty
-                                      ? c.role
-                                      : '${c.department} · ${c.role}',
+                                  detailLine,
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: p.inkMuted,
@@ -768,17 +1220,9 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                             ),
                           ),
                           AdminV2Pill(
-                            label: hasConflict
-                                ? _t('Conflict', '時段衝堂')
-                                : (isPicked
-                                    ? _t('Selected', '已選取')
-                                    : _t('No cover conflict', '無代課衝堂')),
-                            background: hasConflict
-                                ? p.dangerBg
-                                : (isPicked ? p.greenBg : p.blueBg),
-                            foreground: hasConflict
-                                ? p.dangerInk
-                                : (isPicked ? p.greenInk : p.blueInk),
+                            label: badgeLabel,
+                            background: badgeBg,
+                            foreground: badgeFg,
                             fontSize: 10.5,
                           ),
                         ],
