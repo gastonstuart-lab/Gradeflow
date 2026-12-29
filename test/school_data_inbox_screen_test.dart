@@ -254,7 +254,7 @@ void main() {
     );
     expect(
       find.text(
-        'Drag files here to upload from your computer.',
+        'Drag CSV, Excel, Word, or ICS files onto this page.',
       ),
       findsOneWidget,
     );
@@ -281,10 +281,10 @@ void main() {
       findsWidgets,
     );
     expect(find.text('School shared folder'), findsOneWidget);
-    expect(find.text('Coming soon'), findsOneWidget);
+    expect(find.text('Coming soon'), findsNothing);
     expect(
       find.text(
-        'Access approved shared resources like calendars, quizzes, worksheets, rosters, and teaching docs.',
+        'Access approved shared resources like calendars, policies, worksheets, and teaching docs.',
       ),
       findsOneWidget,
     );
@@ -294,7 +294,9 @@ void main() {
     expect(find.text('Rosters'), findsOneWidget);
     expect(find.text('Teaching docs'), findsOneWidget);
     expect(
-      find.text('Visible only after your school approves access.'),
+      find.text(
+        'Visible after school staff provisioning (/communicationAccess).',
+      ),
       findsOneWidget,
     );
 

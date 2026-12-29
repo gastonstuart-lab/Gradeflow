@@ -7,8 +7,11 @@ import 'package:gradeflow/components/admin/cover_request_sheet.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
+import 'package:gradeflow/models/equipment.dart';
+import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/equipment_service.dart';
 
 /// InstructOS V2 Administration — Surface 2: Office Inbox.
 ///
@@ -21,11 +24,13 @@ class AdminOfficeInboxView extends StatefulWidget {
     super.key,
     required this.zh,
     this.onAssignCoverInAcademicAffairs,
+    this.onOpenEquipment,
     this.nowOverride,
   });
 
   final bool zh;
   final ValueChanged<String>? onAssignCoverInAcademicAffairs;
+  final VoidCallback? onOpenEquipment;
   final DateTime? nowOverride;
 
   @override
@@ -34,6 +39,8 @@ class AdminOfficeInboxView extends StatefulWidget {
 
 class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
   final TextEditingController _replyCtrl = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
   String _typeFilter = 'all'; // 'all' | 'attendance' | 'cover'
   String _statusFilter = 'all'; // 'all' | 'open' | 'handled'
   String? _selectedCoverKey;
@@ -44,7 +51,17 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
   @override
   void dispose() {
     _replyCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
+  }
+
+  String _roleLabel(String? raw) {
+    final clean = (raw ?? '').trim();
+    if (!widget.zh) return clean.isEmpty ? 'Staff' : clean;
+    if (clean == 'Academic Affairs') return '教務處';
+    if (clean == 'Class Teacher') return '任課教師';
+    if (clean == 'Attendance Office') return '學務／點名行政';
+    return clean.isEmpty ? '行政人員' : clean;
   }
 
   String _t(String en, String zh) => widget.zh ? zh : en;
@@ -84,16 +101,32 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
     final handledList = allFollowUps
         .where((r) => r.followUpStatus == OfficeFollowUpStatus.handled)
         .toList();
+    final q = _searchQuery.trim().toLowerCase();
     final filteredAttendance = switch (_statusFilter) {
       'open' => openList,
       'handled' => handledList,
       _ => allFollowUps,
-    };
+    }
+        .where((r) =>
+            q.isEmpty ||
+            r.studentDisplayName.toLowerCase().contains(q) ||
+            r.className.toLowerCase().contains(q) ||
+            r.reportedByName.toLowerCase().contains(q) ||
+            r.period.toLowerCase().contains(q))
+        .toList();
     final filteredCovers = switch (_statusFilter) {
       'open' => allCovers.where((c) => c.isUnassigned).toList(),
       'handled' => allCovers.where((c) => !c.isUnassigned).toList(),
       _ => allCovers,
-    };
+    }
+        .where((c) =>
+            q.isEmpty ||
+            c.className.toLowerCase().contains(q) ||
+            c.requestedByName.toLowerCase().contains(q) ||
+            (c.assignedCoverName ?? '').toLowerCase().contains(q) ||
+            c.reason.toLowerCase().contains(q) ||
+            c.period.toLowerCase().contains(q))
+        .toList();
     final visibleAttendance =
         _typeFilter == 'cover' ? const <AttendanceFollowUpRecord>[] : filteredAttendance;
     final visibleCovers =
@@ -128,11 +161,20 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
         (coverSvc?.assignedCount ?? 0) +
         (coverSvc?.confirmedCount ?? 0);
 
+    final isCompactMobileDetail =
+        _mobileShowDetail && MediaQuery.sizeOf(context).width < 700;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: EdgeInsets.fromLTRB(
+        isCompactMobileDetail ? 10 : 16,
+        isCompactMobileDetail ? 8 : 12,
+        isCompactMobileDetail ? 10 : 16,
+        12,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!isCompactMobileDetail) ...[
           AdminV2PageHeader(
             breadcrumb: _t(
               'ADMINISTRATION / OFFICE INBOX',
@@ -150,6 +192,56 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
             ),
           ),
           const SizedBox(height: 10),
+          Builder(builder: (context) {
+            if (!EquipmentSurface.routeAvailable) {
+              return const SizedBox.shrink();
+            }
+            final equipSvc = Provider.of<EquipmentService?>(context);
+            if (equipSvc == null || !equipSvc.isLoaded) {
+              return const SizedBox.shrink();
+            }
+            final overdue = equipSvc.bookings
+                .where((b) => b.status == EquipmentBookingStatus.overdue)
+                .length;
+            final flagged = equipSvc.quarantinedOrBrokenItems.length;
+            if (overdue == 0 && flagged == 0) {
+              return const SizedBox.shrink();
+            }
+            return Container(
+              key: const ValueKey('inbox-equipment-alert-strip'),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.amberBg.withValues(alpha: p.dark ? 0.35 : 0.72),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.amber.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.devices_other_rounded, size: 17, color: p.amberInk),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _t(
+                        'Equipment alerts: $overdue overdue · $flagged quarantined/maintenance',
+                        '設備異常提醒：逾期 $overdue・停用／維修 $flagged',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: p.amberInk,
+                      ),
+                    ),
+                  ),
+                  if (widget.onOpenEquipment != null)
+                    TextButton(
+                      onPressed: widget.onOpenEquipment,
+                      child: Text(_t('Open Equipment', '前往設備管理')),
+                    ),
+                ],
+              ),
+            );
+          }),
 
           // 4-card real KPI strip (zero fake metrics)
           LayoutBuilder(
@@ -227,6 +319,7 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
             },
           ),
           const SizedBox(height: 10),
+          ],
 
           // Unified V2 Inbox Container (Filter bar + 2-pane split)
           Expanded(
@@ -235,7 +328,8 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Filter bar matching V2_02
+                  // Filter bar matching V2_02 (hidden on mobile detail drill-in)
+                  if (!isCompactMobileDetail)
                   Container(
                     padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
                     decoration: BoxDecoration(
@@ -334,6 +428,51 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                               ),
                             ),
                           ),
+                        SizedBox(
+                          width: 210,
+                          height: 32,
+                          child: TextField(
+                            key: const ValueKey('inbox-search-input'),
+                            controller: _searchCtrl,
+                            onChanged: (v) => setState(() => _searchQuery = v),
+                            style: TextStyle(fontSize: 12, color: p.ink),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              prefixIcon: Icon(
+                                Icons.search_rounded,
+                                size: 15,
+                                color: p.inkMuted,
+                              ),
+                              hintText: _t('Search inbox...', '搜尋收件匣...'),
+                              hintStyle: TextStyle(
+                                fontSize: 11.5,
+                                color: p.inkMuted,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: BorderSide(color: p.border),
+                              ),
+                              suffixIcon: q.isNotEmpty
+                                  ? IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                      icon: Icon(
+                                        Icons.close_rounded,
+                                        size: 14,
+                                        color: p.inkMuted,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -782,10 +921,18 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                       _kvRow(
                         p,
                         _t('Assigned cover', '代課教師'),
-                        '${cov.assignedCoverName} (${cov.assignedByRoleLabel ?? 'Staff'})',
+                        '${cov.assignedCoverName} (${_roleLabel(cov.assignedByRoleLabel)})',
                         valueColor: p.greenInk,
                       ),
                     ],
+                    const SizedBox(height: 7),
+                    _kvRow(
+                      p,
+                      _t('Office owner', '負責行政人員'),
+                      (cov.officeOwnerName ?? '').isNotEmpty
+                          ? cov.officeOwnerName!
+                          : _t('Unassigned', '未指派'),
+                    ),
                   ],
                 ),
               ),
@@ -843,6 +990,48 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                       ),
                       icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
                       label: Text(_t('Mark confirmed', '標記已確認')),
+                    ),
+                  if (coverSvc != null && coverSvc.staffCandidates.isNotEmpty)
+                    PopupMenuButton<StaffDirectoryCandidate>(
+                      key: const ValueKey('inbox-assign-owner-btn'),
+                      onSelected: (staff) => coverSvc.assignOfficeOwner(
+                        requestKey: cov.requestKey,
+                        ownerUid: staff.uid,
+                        ownerName: staff.displayName,
+                      ),
+                      itemBuilder: (_) => [
+                        for (final s in coverSvc.staffCandidates)
+                          PopupMenuItem(
+                            value: s,
+                            child: Text(s.displayName),
+                          ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.surfaceMuted,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.person_outline_rounded, size: 16, color: p.inkSecondary),
+                            const SizedBox(width: 6),
+                            Text(
+                              _t('Assign office owner', '指派負責行政'),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.inkSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   OutlinedButton.icon(
                     key: ValueKey('inbox-open-handover-btn-${cov.requestKey}'),
@@ -903,8 +1092,8 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                   p,
                   time: formatCommTimestamp(cov.updatedAt),
                   text: _t(
-                    'Assigned to ${cov.assignedCoverName} by ${cov.assignedByName ?? 'Staff'} (${cov.assignedByRoleLabel ?? 'Office'}).',
-                    '由 ${cov.assignedByName ?? '行政'}（${cov.assignedByRoleLabel ?? '教務處'}）指派 ${cov.assignedCoverName} 代課。',
+                    'Assigned to ${cov.assignedCoverName} by ${cov.assignedByName ?? 'Staff'} (${_roleLabel(cov.assignedByRoleLabel)}).',
+                    '由 ${cov.assignedByName ?? '行政'}（${_roleLabel(cov.assignedByRoleLabel)}）指派 ${cov.assignedCoverName} 代課。',
                   ),
                   accent: p.blue,
                 ),
@@ -1040,6 +1229,14 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                     const SizedBox(height: 7),
                     _kvRow(
                       p,
+                      _t('Office owner', '負責行政人員'),
+                      (rec.officeOwnerName ?? '').isNotEmpty
+                          ? rec.officeOwnerName!
+                          : _t('Unassigned', '未指派'),
+                    ),
+                    const SizedBox(height: 7),
+                    _kvRow(
+                      p,
                       _t('Official register', '官方點名冊'),
                       _t(
                         'Teacher report only · not official register',
@@ -1169,6 +1366,55 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                               _t('Mark as handled', '標記為已處理'),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        if (Provider.of<CoverRequestService?>(context)
+                                ?.staffCandidates
+                                .isNotEmpty ==
+                            true)
+                          PopupMenuButton<StaffDirectoryCandidate>(
+                            key: const ValueKey('inbox-att-assign-owner-btn'),
+                            onSelected: (staff) => service.assignOfficeOwner(
+                              recordKey: rec.recordKey,
+                              ownerUid: staff.uid,
+                              ownerName: staff.displayName,
+                            ),
+                            itemBuilder: (_) => [
+                              for (final s in Provider.of<CoverRequestService?>(
+                                    context,
+                                    listen: false,
+                                  )?.staffCandidates ??
+                                  const <StaffDirectoryCandidate>[])
+                                PopupMenuItem(
+                                  value: s,
+                                  child: Text(s.displayName),
+                                ),
+                            ],
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: p.cardBg,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.person_outline_rounded, size: 16, color: p.inkSecondary),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    _t('Assign office owner', '指派負責行政'),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.inkSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

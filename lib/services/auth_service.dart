@@ -486,6 +486,9 @@ class AuthService extends ChangeNotifier {
 
   Future<void> logout() async {
     _isLoading = true;
+    // Clear the active user and notify listeners first so auth-scoped
+    // Firestore stream subscriptions cancel before credentials are revoked.
+    _currentUser = null;
     notifyListeners();
 
     try {
@@ -505,7 +508,6 @@ class AuthService extends ChangeNotifier {
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_currentUserKey);
-      _currentUser = null;
       RepositoryFactory.useLocal();
     } catch (e) {
       debugPrint('Logout failed: $e');

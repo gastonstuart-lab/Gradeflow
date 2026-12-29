@@ -1,17 +1,20 @@
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
 import 'package:gradeflow/models/seating_layout.dart';
 import 'package:gradeflow/models/student.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/platform/browser_file_actions.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
@@ -107,12 +110,31 @@ String buildCoverLessonUrl(String requestKey) {
 /// - Compact, readable A4 seating map with student names & seat numbers
 /// - Essential notes
 /// - Scannable QR code at the bottom linking to the interactive cover lesson
+Future<pw.ThemeData?> _loadCoverPdfTheme() async {
+  try {
+    final base = await PdfGoogleFonts.notoSansTCRegular();
+    final bold = await PdfGoogleFonts.notoSansTCBold();
+    return pw.ThemeData.withFont(base: base, bold: bold);
+  } catch (_) {
+    try {
+      final data = await rootBundle.load('assets/fonts/Roboto-Variable.ttf');
+      final font = pw.Font.ttf(data);
+      return pw.ThemeData.withFont(base: font, bold: font);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 Future<Uint8List> generateCoverHandoverA4Pdf(
   CoverRequestRecord record, {
   String? coverUrl,
+  bool zh = false,
 }) async {
+  String t(String en, String tc) => zh ? tc : en;
   final url = coverUrl ?? buildCoverLessonUrl(record.requestKey);
-  final doc = pw.Document();
+  final theme = await _loadCoverPdfTheme();
+  final doc = pw.Document(theme: theme);
 
   final rowsByIndex = <int, List<CoverSeatEntry>>{};
   for (final seat in record.seatingSnapshot) {
@@ -179,7 +201,7 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          'INSTRUCTOS · COVER LESSON HANDOVER (${record.shortCode})',
+                          'INSTRUCTOS · ${t('COVER LESSON HANDOVER', '代課交接單')} (${record.shortCode})',
                           style: pw.TextStyle(
                             fontSize: 8,
                             fontWeight: pw.FontWeight.bold,
@@ -211,7 +233,7 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
                     children: [
                       pw.Text(
-                        'Class teacher: ${record.requestedByName}',
+                        '${t('Class teacher', '原任課教師')}: ${record.requestedByName}',
                         style: const pw.TextStyle(
                           fontSize: 9,
                           color: PdfColors.white,
@@ -220,8 +242,8 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
                       pw.SizedBox(height: 2),
                       pw.Text(
                         record.hasAssignedCover
-                            ? 'Cover teacher: ${record.assignedCoverName}'
-                            : 'Cover teacher: To be assigned',
+                            ? '${t('Cover teacher', '代課教師')}: ${record.assignedCoverName}'
+                            : t('Cover teacher: To be assigned', '代課教師：待指派'),
                         style: pw.TextStyle(
                           fontSize: 9.5,
                           fontWeight: pw.FontWeight.bold,
@@ -230,7 +252,10 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
                       ),
                       pw.SizedBox(height: 2),
                       pw.Text(
-                        'One-lesson cover · Recurring timetable unchanged',
+                        t(
+                          'One-lesson cover · Recurring timetable unchanged',
+                          '單節代課・既有週課表不變',
+                        ),
                         style: const pw.TextStyle(
                           fontSize: 7.5,
                           color: PdfColors.grey300,
@@ -243,29 +268,39 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
             ),
 
             // Lesson instructions & goals (top)
-            sectionTitle('Lesson instructions & goals'),
+            sectionTitle(t('Lesson instructions & goals', '課程目標與教學說明')),
             infoBox(
               record.effectiveLessonGoal,
-              emptyFallback:
-                  'Continue current unit work; keep pace steady and note any follow-up.',
+              emptyFallback: t(
+                'Continue current unit work; keep pace steady and note any follow-up.',
+                '請依目前單元進度進行教學，並於課後留下簡要回報。',
+              ),
             ),
 
             // Books, pages & materials
-            sectionTitle('Books, pages & materials'),
+            sectionTitle(t('Books, pages & materials', '課本、頁數與教材')),
             infoBox(
               record.booksAndMaterials,
-              emptyFallback: 'Standard class textbook / worksheet on front desk.',
+              emptyFallback: t(
+                'Standard class textbook / worksheet on front desk.',
+                '請使用班級課本與講桌上之學習單。',
+              ),
             ),
 
             // Compact readable seating map
             sectionTitle(
-              'Classroom seating map (${record.seatingSnapshot.length} students)',
+              t(
+                'Classroom seating map (${record.seatingSnapshot.length} students)',
+                '班級座位表（${record.seatingSnapshot.length} 位學生）',
+              ),
             ),
             if (sortedRowKeys.isEmpty)
               infoBox(
                 '',
-                emptyFallback:
-                    'No saved seating map attached yet. Use the interactive cover link below for live class roster & attendance.',
+                emptyFallback: t(
+                  'No saved seating map attached yet. Use the interactive cover link below for live class roster & attendance.',
+                  '尚未附加座位表，請掃描下方 QR Code 開啟互動交接頁面。',
+                ),
               )
             else
               pw.Container(
@@ -290,7 +325,7 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
                             const pw.BorderRadius.all(pw.Radius.circular(4)),
                       ),
                       child: pw.Text(
-                        'FRONT OF ROOM / BOARD',
+                        t('FRONT OF ROOM / BOARD', '教室前方 / 黑板'),
                         style: pw.TextStyle(
                           fontSize: 7.5,
                           fontWeight: pw.FontWeight.bold,
@@ -356,12 +391,15 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
               ),
 
             // Essential notes
-            sectionTitle('Essential notes'),
+            sectionTitle(t('Essential notes', '重要提醒')),
             infoBox(
               record.essentialNotes.isNotEmpty
                   ? record.essentialNotes
                   : record.reason,
-              emptyFallback: 'No special room or student notes.',
+              emptyFallback: t(
+                'No special room or student notes.',
+                '無特殊教室或學生提醒事項。',
+              ),
             ),
 
             pw.Spacer(),
@@ -392,7 +430,10 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          'Open interactive cover lesson (sign in with your own staff account)',
+                          t(
+                            'Open interactive cover lesson (sign in with your own staff account)',
+                            '開啟互動代課交接頁面（請以您自己的帳號登入）',
+                          ),
                           style: pw.TextStyle(
                             fontSize: 9.5,
                             fontWeight: pw.FontWeight.bold,
@@ -401,7 +442,10 @@ Future<Uint8List> generateCoverHandoverA4Pdf(
                         ),
                         pw.SizedBox(height: 3),
                         pw.Text(
-                          'Record attendance/lateness, contact the office as yourself, and leave a brief handback note — never borrow the class teacher\'s login.',
+                          t(
+                            'Record attendance/lateness, contact the office as yourself, and leave a brief handback note — never borrow the class teacher\'s login.',
+                            '請記錄學生缺席或遲到、聯繫教務處並填寫課後回報，切勿借用原任課教師帳號。',
+                          ),
                           style: const pw.TextStyle(
                             fontSize: 8,
                             color: PdfColor.fromInt(0xFF3E5B6B),
@@ -504,7 +548,7 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
       _statusMessage = null;
     });
     try {
-      final bytes = await generateCoverHandoverA4Pdf(record);
+      final bytes = await generateCoverHandoverA4Pdf(record, zh: widget.zh);
       final filename =
           '${record.className.replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_')}_${record.dateIso}_${record.period}_handover.pdf';
       if (kIsWeb) {
@@ -532,7 +576,7 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
       _statusMessage = null;
     });
     try {
-      final bytes = await generateCoverHandoverA4Pdf(record);
+      final bytes = await generateCoverHandoverA4Pdf(record, zh: widget.zh);
       final filename =
           '${record.className.replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_')}_${record.dateIso}_${record.period}_handover.pdf';
       if (kIsWeb) {
@@ -592,6 +636,8 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
       dateIso: record.dateIso,
       period: record.period,
       status: _reportStatus,
+      classTeacherUid: record.requestedByUid,
+      coverRequestKey: record.requestKey,
     );
     if (!mounted) return;
     _studentNameCtrl.clear();
@@ -607,6 +653,32 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
   @override
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
+    final osCtrl = Provider.of<GradeFlowOSController?>(context);
+    if (osCtrl?.activeSurface == OSSurface.teach) {
+      return Scaffold(
+        backgroundColor: p.canvasBottom,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: CommRestrictedStateCard(
+                key: const ValueKey('cover-teach-mode-redacted'),
+                icon: Icons.visibility_off_outlined,
+                title: _t(
+                  'Cover handover is hidden in Teach Mode',
+                  '教學模式中已隱藏代課交接單',
+                ),
+                subtitle: _t(
+                  'Student seating maps, attendance reports, and handover notes are hidden while presenting.',
+                  '簡報或課堂投影期間，座位表、點名紀錄與交接備註均已完全遮蔽。',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final coverSvc = context.watch<CoverRequestService>();
     final attSvc = Provider.of<AttendanceFollowUpService?>(context);
     final record = coverSvc.findByKey(widget.requestKey);

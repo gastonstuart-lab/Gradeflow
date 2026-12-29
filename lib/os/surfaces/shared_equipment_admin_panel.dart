@@ -1191,7 +1191,7 @@ class _ItemHistoryDialog extends StatelessWidget {
   final SharedEquipmentItemHistory history;
 
   String _time(DateTime date) =>
-      '${date.toUtc().toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC';
+      formatEquipmentSchoolTime(date, timeZone: 'Asia/Taipei');
 
   String _action(String action) =>
       const {
@@ -1241,9 +1241,9 @@ class _ItemHistoryDialog extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Teacher: ${hold.teacherId}'),
+                      Text('Teacher: ${hold.displayTeacher}'),
                       Text(
-                        'Class: ${hold.classId} · ${hold.date} · P${hold.periods.join(', ')}',
+                        'Class: ${hold.displayClass} · ${hold.date} · P${hold.periods.join(', ')}',
                       ),
                       Text('Collected: ${_time(hold.collectedAt)}'),
                       Text('Due: ${_time(hold.dueAt)}'),
@@ -1283,12 +1283,12 @@ class _ItemHistoryDialog extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       Text(
-                        '${event.actorRole == 'teacher' ? 'Teacher' : 'Administrator'}: ${event.actorId}',
+                        '${event.actorRole == 'teacher' ? 'Teacher' : 'Administrator'}: ${event.displayActor}',
                       ),
                       Text(_time(event.at)),
                       if (event.classId != null)
                         Text(
-                          'Class: ${event.classId} · ${event.date} · P${event.periods.join(', ')}',
+                          'Class: ${event.displayClass} · ${event.date} · P${event.periods.join(', ')}',
                         ),
                       if (event.condition != null)
                         Text('Condition: ${event.condition}'),

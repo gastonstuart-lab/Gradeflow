@@ -57,8 +57,17 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
   String? _pickedCandidateUid;
   bool _assigning = false;
   bool _syncingTimetable = false;
+  String? _syncError;
   String _gridMode = 'teachers'; // 'teachers' | 'classes'
+  String _gridFilter = '';
+  final TextEditingController _gridFilterCtrl = TextEditingController();
   late int _selectedWeekday; // 0 = Mon .. 4 = Fri
+
+  @override
+  void dispose() {
+    _gridFilterCtrl.dispose();
+    super.dispose();
+  }
 
   DateTime get _now => widget.nowOverride ?? DateTime.now();
 
@@ -159,7 +168,10 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     );
     if (!mounted || choice == null) return;
 
-    setState(() => _syncingTimetable = true);
+    setState(() {
+      _syncingTimetable = true;
+      _syncError = null;
+    });
     try {
       if (choice == 'upload') {
         final picked = await FilePicker.platform.pickFiles(
@@ -195,8 +207,51 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
           await timetableSvc.parseAndPublishXlsx(
             bytes: bytes,
             fileName: selected.name,
+            sourceDriveFileId: selected.id,
+            sourceDriveMimeType: selected.mimeType,
           );
         }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _syncError = e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _syncingTimetable = false);
+    }
+  }
+
+  Future<void> _resyncTimetableFromDrive(
+    BuildContext context,
+    SchoolTimetableService timetableSvc,
+  ) async {
+    final published = timetableSvc.published;
+    final fileId = published?.sourceDriveFileId;
+    if (fileId == null || fileId.isEmpty) return;
+    setState(() {
+      _syncingTimetable = true;
+      _syncError = null;
+    });
+    try {
+      final driveSvc = GoogleDriveService(
+        authService: Provider.of<GoogleAuthService?>(context, listen: false),
+      );
+      final bytes =
+          published!.sourceDriveMimeType == GoogleDriveService.googleSheetMimeType
+              ? await driveSvc.exportFileBytes(
+                  fileId,
+                  GoogleDriveService.exportXlsxMimeType,
+                )
+              : await driveSvc.downloadFileBytes(fileId);
+      await timetableSvc.parseAndPublishXlsx(
+        bytes: bytes,
+        fileName: published.sourceFileName,
+        sourceDriveFileId: fileId,
+        sourceDriveMimeType: published.sourceDriveMimeType,
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _syncError = e.toString());
       }
     } finally {
       if (mounted) setState(() => _syncingTimetable = false);
@@ -233,11 +288,47 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
               '即時管理單節代課協調、點名追蹤與課表狀態。',
             ),
             dateLabel: formatAdminDateBadge(_now, zh: widget.zh),
-            subDateLabel: _t(
-              'Real connected data only · no mock metrics',
-              '僅顯示真實連線資料・不含虛構統計',
-            ),
+            subDateLabel: (timetableSvc?.published?.semesterLabel ?? '').isNotEmpty
+                ? timetableSvc!.published!.semesterLabel
+                : _t(
+                    'Live school schedule',
+                    '即時校務課表',
+                  ),
           ),
+          if (_syncError != null || timetableSvc?.error != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: const ValueKey('academic-sync-error-banner'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.dangerBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.danger.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline_rounded, size: 17, color: p.dangerInk),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _syncError ?? timetableSvc!.error!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.dangerInk,
+                      ),
+                    ),
+                  ),
+                  if (_syncError != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _syncError = null),
+                      icon: Icon(Icons.close_rounded, size: 16, color: p.dangerInk),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 11),
 
           // 4-card real KPI strip
@@ -430,6 +521,20 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                 ),
               ),
               if (timetableSvc != null && timetableSvc.canPublish) ...[
+                if ((timetableSvc.published?.sourceDriveFileId ?? '').isNotEmpty) ...[
+                  IconButton(
+                    key: const ValueKey('academic-resync-drive-btn'),
+                    tooltip: _t(
+                      'Re-sync from saved Google Drive file',
+                      '從已連結的雲端硬碟檔案重新同步',
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _syncingTimetable
+                        ? null
+                        : () => _resyncTimetableFromDrive(context, timetableSvc),
+                    icon: Icon(Icons.refresh_rounded, size: 18, color: p.teal),
+                  ),
+                ],
                 OutlinedButton.icon(
                   key: const ValueKey('academic-sync-timetable-btn'),
                   onPressed: _syncingTimetable
@@ -706,173 +811,236 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     List<CoverRequestRecord> activeCovers,
     CoverRequestService? coverSvc,
   ) {
-    final rowKeys = _gridMode == 'teachers'
-        ? published.teachers.take(6).toList()
-        : published.uniqueClassesForDay(_selectedWeekday).take(6).toList();
-    if (rowKeys.isEmpty) {
+    final allRowKeys = _gridMode == 'teachers'
+        ? published.teachers
+        : published.uniqueClassesForDay(_selectedWeekday);
+    final q = _gridFilter.trim().toLowerCase();
+    final rowKeys = q.isEmpty
+        ? allRowKeys
+        : allRowKeys.where((rk) => rk.toLowerCase().contains(q)).toList();
+    if (allRowKeys.isEmpty) {
       return Text(
         _t('No lessons scheduled for this day.', '當日無排定課程。'),
         style: TextStyle(fontSize: 12, color: p.inkMuted),
       );
     }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SizedBox(
-        width: 574,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                SizedBox(
-                  width: 78,
-                  child: Text(
-                    _gridMode == 'teachers'
-                        ? _t('Teacher', '教師')
-                        : _t('Class', '班級'),
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: p.inkMuted,
-                    ),
-                  ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SizedBox(
+            height: 34,
+            child: TextField(
+              key: const ValueKey('academic-grid-filter'),
+              controller: _gridFilterCtrl,
+              onChanged: (v) => setState(() => _gridFilter = v),
+              style: TextStyle(fontSize: 12, color: p.ink),
+              decoration: InputDecoration(
+                isDense: true,
+                prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.inkMuted),
+                hintText: _gridMode == 'teachers'
+                    ? _t('Filter teachers (${allRowKeys.length})...', '篩選教師（共 ${allRowKeys.length} 位）...')
+                    : _t('Filter classes (${allRowKeys.length})...', '篩選班級（共 ${allRowKeys.length} 班）...'),
+                hintStyle: TextStyle(fontSize: 11.5, color: p.inkMuted),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(9),
+                  borderSide: BorderSide(color: p.border),
                 ),
-                for (final per in kStandardPeriods)
-                  SizedBox(
-                    width: 62,
-                    child: Center(
-                      child: Text(
-                        per,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: p.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+                suffixIcon: q.isNotEmpty
+                    ? IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          _gridFilterCtrl.clear();
+                          setState(() => _gridFilter = '');
+                        },
+                        icon: Icon(Icons.close_rounded, size: 15, color: p.inkMuted),
+                      )
+                    : null,
+              ),
             ),
-            const SizedBox(height: 5),
-            for (final rk in rowKeys) ...[
-              Row(
-                children: [
-                  SizedBox(
-                    width: 78,
-                    child: Text(
-                      rk,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: p.ink,
-                      ),
-                    ),
-                  ),
-                  for (final per in kStandardPeriods)
-                    () {
-                      final lesson = _gridMode == 'teachers'
-                          ? published.lessonForTeacher(
-                              rk,
-                              dayOfWeek: _selectedWeekday,
-                              period: per,
-                            )
-                          : published.lessonForClass(
-                              rk,
-                              dayOfWeek: _selectedWeekday,
-                              period: per,
-                            );
-                      CoverRequestRecord? matchingCover;
-                      for (final cov in activeCovers) {
-                        if (cov.period != per) continue;
-                        final teacherMatch = _gridMode == 'teachers' &&
-                            cov.requestedByName
-                                .toLowerCase()
-                                .contains(rk.toLowerCase());
-                        final classMatch = _gridMode == 'classes' &&
-                            cov.className
-                                .toLowerCase()
-                                .contains(rk.toLowerCase());
-                        if (teacherMatch || classMatch) {
-                          matchingCover = cov;
-                          break;
-                        }
-                      }
-                      final isGap = matchingCover?.isUnassigned == true;
-                      final isCovered = matchingCover?.hasAssignedCover == true;
-                      return SizedBox(
-                        width: 62,
-                        child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(7),
-                            onTap: matchingCover == null
-                                ? null
-                                : () {
-                                    coverSvc?.selectRequest(
-                                      matchingCover!.requestKey,
-                                    );
-                                    setState(() => _pickedCandidateUid =
-                                        matchingCover!.assignedCoverUid);
-                                  },
-                            child: Container(
-                              height: 26,
-                              alignment: Alignment.center,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 4),
-                              decoration: BoxDecoration(
-                                color: isGap
-                                    ? p.dangerBg
-                                    : (isCovered
-                                        ? p.greenBg
-                                        : (lesson != null
-                                            ? p.surfaceMuted
-                                            : Colors.transparent)),
-                                borderRadius: BorderRadius.circular(7),
-                                border: Border.all(
-                                  color: isGap
-                                      ? p.danger
-                                      : (isCovered
-                                          ? p.green
-                                          : (lesson != null
-                                              ? p.border
-                                              : p.border
-                                                  .withValues(alpha: 0.35))),
-                                ),
-                              ),
-                              child: Text(
-                                isGap
-                                    ? '! ${lesson?.subject.split(' ').first ?? 'Gap'}'
-                                    : (lesson?.subject.split(' ').first ?? '—'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: isGap || lesson != null
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: isGap
-                                      ? p.dangerInk
-                                      : (isCovered
-                                          ? p.greenInk
-                                          : (lesson != null
-                                              ? p.ink
-                                              : p.inkMuted)),
-                                ),
+          ),
+        ),
+        if (rowKeys.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              _t('No matching rows.', '無符合條件的項目。'),
+              style: TextStyle(fontSize: 12, color: p.inkMuted),
+            ),
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 340),
+            child: SingleChildScrollView(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: 574,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 78,
+                            child: Text(
+                              _gridMode == 'teachers'
+                                  ? _t('Teacher', '教師')
+                                  : _t('Class', '班級'),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.inkMuted,
                               ),
                             ),
                           ),
+                          for (final per in kStandardPeriods)
+                            SizedBox(
+                              width: 62,
+                              child: Center(
+                                child: Text(
+                                  per,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: p.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      for (final rk in rowKeys) ...[
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 78,
+                              child: Text(
+                                rk,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: p.ink,
+                                ),
+                              ),
+                            ),
+                            for (final per in kStandardPeriods)
+                              () {
+                                final lesson = _gridMode == 'teachers'
+                                    ? published.lessonForTeacher(
+                                        rk,
+                                        dayOfWeek: _selectedWeekday,
+                                        period: per,
+                                      )
+                                    : published.lessonForClass(
+                                        rk,
+                                        dayOfWeek: _selectedWeekday,
+                                        period: per,
+                                      );
+                                CoverRequestRecord? matchingCover;
+                                for (final cov in activeCovers) {
+                                  if (cov.period != per) continue;
+                                  final parsedDate = DateTime.tryParse(cov.dateIso);
+                                  if (parsedDate == null ||
+                                      (parsedDate.weekday - 1) != _selectedWeekday) {
+                                    continue;
+                                  }
+                                  final teacherMatch = _gridMode == 'teachers' &&
+                                      cov.requestedByName
+                                          .toLowerCase()
+                                          .contains(rk.toLowerCase());
+                                  final classMatch = _gridMode == 'classes' &&
+                                      cov.className
+                                          .toLowerCase()
+                                          .contains(rk.toLowerCase());
+                                  if (teacherMatch || classMatch) {
+                                    matchingCover = cov;
+                                    break;
+                                  }
+                                }
+                                final isGap = matchingCover?.isUnassigned == true;
+                                final isCovered = matchingCover?.hasAssignedCover == true;
+                                return SizedBox(
+                                  width: 62,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(7),
+                                      onTap: matchingCover == null
+                                          ? null
+                                          : () {
+                                              coverSvc?.selectRequest(
+                                                matchingCover!.requestKey,
+                                              );
+                                              setState(() => _pickedCandidateUid =
+                                                  matchingCover!.assignedCoverUid);
+                                            },
+                                      child: Container(
+                                        height: 26,
+                                        alignment: Alignment.center,
+                                        padding:
+                                            const EdgeInsets.symmetric(horizontal: 4),
+                                        decoration: BoxDecoration(
+                                          color: isGap
+                                              ? p.dangerBg
+                                              : (isCovered
+                                                  ? p.greenBg
+                                                  : (lesson != null
+                                                      ? p.surfaceMuted
+                                                      : Colors.transparent)),
+                                          borderRadius: BorderRadius.circular(7),
+                                          border: Border.all(
+                                            color: isGap
+                                                ? p.danger
+                                                : (isCovered
+                                                    ? p.green
+                                                    : (lesson != null
+                                                        ? p.border
+                                                        : p.border
+                                                            .withValues(alpha: 0.35))),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          isGap
+                                              ? '! ${lesson?.subject.split(' ').first ?? 'Gap'}'
+                                              : (lesson?.subject.split(' ').first ?? '—'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: isGap || lesson != null
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: isGap
+                                                ? p.dangerInk
+                                                : (isCovered
+                                                    ? p.greenInk
+                                                    : (lesson != null
+                                                        ? p.ink
+                                                        : p.inkMuted)),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }(),
+                          ],
                         ),
-                      );
-                    }(),
-                ],
+                        const SizedBox(height: 3),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 3),
-            ],
-          ],
-        ),
-      ),
+            ),
+          ),
+      ],
     );
   }
 

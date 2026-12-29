@@ -449,9 +449,14 @@ class _ShelfState extends State<_Shelf> {
               return AnimatedBuilder(
                   animation: scroll,
                   builder: (context, _) {
-                    final max = scroll.hasClients
-                        ? scroll.position.maxScrollExtent
-                        : 0.0;
+                    final hasDims = scroll.positions.length == 1 &&
+                        scroll.position.hasContentDimensions;
+                    final rawMax =
+                        hasDims ? scroll.position.maxScrollExtent : 0.0;
+                    if (!rawMax.isFinite || rawMax <= 0.5) {
+                      return const SizedBox.shrink();
+                    }
+                    final value = scroll.offset.clamp(0.0, rawMax).toDouble();
                     return SizedBox(
                         height: 14,
                         child: SliderTheme(
@@ -463,14 +468,9 @@ class _ShelfState extends State<_Shelf> {
                             child: Slider(
                                 label: 'Scroll shortcuts',
                                 min: 0,
-                                max: max > 0 ? max : 1,
-                                value: scroll.hasClients
-                                    ? scroll.offset
-                                        .clamp(0, max > 0 ? max : 1)
-                                        .toDouble()
-                                    : 0,
-                                onChanged:
-                                    max > 0 ? (v) => scroll.jumpTo(v) : null)));
+                                max: rawMax,
+                                value: value,
+                                onChanged: (v) => scroll.jumpTo(v))));
                   });
             }),
             if (editing && selectedLink != null)

@@ -194,6 +194,8 @@ class SchoolCalendarService extends ChangeNotifier {
   Future<PublishedSchoolCalendar?> parseAndPublishXlsx({
     required Uint8List bytes,
     required String fileName,
+    String? sourceDriveFileId,
+    String? sourceDriveMimeType,
   }) async {
     final g = _grant;
     if (g == null || !canPublish) return null;
@@ -235,6 +237,8 @@ class SchoolCalendarService extends ChangeNotifier {
         publishedByName: g.displayName,
         publishedAt: DateTime.now(),
         events: parsedEvents,
+        sourceDriveFileId: sourceDriveFileId,
+        sourceDriveMimeType: sourceDriveMimeType,
       );
       await _repository.publishCalendar(cal);
       _published = cal;

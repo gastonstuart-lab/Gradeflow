@@ -98,12 +98,12 @@ class AppRouter {
         }
         return dest;
       }
-      // Office-only staff must never land in Teacher Home unless they hold
-      // an independent teacher workspace and explicitly switched to it.
+      // Office-only staff must never bypass /admin to Teacher Home via URL query.
+      // Dual-role staff (who also own classes or class audiences) return false
+      // from isOfficeOnlyUser and keep explicit workspace switching intact.
       if (auth.isAuthenticated &&
           grantResolved &&
           state.matchedLocation == AppRoutes.osHome &&
-          state.uri.queryParameters['workspace'] != 'teacher' &&
           AppRouter.isOfficeOnlyUser(
             attendanceService: attSvc,
             classService: classSvc,
@@ -441,7 +441,20 @@ class AppRouter {
           state,
           surface: OSSurface.other,
           child: Scaffold(
-            appBar: AppBar(title: const Text('Settings · Appearance')),
+            appBar: AppBar(
+              leading: IconButton(
+                tooltip: 'Back to Home',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: () {
+                  if (Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  } else {
+                    context.go(AppRoutes.osHome);
+                  }
+                },
+              ),
+              title: const Text('Settings · Appearance'),
+            ),
             body: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),

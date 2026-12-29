@@ -26,6 +26,7 @@ import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/services/staff_document_cloud_loader.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
+import 'package:gradeflow/services/locale_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/equipment_service.dart';
@@ -40,6 +41,9 @@ class AppProviders extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider<LocaleController>(
+          create: (_) => LocaleController()..load(),
+        ),
         Provider(create: (_) => GoogleAuthService()),
         ChangeNotifierProxyProvider<GoogleAuthService, AuthService>(
           create: (_) => AuthService()..addListener(AppRouter.refreshRouter),

@@ -72,6 +72,8 @@ class PublishedSchoolCalendar {
     required this.publishedByName,
     required this.publishedAt,
     required this.events,
+    this.sourceDriveFileId,
+    this.sourceDriveMimeType,
   });
 
   final String schoolKey;
@@ -79,6 +81,8 @@ class PublishedSchoolCalendar {
   final String publishedByName;
   final DateTime publishedAt;
   final List<PublishedSchoolEvent> events;
+  final String? sourceDriveFileId;
+  final String? sourceDriveMimeType;
 
   List<PublishedSchoolEvent> eventsForDay(DateTime day) =>
       events.where((e) => e.occursOn(day)).toList(growable: false);
@@ -122,6 +126,10 @@ class PublishedSchoolCalendar {
         'publishedByName': publishedByName,
         'publishedAt': Timestamp.fromDate(publishedAt),
         'events': events.map((e) => e.toMap()).toList(growable: false),
+        if (sourceDriveFileId != null && sourceDriveFileId!.trim().isNotEmpty)
+          'sourceDriveFileId': sourceDriveFileId!.trim(),
+        if (sourceDriveMimeType != null && sourceDriveMimeType!.trim().isNotEmpty)
+          'sourceDriveMimeType': sourceDriveMimeType!.trim(),
       };
 
   static PublishedSchoolCalendar? tryFromData(
@@ -143,6 +151,12 @@ class PublishedSchoolCalendar {
           (data['publishedByName'] as String?)?.trim() ?? 'Administration',
       publishedAt: _parseCalTs(data['publishedAt'], DateTime.now()),
       events: events,
+      sourceDriveFileId: (data['sourceDriveFileId'] as String?)?.trim().isNotEmpty == true
+          ? (data['sourceDriveFileId'] as String).trim()
+          : null,
+      sourceDriveMimeType: (data['sourceDriveMimeType'] as String?)?.trim().isNotEmpty == true
+          ? (data['sourceDriveMimeType'] as String).trim()
+          : null,
     );
   }
 }

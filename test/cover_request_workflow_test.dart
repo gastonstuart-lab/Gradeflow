@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
+import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
 import 'package:gradeflow/os/os_controller.dart';
@@ -505,6 +506,111 @@ void main() {
         attSam.dispose();
         coverRepo.dispose();
         attRepo.dispose();
+      },
+    );
+
+    testWidgets(
+      '4. Cover teacher attendance flows back to BOTH Office and original class teacher; Teach Mode redacts CoverHandoverWorkspace; bilingual PDF renders',
+      (tester) async {
+        final attRepo = InMemoryAttendanceFollowUpRepository(
+          grants: {
+            'uid_claire': claireGrant,
+            'uid_sam': samTeacherBGrant,
+            'uid_grace': graceOfficeGrant,
+          },
+        );
+        final coverRepo = InMemoryCoverRequestRepository(
+          grants: {
+            'uid_claire': claireGrant,
+            'uid_sam': samTeacherBGrant,
+            'uid_grace': graceOfficeGrant,
+          },
+        );
+        final attClaire =
+            AttendanceFollowUpService(repository: attRepo, useCloudBackend: true);
+        final attSam =
+            AttendanceFollowUpService(repository: attRepo, useCloudBackend: true);
+        final attGrace =
+            AttendanceFollowUpService(repository: attRepo, useCloudBackend: true);
+        final coverSam =
+            CoverRequestService(repository: coverRepo, useCloudBackend: true);
+        final osCtrl = GradeFlowOSController();
+
+        await tester.runAsync(() async {
+          await attClaire.bindForUid('uid_claire');
+          await attSam.bindForUid('uid_sam');
+          await attGrace.bindForUid('uid_grace');
+          await coverSam.bindForUid('uid_sam');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+
+        final rec = await tester.runAsync(() => attSam.recordLessonAttendance(
+              classId: 'j2a-sci',
+              className: 'J2A Science',
+              dateIso: '2026-12-30',
+              period: 'P7',
+              studentCode: 'STU01',
+              studentDisplayName: 'Maya Lin',
+              status: LessonAttendanceStatus.late,
+              classTeacherUid: 'uid_claire',
+              coverRequestKey: 'j2a-sci__2026-12-30__P7',
+            ));
+        expect(rec, isNotNull);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+
+        // Both Office AND original class teacher (Claire) see Sam's record!
+        expect(attGrace.followUpRecords.any((r) => r.recordKey == rec!.recordKey), isTrue);
+        expect(attClaire.followUpRecords.any((r) => r.recordKey == rec!.recordKey), isTrue);
+
+        // Bilingual PDF renders without throwing (even offline in test env)
+        final coverRec = CoverRequestRecord(
+          requestKey: 'j2a-sci__2026-12-30__P7',
+          schoolKey: 'school-a',
+          classId: 'j2a-sci',
+          className: 'J2A Science',
+          dateIso: '2026-12-30',
+          period: 'P7',
+          requestedByUid: 'uid_claire',
+          requestedByName: 'Claire Lin',
+          reason: 'Conference',
+          handoverSummary: 'Finish lab sheet',
+          status: CoverRequestStatus.confirmed,
+          revision: 1,
+          createdAt: DateTime(2026, 12, 30),
+          updatedAt: DateTime(2026, 12, 30),
+        );
+        final pdfZh = await generateCoverHandoverA4Pdf(coverRec, zh: true);
+        expect(pdfZh.length, greaterThan(1000));
+
+        // Teach Mode redacts CoverHandoverWorkspace completely
+        osCtrl.setSurface(OSSurface.teach);
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<GradeFlowOSController>.value(value: osCtrl),
+              ChangeNotifierProvider<CoverRequestService>.value(value: coverSam),
+              ChangeNotifierProvider<AttendanceFollowUpService>.value(value: attSam),
+            ],
+            child: const MaterialApp(
+              home: CoverHandoverWorkspace(requestKey: 'j2a-sci__2026-12-30__P7'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('cover-teach-mode-redacted')),
+          findsOneWidget,
+        );
+
+        attClaire.dispose();
+        attSam.dispose();
+        attGrace.dispose();
+        coverSam.dispose();
+        osCtrl.dispose();
+        attRepo.dispose();
+        coverRepo.dispose();
       },
     );
   });

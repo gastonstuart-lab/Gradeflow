@@ -60,6 +60,13 @@ abstract class CoverRequestRepository {
     required bool submitted,
   });
 
+  Future<void> assignOfficeOwner({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required String? ownerUid,
+    required String? ownerName,
+  });
+
   Future<void> cancelCoverRequest({
     required NoticeAccessGrant actorGrant,
     required String requestKey,
@@ -473,6 +480,38 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
   }
 
   @override
+  Future<void> assignOfficeOwner({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required String? ownerUid,
+    required String? ownerName,
+  }) async {
+    if (!grantHasOfficeAccess(actorGrant)) {
+      throw StateError('PERMISSION_DENIED: Office role required.');
+    }
+    final cleanUid = (ownerUid ?? '').trim();
+    final cleanName = (ownerName ?? '').trim();
+    final hasOwner = cleanUid.isNotEmpty && cleanName.isNotEmpty;
+    final ref = _requestsRef(actorGrant.schoolKey).doc(requestKey);
+    final now = DateTime.now();
+    await _db.runTransaction<void>((tx) async {
+      final snap = await tx.get(ref);
+      final current = CoverRequestRecord.tryFromData(
+        requestKey,
+        actorGrant.schoolKey,
+        snap.data(),
+      );
+      if (current == null) throw StateError('Cover request not found.');
+      tx.update(ref, {
+        'officeOwnerUid': hasOwner ? cleanUid : FieldValue.delete(),
+        'officeOwnerName': hasOwner ? cleanName : FieldValue.delete(),
+        'updatedAt': Timestamp.fromDate(now),
+        'revision': current.revision + 1,
+      });
+    });
+  }
+
+  @override
   Future<void> cancelCoverRequest({
     required NoticeAccessGrant actorGrant,
     required String requestKey,
@@ -621,6 +660,8 @@ class InMemoryCoverRequestRepository implements CoverRequestRepository {
       officialAttendanceSubmitted: prev?.officialAttendanceSubmitted ?? false,
       officialSubmittedByName: prev?.officialSubmittedByName,
       officialSubmittedAt: prev?.officialSubmittedAt,
+      officeOwnerUid: prev?.officeOwnerUid,
+      officeOwnerName: prev?.officeOwnerName,
     );
     schoolMap[key] = rec;
     _emit();
@@ -731,6 +772,32 @@ class InMemoryCoverRequestRepository implements CoverRequestRepository {
       officialSubmittedByName: submitted ? actorGrant.displayName : null,
       officialSubmittedAt: submitted ? now : null,
       updatedAt: now,
+      revision: current.revision + 1,
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> assignOfficeOwner({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+    required String? ownerUid,
+    required String? ownerName,
+  }) async {
+    if (!grantHasOfficeAccess(actorGrant)) {
+      throw StateError('PERMISSION_DENIED: Office role required.');
+    }
+    final schoolMap = _bySchool[actorGrant.schoolKey];
+    final current = schoolMap?[requestKey];
+    if (current == null) throw StateError('Cover request not found.');
+    final cleanUid = (ownerUid ?? '').trim();
+    final cleanName = (ownerName ?? '').trim();
+    final hasOwner = cleanUid.isNotEmpty && cleanName.isNotEmpty;
+    schoolMap![requestKey] = current.copyWith(
+      officeOwnerUid: hasOwner ? cleanUid : null,
+      officeOwnerName: hasOwner ? cleanName : null,
+      clearOfficeOwner: !hasOwner,
+      updatedAt: DateTime.now(),
       revision: current.revision + 1,
     );
     _emit();

@@ -196,6 +196,8 @@ class SchoolTimetableService extends ChangeNotifier {
   Future<PublishedSchoolTimetable?> parseAndPublishXlsx({
     required Uint8List bytes,
     required String fileName,
+    String? sourceDriveFileId,
+    String? sourceDriveMimeType,
   }) async {
     final g = _grant;
     if (g == null || !canPublish) return null;
@@ -217,6 +219,8 @@ class SchoolTimetableService extends ChangeNotifier {
         teachers: parsed.teachers,
         lessons: parsed.lessons,
         warnings: parsed.warnings,
+        sourceDriveFileId: sourceDriveFileId,
+        sourceDriveMimeType: sourceDriveMimeType,
       );
       await _repository.publishTimetable(tt);
       _published = tt;

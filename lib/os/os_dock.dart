@@ -182,17 +182,16 @@ class OSDock extends StatelessWidget {
       ),
     ];
 
-    // Add All Apps button on non-phone
-    final moreItems = isPhone
-        ? baseItems
-        : [
-            ...baseItems,
-            _DockItemData(
-              icon: Icons.grid_view_rounded,
-              label: 'All Apps',
-              onTap: controller.openLauncher,
-            ),
-          ];
+    // Always keep All Apps reachable on phone and desktop.
+    final moreItems = [
+      ...baseItems,
+      _DockItemData(
+        icon: Icons.grid_view_rounded,
+        label: 'All Apps',
+        phoneLabel: 'Apps',
+        onTap: controller.openLauncher,
+      ),
+    ];
 
     return moreItems;
   }
@@ -318,7 +317,7 @@ class _DockItemState extends State<_DockItem>
                 message: d.label,
                 preferBelow: false,
                 child: SizedBox(
-                  width: widget.phone ? 60 : OSSpacing.dockItemSize,
+                  width: widget.phone ? 58 : OSSpacing.dockItemSize,
                   height: widget.phone ? OSSpacing.phoneDockHeight : OSSpacing.dockHeight,
                   child: widget.phone
                       ? Center(
@@ -328,15 +327,25 @@ class _DockItemState extends State<_DockItem>
                               borderRadius: OSRadius.lgBr,
                             ),
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(d.icon, size: 19, color: d.isActive ? OSColors.blue : OSColors.text(dark)),
-                                  Text(d.phoneLabel ?? d.label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
-                                      style: TextStyle(fontSize: 10, color: OSColors.text(dark),
-                                        fontWeight: d.isActive ? FontWeight.bold : FontWeight.w500)),
+                                  Icon(d.icon, size: 18, color: d.isActive ? OSColors.blue : OSColors.text(dark)),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    d.phoneLabel ?? d.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      height: 1.05,
+                                      color: OSColors.text(dark),
+                                      fontWeight: d.isActive ? FontWeight.bold : FontWeight.w500,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),

@@ -5,12 +5,61 @@ import {schoolClock, withPhysicalHolds} from "./equipment_pilot_custody";
 import {EquipmentQuantities, EquipmentReservationError, EquipmentSlotState,
   equipmentSlotKey, remainingEquipment, PILOT_MAX_ITEMS} from "./equipment_reservations";
 
-type SummaryBooking={id:string;teacherId:string;classId?:string;periods:number[];
+type SummaryBooking={id:string;teacherId:string;teacherName?:string;classId?:string;className?:string;periods:number[];
   status:string;quantities:EquipmentQuantities};
-type Outstanding={deviceId:string;teacherId:string;classId?:string;date:string;dueAt:string;overdue:boolean};
+type Outstanding={deviceId:string;teacherId:string;teacherName?:string;classId?:string;className?:string;date:string;dueAt:string;overdue:boolean};
 export type AdminDayOverview={date:string;schoolToday:string;timeZone:string;
   categories:ResourceCategory[];slots:{period:number;remaining:EquipmentQuantities}[];
   bookings:SummaryBooking[];outstanding:Outstanding[];bookingOpen:boolean};
+
+function safeDisplayLabel(value:unknown):string|undefined {
+  if(typeof value!=="string") return undefined;
+  const trimmed=value.trim();
+  if(trimmed.length===0||trimmed.length>120) return undefined;
+  return trimmed;
+}
+
+/**
+ * Resolves staff UIDs to non-PII display names from the school's staffDirectory
+ * (falling back to communicationAccess). Never reads student records.
+ */
+export async function resolveStaffDisplayNames(
+  tx:Transaction,
+  root:DocumentReference,
+  uids:Iterable<string>,
+):Promise<Map<string,string>> {
+  const unique=[...new Set([...uids].filter(Boolean))];
+  const names=new Map<string,string>();
+  if(unique.length===0) return names;
+  const dirSnaps=await Promise.all(
+    unique.map(uid=>tx.get(root.collection("staffDirectory").doc(uid))),
+  );
+  const missing:string[]=[];
+  dirSnaps.forEach((snap,i)=>{
+    const data=snap.data();
+    const label=safeDisplayLabel(data?.displayName)??safeDisplayLabel(data?.name);
+    if(label) names.set(unique[i],label);
+    else missing.push(unique[i]);
+  });
+  if(missing.length>0) {
+    const db=root.firestore;
+    const accessSnaps=await Promise.all(
+      missing.map(uid=>tx.get(db.collection("communicationAccess").doc(uid))),
+    );
+    accessSnaps.forEach((snap,i)=>{
+      const data=snap.data();
+      if(data?.schoolKey!==root.id) return;
+      const label=safeDisplayLabel(data?.displayName);
+      if(label) names.set(missing[i],label);
+    });
+  }
+  return names;
+}
+
+export function resolveBookingClassName(data:DocumentData|undefined):string|undefined {
+  if(!data) return undefined;
+  return safeDisplayLabel(data.className)??safeDisplayLabel(data.classLabel);
+}
 
 function invalid(message:string):never {throw new EquipmentReservationError("conflict",message);}
 function identifier(value:unknown):string {
@@ -29,8 +78,10 @@ function booking(data:DocumentData|undefined,key:string,school:string,capacity:E
     Object.entries(q).some(([k,n])=>!Object.hasOwn(capacity,k)||
       typeof n!=="number"||!Number.isSafeInteger(n)||n<0||n>PILOT_MAX_ITEMS))
     invalid("Invalid booking quantity.");
+  const className=resolveBookingClassName(data);
   return {id:key,teacherId:identifier(data.teacherId),
     ...(typeof data.classId==="string"&&data.classId?{classId:identifier(data.classId)}:{}),
+    ...(className?{className}:{}),
     periods:[...data.periods].sort((a,b)=>a-b),status:data.status,quantities:{...q}};
 }
 
@@ -77,8 +128,22 @@ export async function readAdminDayOverview(tx:Transaction,root:DocumentReference
     if(!(due instanceof Date)||!Number.isFinite(due.getTime())) invalid("Invalid custody due time.");
     outstanding.push({deviceId,teacherId:b.teacherId,
       ...(b.classId?{classId:b.classId}:{}),
+      ...(b.className?{className:b.className}:{}),
       date:record.date,
       dueAt:due.toISOString(),overdue:due.getTime()<now.getTime()});
+  }
+  const staffNames=await resolveStaffDisplayNames(
+    tx,
+    root,
+    [...bookings.map(b=>b.teacherId),...outstanding.map(o=>o.teacherId)],
+  );
+  for(const b of bookings) {
+    const name=staffNames.get(b.teacherId);
+    if(name) b.teacherName=name;
+  }
+  for(const o of outstanding) {
+    const name=staffNames.get(o.teacherId);
+    if(name) o.teacherName=name;
   }
   outstanding.sort((a,b)=>a.dueAt.localeCompare(b.dueAt)||a.deviceId.localeCompare(b.deviceId));
   if(typeof config.bookingStart!=="string"||typeof config.bookingEnd!=="string"||

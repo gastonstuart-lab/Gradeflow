@@ -84,7 +84,9 @@ class ClassListScreen extends StatefulWidget {
 
 class _ClassListScreenState extends State<ClassListScreen> {
   final FileImportService _importService = FileImportService();
-  final DriveImportService _driveImportService = DriveImportService();
+  DriveImportService get _driveImportService => DriveImportService(
+        authService: Provider.of<GoogleAuthService?>(context, listen: false),
+      );
   String? _driveAccessToken;
   bool _driveSigningIn = false;
   bool _showArchived = false;

@@ -302,14 +302,14 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
                   child: Center(child: Text('No classes match these filters.')))),
             if (filtered.isNotEmpty)
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(margin, 0, margin, phone ? 16 : 125),
+                padding: EdgeInsets.fromLTRB(margin, 0, margin, phone ? 96 : 125),
                 sliver: SliverGrid.builder(
                   itemCount: filtered.length,
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: twoColumns ? 2 : 1,
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
-                    mainAxisExtent: 167,
+                    mainAxisExtent: phone ? 214 : 167,
                   ),
                   itemBuilder: (_, index) {
                     final c = filtered[index];
@@ -485,8 +485,9 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
             border: Border.all(color: scheme.outlineVariant
                 .withValues(alpha: .65)),
           ),
-          child: Row(children: [
-            Expanded(child: Column(
+          child: LayoutBuilder(builder: (context, cardSize) {
+            final compact = cardSize.maxWidth < 500;
+            final mainInfo = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
@@ -513,7 +514,7 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
                     ])),
                   const Icon(Icons.chevron_right_rounded, size: 17),
                 ]),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Row(children: [
                   Expanded(child: _miniStat(context, Icons.event_outlined,
                       'Next lesson', _lesson(info?.nextLesson,
@@ -523,7 +524,7 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
                   Expanded(child: _miniStat(context, Icons.donut_small_outlined,
                       'Grading', grades)),
                 ]),
-                const Spacer(),
+                if (!compact) const Spacer() else const SizedBox(height: 8),
                 Container(
                   height: 27,
                   alignment: Alignment.centerLeft,
@@ -545,24 +546,49 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
                   ]),
                 ),
               ],
-            )),
-            const SizedBox(width: 9),
-            Container(
-              width: 133,
-              padding: const EdgeInsets.only(left: 9),
-              decoration: BoxDecoration(
-                border: Border(left: BorderSide(color: scheme.outlineVariant))),
-              child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            );
+            if (compact) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _action(context, 'Gradebook', Icons.grid_on_outlined,
-                      () => widget.onGradebook(item.classId)),
-                  _action(context, 'Classroom', Icons.meeting_room_outlined,
-                      () => widget.onClassroom(item.classId), primary: true),
-                  _action(context, 'Students', Icons.groups_outlined,
-                      () => widget.onStudents(item.classId)),
-                ]),
-            ),
-          ]),
+                  Expanded(child: mainInfo),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(child: _action(context, 'Gradebook',
+                        Icons.grid_on_outlined,
+                        () => widget.onGradebook(item.classId))),
+                    const SizedBox(width: 6),
+                    Expanded(child: _action(context, 'Classroom',
+                        Icons.meeting_room_outlined,
+                        () => widget.onClassroom(item.classId), primary: true)),
+                    const SizedBox(width: 6),
+                    Expanded(child: _action(context, 'Students',
+                        Icons.groups_outlined,
+                        () => widget.onStudents(item.classId))),
+                  ]),
+                ],
+              );
+            }
+            return Row(children: [
+              Expanded(child: mainInfo),
+              const SizedBox(width: 9),
+              Container(
+                width: 133,
+                padding: const EdgeInsets.only(left: 9),
+                decoration: BoxDecoration(
+                  border: Border(left: BorderSide(color: scheme.outlineVariant))),
+                child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _action(context, 'Gradebook', Icons.grid_on_outlined,
+                        () => widget.onGradebook(item.classId)),
+                    _action(context, 'Classroom', Icons.meeting_room_outlined,
+                        () => widget.onClassroom(item.classId), primary: true),
+                    _action(context, 'Students', Icons.groups_outlined,
+                        () => widget.onStudents(item.classId)),
+                  ]),
+              ),
+            ]);
+          }),
         ),
       ),
     );

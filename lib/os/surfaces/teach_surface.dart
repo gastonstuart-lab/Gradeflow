@@ -145,15 +145,23 @@ class _TeachSurfaceState extends State<TeachSurface> {
         Provider.of<GradeFlowOSController?>(context)?.presenterMode ?? false;
 
     final appearance = context.watch<TeacherAppearanceController?>();
-    final wallpaper = TeacherAppearanceController.hasVisibleAmbient(appearance);
-    // The teacher explicitly wants the saved wallpaper in this workspace.
-    // The underlying OS privacy policy stays unchanged. Fullscreen activities
-    // use their own opaque stage; the whiteboard keeps its writing canvas.
+    final isCustomPhoto =
+        appearance?.background == 'custom' && appearance?.customImageBytes != null;
+    // Keep personal custom photos suppressed during Presenter Mode, while
+    // preserving saved abstract workspace presets in the Activities hub
+    // per the existing Teach Mode contract.
+    final wallpaper = TeacherAppearanceController.hasVisibleAmbient(
+      appearance,
+      presenterMode: presenterMode && isCustomPhoto,
+    );
     return Scaffold(
       backgroundColor: wallpaper ? Theme.of(context).scaffoldBackgroundColor : teachBg,
       body: Stack(fit: StackFit.expand, children: [
         if (wallpaper) TeacherAppearanceOverlay(
-          key: const ValueKey('teach-workspace-wallpaper'), pointer: _workspacePointer),
+          key: const ValueKey('teach-workspace-wallpaper'),
+          pointer: _workspacePointer,
+          presenterMode: presenterMode && isCustomPhoto,
+        ),
         SafeArea(
           child: Column(children: [
             _TeachToolbar(

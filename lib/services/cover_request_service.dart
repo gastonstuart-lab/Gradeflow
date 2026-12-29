@@ -365,6 +365,28 @@ class CoverRequestService extends ChangeNotifier {
     }
   }
 
+  Future<bool> assignOfficeOwner({
+    required String requestKey,
+    required String? ownerUid,
+    required String? ownerName,
+  }) async {
+    final g = _grant;
+    if (g == null || !canAccessOfficeView) return false;
+    try {
+      await _repository.assignOfficeOwner(
+        actorGrant: g,
+        requestKey: requestKey,
+        ownerUid: ownerUid,
+        ownerName: ownerName,
+      );
+      return true;
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<bool> cancelCover(String requestKey) async {
     final g = _grant;
     if (g == null) return false;

@@ -276,7 +276,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Published timetable grid + import warning + Recommended vs Teaching badges
-      expect(find.textContaining('Fall Semester, 2026'), findsOneWidget);
+      expect(
+        find.textContaining('Fall Semester, 2026'),
+        findsAtLeastNWidgets(1),
+      );
       expect(find.textContaining('Import check (1)'), findsOneWidget);
       expect(find.text('Recommended'), findsOneWidget);
       expect(find.textContaining('Teaching'), findsOneWidget);

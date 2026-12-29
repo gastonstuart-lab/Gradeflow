@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/communication/canonical_pdf_modal.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
+import 'package:gradeflow/components/communication/publish_staff_document_dialog.dart';
 import 'package:gradeflow/models/staff_space_models.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
@@ -466,6 +467,17 @@ class _StaffDocumentsWorkspaceState extends State<StaffDocumentsWorkspace> {
                     onChanged: (v) => setState(() => _query = v),
                   ),
                 );
+                final publishBtn = service.canPublishDocuments
+                    ? FilledButton.icon(
+                        key: const ValueKey('docs-publish-pdf-btn'),
+                        onPressed: () => showPublishStaffDocumentDialog(
+                          context,
+                          service: service,
+                        ),
+                        icon: const Icon(Icons.upload_file_outlined, size: 17),
+                        label: const Text('Publish PDF'),
+                      )
+                    : null;
                 if (narrow) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -473,6 +485,10 @@ class _StaffDocumentsWorkspaceState extends State<StaffDocumentsWorkspace> {
                       header,
                       const SizedBox(height: 12),
                       search,
+                      if (publishBtn != null) ...[
+                        const SizedBox(height: 10),
+                        publishBtn,
+                      ],
                     ],
                   );
                 }
@@ -481,6 +497,10 @@ class _StaffDocumentsWorkspaceState extends State<StaffDocumentsWorkspace> {
                     Expanded(child: header),
                     const SizedBox(width: 16),
                     search,
+                    if (publishBtn != null) ...[
+                      const SizedBox(width: 10),
+                      publishBtn,
+                    ],
                   ],
                 );
               },

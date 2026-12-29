@@ -156,6 +156,8 @@ class PublishedSchoolTimetable {
     required this.teachers,
     required this.lessons,
     this.warnings = const [],
+    this.sourceDriveFileId,
+    this.sourceDriveMimeType,
   });
 
   final String schoolKey;
@@ -166,6 +168,8 @@ class PublishedSchoolTimetable {
   final List<String> teachers;
   final List<SchoolTimetableLesson> lessons;
   final List<TimetableImportWarning> warnings;
+  final String? sourceDriveFileId;
+  final String? sourceDriveMimeType;
 
   static String _norm(String name) =>
       name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]+'), ' ').trim();
@@ -263,6 +267,10 @@ class PublishedSchoolTimetable {
         'teachers': teachers,
         'lessons': lessons.map((l) => l.toMap()).toList(growable: false),
         'warnings': warnings.map((w) => w.toMap()).toList(growable: false),
+        if (sourceDriveFileId != null && sourceDriveFileId!.trim().isNotEmpty)
+          'sourceDriveFileId': sourceDriveFileId!.trim(),
+        if (sourceDriveMimeType != null && sourceDriveMimeType!.trim().isNotEmpty)
+          'sourceDriveMimeType': sourceDriveMimeType!.trim(),
       };
 
   static PublishedSchoolTimetable? tryFromData(
@@ -296,6 +304,12 @@ class PublishedSchoolTimetable {
       teachers: teachers,
       lessons: lessons,
       warnings: warnings,
+      sourceDriveFileId: (data['sourceDriveFileId'] as String?)?.trim().isNotEmpty == true
+          ? (data['sourceDriveFileId'] as String).trim()
+          : null,
+      sourceDriveMimeType: (data['sourceDriveMimeType'] as String?)?.trim().isNotEmpty == true
+          ? (data['sourceDriveMimeType'] as String).trim()
+          : null,
     );
   }
 }

@@ -1342,7 +1342,9 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
       _driveSigningIn = true;
     });
 
-    final result = await GoogleAuthService().ensureAccessTokenDetailed();
+    final auth = Provider.of<GoogleAuthService?>(context, listen: false) ??
+        GoogleAuthService();
+    final result = await auth.ensureAccessTokenDetailed();
     final token = result.accessToken;
 
     if (!mounted) return token;

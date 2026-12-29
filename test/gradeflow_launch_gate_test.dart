@@ -7,7 +7,6 @@ import 'package:gradeflow/providers/app_providers.dart';
 import 'package:gradeflow/screens/teacher_dashboard_screen.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/theme.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,7 +64,6 @@ void main() {
   testWidgets('planning hub dashboard can mount inside the OS shell',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
-    GoogleFonts.config.allowRuntimeFetching = false;
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

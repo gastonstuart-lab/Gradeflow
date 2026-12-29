@@ -3,6 +3,11 @@ import 'package:http/http.dart' as http;
 import 'package:gradeflow/services/google_auth_service.dart';
 
 class DriveImportService {
+  DriveImportService({GoogleAuthService? authService})
+      : _authService = authService;
+
+  final GoogleAuthService? _authService;
+
   /// Try to fetch bytes from a URL. If [useDriveAuth] is true, will request a Google access
   /// token and attach it as a Bearer header (for private Drive links).
   Future<Uint8List?> fetchBytesFromLink(String rawUrl, {bool useDriveAuth = false}) async {
@@ -12,7 +17,8 @@ class DriveImportService {
 
     Map<String, String>? headers;
     if (useDriveAuth) {
-      final result = await GoogleAuthService().ensureAccessTokenDetailed();
+      final result =
+          await (_authService ?? GoogleAuthService()).ensureAccessTokenDetailed();
       if (!result.ok) {
         throw StateError(result.userMessage());
       }

@@ -1,6 +1,7 @@
 {
   "firestore": {
-    "rules": "firestore.staging.rules"
+    "rules": "firestore.staging.rules",
+    "indexes": "firestore.indexes.json"
   },
   "hosting": {
     "public": "build/web",

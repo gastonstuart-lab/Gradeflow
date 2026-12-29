@@ -7,6 +7,7 @@ import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/services/final_exam_service.dart';
 import 'package:gradeflow/services/file_import_service.dart';
 import 'package:gradeflow/services/drive_import_service.dart';
+import 'package:gradeflow/services/knowledge_hub_handoff.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
 import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/models/final_exam.dart';
@@ -43,8 +44,14 @@ class ExamInputScreen extends StatefulWidget {
 class _ExamInputScreenState extends State<ExamInputScreen> {
   final Map<String, TextEditingController> _controllers = {};
   final FileImportService _importService = FileImportService();
-  final DriveImportService _driveImportService = DriveImportService();
-  final GoogleDriveService _googleDriveService = GoogleDriveService();
+  DriveImportService get _driveImportService => DriveImportService(
+        authService: Provider.of<GoogleAuthService?>(context, listen: false),
+      );
+  GoogleDriveService get _googleDriveService =>
+      Provider.of<GoogleDriveService?>(context, listen: false) ??
+      GoogleDriveService(
+        authService: Provider.of<GoogleAuthService?>(context, listen: false),
+      );
   String? _driveAccessToken;
   bool _driveSigningIn = false;
   final Map<String, GlobalKey> _itemKeys = {};
@@ -156,6 +163,15 @@ class _ExamInputScreenState extends State<ExamInputScreen> {
             .addPostFrameCallback((_) => _scrollToHighlightIfNeeded());
       }
     }
+    final staged = KnowledgeHubHandoff.takeFor('exams');
+    if (staged != null && mounted) {
+      await _showImportDialog(
+        preloaded: _PickedExamBytes(
+          filename: staged.name,
+          bytes: staged.bytes,
+        ),
+      );
+    }
   }
 
   Future<int> _flushAllPendingSaves() async {
@@ -252,7 +268,9 @@ class _ExamInputScreenState extends State<ExamInputScreen> {
     setState(() {
       _driveSigningIn = true;
     });
-    final result = await GoogleAuthService().ensureAccessTokenDetailed();
+    final auth = Provider.of<GoogleAuthService?>(context, listen: false) ??
+        GoogleAuthService();
+    final result = await auth.ensureAccessTokenDetailed();
     final token = result.accessToken;
     if (!mounted) return token;
     setState(() {
@@ -438,8 +456,8 @@ class _ExamInputScreenState extends State<ExamInputScreen> {
     }
   }
 
-  Future<void> _showImportDialog() async {
-    final picked = await _pickExamBytesUnified();
+  Future<void> _showImportDialog({_PickedExamBytes? preloaded}) async {
+    final picked = preloaded ?? await _pickExamBytesUnified();
     if (picked == null || !mounted) return;
 
     final name = picked.filename.toLowerCase();

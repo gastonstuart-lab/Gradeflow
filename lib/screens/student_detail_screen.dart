@@ -9,7 +9,10 @@ import 'package:gradeflow/services/grading_category_service.dart';
 import 'package:gradeflow/services/grade_item_service.dart';
 import 'package:gradeflow/services/student_score_service.dart';
 import 'package:gradeflow/services/final_exam_service.dart';
+import 'package:gradeflow/models/grading_category.dart';
 import 'package:gradeflow/services/calculation_service.dart';
+import 'package:gradeflow/services/emulator_classroom_participation.dart';
+import 'package:gradeflow/services/native_period_grade_policy.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/theme.dart';
@@ -32,6 +35,8 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
   final CalculationService _calcService = CalculationService();
   double _courseworkWeightPercent = 40;
   Map<String, double?>? _grades;
+  List<GradingCategory>? _periodCategories;
+  String? _activePeriodLabel;
   bool _updatingPhoto = false;
 
   void _goToStudentList() {
@@ -83,6 +88,39 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     _courseworkWeightPercent = context.read<ClassService>()
         .getClassById(widget.classId)?.courseworkWeightPercent ?? 40;
     await studentService.loadStudents(widget.classId);
+
+    // Prefer the active Stage 2A grading period when available so Student
+    // Detail always matches the live Period Gradebook after rollover.
+    final owner = context.read<AuthService>().currentUser?.userId;
+    if (owner != null && EmulatorClassroomParticipation.periodsAvailable) {
+      try {
+        final periodRepo =
+            EmulatorClassroomParticipation.periodRepositoryFor(owner);
+        final book = await periodRepo.load(widget.classId);
+        final active = book?.active;
+        if (active != null &&
+            active.dataset.students.any((s) => s.studentId == widget.studentId)) {
+          final periodGrades =
+              NativePeriodGradePolicy.calculate(active.dataset, widget.studentId);
+          final periodSplit = active.dataset.courseworkWeightPercent ??
+              _courseworkWeightPercent;
+          final activeCategories = active.dataset.categories
+              .where((c) => c.isActive)
+              .toList(growable: false);
+          if (!mounted) return;
+          setState(() {
+            _courseworkWeightPercent = periodSplit;
+            _periodCategories = activeCategories;
+            _activePeriodLabel = active.label;
+            _grades = periodGrades;
+          });
+          return;
+        }
+      } catch (_) {
+        // Fall back to legacy repositories when no grading period is readable.
+      }
+    }
+
     await categoryService.loadCategories(widget.classId);
     await gradeItemService.loadGradeItems(widget.classId);
 
@@ -101,7 +139,12 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       courseworkWeightPercent: _courseworkWeightPercent,
     );
 
-    setState(() => _grades = grades);
+    if (!mounted) return;
+    setState(() {
+      _periodCategories = null;
+      _activePeriodLabel = null;
+      _grades = grades;
+    });
   }
 
   Future<void> _changePhoto() async {
@@ -310,8 +353,10 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const WorkspaceSectionHeader(
-            title: 'Grade breakdown',
+          WorkspaceSectionHeader(
+            title: _activePeriodLabel != null
+                ? 'Grade breakdown · $_activePeriodLabel'
+                : 'Grade breakdown',
             subtitle:
                 'Category averages, GPA and exam results for this student.',
           ),
@@ -429,7 +474,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   _buildBreakdownCard(
                     context,
                     student,
-                    categoryService.categories,
+                    _periodCategories ?? categoryService.categories,
                   ),
                 ],
               ),

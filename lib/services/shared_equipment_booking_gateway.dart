@@ -277,29 +277,92 @@ class SharedEquipmentInventory {
   final List<String> addedIds;
 }
 
+/// Formats a UTC timestamp in the school's configured timezone when known
+/// (supports `Asia/Taipei` UTC+8 without external tzdb dependencies),
+/// falling back cleanly to browser-local time with the configured label.
+String formatEquipmentSchoolTime(DateTime value, {String? timeZone}) {
+  final tz = (timeZone ?? '').trim();
+  final DateTime display;
+  final String suffix;
+  if (tz == 'Asia/Taipei' || tz == 'Asia/Hong_Kong' || tz == 'Asia/Shanghai') {
+    display = value.toUtc().add(const Duration(hours: 8));
+    suffix = tz == 'Asia/Taipei' ? 'TST' : tz;
+  } else if (tz == 'Asia/Tokyo') {
+    display = value.toUtc().add(const Duration(hours: 9));
+    suffix = 'JST';
+  } else if (tz == 'UTC' || tz == 'Etc/UTC') {
+    display = value.toUtc();
+    suffix = 'UTC';
+  } else {
+    display = value.toLocal();
+    suffix = tz.isNotEmpty ? tz : 'local';
+  }
+  final mm = display.month.toString().padLeft(2, '0');
+  final dd = display.day.toString().padLeft(2, '0');
+  final hh = display.hour.toString().padLeft(2, '0');
+  final min = display.minute.toString().padLeft(2, '0');
+  return '${display.year}-$mm-$dd $hh:$min $suffix';
+}
+
 class SharedEquipmentCustodyInfo {
   const SharedEquipmentCustodyInfo({
-    required this.teacherId, required this.classId, required this.date,
-    required this.periods, required this.collectedAt, required this.dueAt,
+    required this.teacherId,
+    this.teacherName,
+    required this.classId,
+    this.className,
+    required this.date,
+    required this.periods,
+    required this.collectedAt,
+    required this.dueAt,
     required this.overdue,
   });
   final String teacherId, classId, date;
+  final String? teacherName, className;
   final List<int> periods;
   final DateTime collectedAt, dueAt;
   final bool overdue;
+
+  String get displayTeacher =>
+      (teacherName != null && teacherName!.trim().isNotEmpty)
+          ? teacherName!
+          : teacherId;
+  String get displayClass =>
+      (className != null && className!.trim().isNotEmpty)
+          ? className!
+          : classId;
 }
 
 class SharedEquipmentHistoryEvent {
   const SharedEquipmentHistoryEvent({
-    required this.action, required this.actorId, required this.actorRole,
-    required this.at, this.classId, this.date, this.periods = const [],
-    this.condition, this.placementVerified, this.reason, this.status,
+    required this.action,
+    required this.actorId,
+    this.actorName,
+    required this.actorRole,
+    required this.at,
+    this.classId,
+    this.className,
+    this.date,
+    this.periods = const [],
+    this.condition,
+    this.placementVerified,
+    this.reason,
+    this.status,
   });
   final String action, actorId, actorRole;
+  final String? actorName, className;
   final DateTime at;
   final String? classId, date, condition, reason, status;
   final bool? placementVerified;
   final List<int> periods;
+
+  String get displayActor =>
+      (actorName != null && actorName!.trim().isNotEmpty)
+          ? actorName!
+          : actorId;
+  String? get displayClass =>
+      (className != null && className!.trim().isNotEmpty)
+          ? className!
+          : classId;
 }
 
 class SharedEquipmentItemHistory {
@@ -314,18 +377,50 @@ class SharedEquipmentItemHistory {
 }
 
 class SharedAdminBookingSummary {
-  const SharedAdminBookingSummary({required this.teacherId,required this.booking});
+  const SharedAdminBookingSummary({
+    required this.teacherId,
+    this.teacherName,
+    this.className,
+    required this.booking,
+  });
   final String teacherId;
+  final String? teacherName, className;
   final SharedEquipmentBooking booking;
+
+  String get displayTeacher =>
+      (teacherName != null && teacherName!.trim().isNotEmpty)
+          ? teacherName!
+          : teacherId;
+  String get displayClass =>
+      (className != null && className!.trim().isNotEmpty)
+          ? className!
+          : (booking.classId ?? 'No class');
 }
 
 class SharedAdminOutstanding {
-  const SharedAdminOutstanding({required this.deviceId,required this.teacherId,
-    this.classId,required this.date,required this.dueAt,required this.overdue});
-  final String deviceId,teacherId,date;
-  final String? classId;
+  const SharedAdminOutstanding({
+    required this.deviceId,
+    required this.teacherId,
+    this.teacherName,
+    this.classId,
+    this.className,
+    required this.date,
+    required this.dueAt,
+    required this.overdue,
+  });
+  final String deviceId, teacherId, date;
+  final String? teacherName, classId, className;
   final DateTime dueAt;
   final bool overdue;
+
+  String get displayTeacher =>
+      (teacherName != null && teacherName!.trim().isNotEmpty)
+          ? teacherName!
+          : teacherId;
+  String get displayClass =>
+      (className != null && className!.trim().isNotEmpty)
+          ? className!
+          : (classId ?? 'No class');
 }
 
 class SharedAdminDay {
@@ -679,10 +774,18 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
     if (result['currentCustody'] != null) {
       final data = _object(result['currentCustody']);
       current = SharedEquipmentCustodyInfo(
-        teacherId:_string(data['teacherId']), classId:_string(data['classId']),
-        date:_string(data['date']), periods:_historyPeriods(data['periods']),
-        collectedAt:_timestamp(data['collectedAt']), dueAt:_timestamp(data['dueAt']),
-        overdue:_boolean(data['overdue']),
+        teacherId: _string(data['teacherId']),
+        teacherName: data['teacherName'] is String
+            ? data['teacherName'] as String
+            : null,
+        classId: _string(data['classId']),
+        className:
+            data['className'] is String ? data['className'] as String : null,
+        date: _string(data['date']),
+        periods: _historyPeriods(data['periods']),
+        collectedAt: _timestamp(data['collectedAt']),
+        dueAt: _timestamp(data['dueAt']),
+        overdue: _boolean(data['overdue']),
       );
     }
     final rawEvents = _array(result['events']);
@@ -698,17 +801,26 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
           : role == 'admin' && ['adminAddItem','adminAddBatch','adminSetUnavailable','adminRepair'].contains(action))) {
         throw const SharedEquipmentFailure('invalid', 'Invalid history event.');
       }
-      return SharedEquipmentHistoryEvent(action:action,actorId:_string(event['actorId']),
-        actorRole:role,at:_timestamp(event['at']),
-        classId:teacher && event['classId'] is String ? event['classId'] as String : null,
-        date:teacher?_string(event['date']):null,
-        periods:teacher?_historyPeriods(event['periods']):const [],
-        condition:event['condition']==null?null:_string(event['condition']),
-        placementVerified:event['placementVerified'] is bool
+      return SharedEquipmentHistoryEvent(
+        action: action,
+        actorId: _string(event['actorId']),
+        actorName:
+            event['actorName'] is String ? event['actorName'] as String : null,
+        actorRole: role,
+        at: _timestamp(event['at']),
+        classId:
+            teacher && event['classId'] is String ? event['classId'] as String : null,
+        className: teacher && event['className'] is String
+            ? event['className'] as String
+            : null,
+        date: teacher ? _string(event['date']) : null,
+        periods: teacher ? _historyPeriods(event['periods']) : const [],
+        condition: event['condition'] == null ? null : _string(event['condition']),
+        placementVerified: event['placementVerified'] is bool
             ? event['placementVerified'] as bool
             : null,
-        reason:teacher?null:_string(event['reason']),
-        status:teacher?null:_string(event['status']),
+        reason: teacher ? null : _string(event['reason']),
+        status: teacher ? null : _string(event['status']),
       );
     }).toList(growable:false);
     return SharedEquipmentItemHistory(deviceId:deviceId,currentCustody:current,
@@ -731,28 +843,46 @@ class IsolatedEquipmentBookingAdapter implements SharedEquipmentBookingGateway {
       if(!['reserved','collected','completed','cancelled'].contains(b['status'])) {
         throw const SharedEquipmentFailure('invalid','Invalid booking status.');
       }
-      return SharedAdminBookingSummary(teacherId:_string(b['teacherId']),
-        booking:SharedEquipmentBooking(id:_string(b['id']),date:date,
-          periods:_historyPeriods(b['periods']),
-          classId:b['classId'] is String &&
+      return SharedAdminBookingSummary(
+        teacherId: _string(b['teacherId']),
+        teacherName: b['teacherName'] is String
+            ? b['teacherName'] as String
+            : null,
+        className: b['className'] is String ? b['className'] as String : null,
+        booking: SharedEquipmentBooking(
+          id: _string(b['id']),
+          date: date,
+          periods: _historyPeriods(b['periods']),
+          classId: b['classId'] is String &&
                   (b['classId'] as String).isNotEmpty &&
                   b['classId'] != 'no-class'
               ? b['classId'] as String
               : null,
-          quantities:_counts(b['quantities']),status:_string(b['status'])));
+          quantities: _counts(b['quantities']),
+          status: _string(b['status']),
+        ),
+      );
     }).toList(growable:false);
     return SharedAdminDay(date:date,schoolToday:_string(data['schoolToday']),
       timeZone:_string(data['timeZone']),categories:_categories(data['categories']),slots:slots,
       bookings:bookings,bookingOpen:open,outstanding:holds.map((raw){
         final h=_object(raw);
-        return SharedAdminOutstanding(deviceId:_string(h['deviceId']),teacherId:_string(h['teacherId']),
-          classId:h['classId'] is String &&
+        return SharedAdminOutstanding(
+          deviceId: _string(h['deviceId']),
+          teacherId: _string(h['teacherId']),
+          teacherName: h['teacherName'] is String
+              ? h['teacherName'] as String
+              : null,
+          classId: h['classId'] is String &&
                   (h['classId'] as String).isNotEmpty &&
                   h['classId'] != 'no-class'
               ? h['classId'] as String
               : null,
-          date:_string(h['date']),dueAt:_timestamp(h['dueAt']),
-          overdue:_boolean(h['overdue']));
+          className: h['className'] is String ? h['className'] as String : null,
+          date: _string(h['date']),
+          dueAt: _timestamp(h['dueAt']),
+          overdue: _boolean(h['overdue']),
+        );
       }).toList(growable:false));
   }
 

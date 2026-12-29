@@ -145,6 +145,8 @@ class CoverRequestRecord {
     this.officialAttendanceSubmitted = false,
     this.officialSubmittedByName,
     this.officialSubmittedAt,
+    this.officeOwnerUid,
+    this.officeOwnerName,
   });
 
   final String requestKey;
@@ -181,6 +183,8 @@ class CoverRequestRecord {
   final bool officialAttendanceSubmitted;
   final String? officialSubmittedByName;
   final DateTime? officialSubmittedAt;
+  final String? officeOwnerUid;
+  final String? officeOwnerName;
 
   bool get isActive => status != CoverRequestStatus.cancelled;
   bool get isUnassigned => status == CoverRequestStatus.unassigned;
@@ -230,7 +234,10 @@ class CoverRequestRecord {
     bool? officialAttendanceSubmitted,
     String? officialSubmittedByName,
     DateTime? officialSubmittedAt,
+    String? officeOwnerUid,
+    String? officeOwnerName,
     bool clearAssignment = false,
+    bool clearOfficeOwner = false,
   }) {
     return CoverRequestRecord(
       requestKey: requestKey,
@@ -276,6 +283,10 @@ class CoverRequestRecord {
       officialSubmittedByName:
           officialSubmittedByName ?? this.officialSubmittedByName,
       officialSubmittedAt: officialSubmittedAt ?? this.officialSubmittedAt,
+      officeOwnerUid:
+          clearOfficeOwner ? null : (officeOwnerUid ?? this.officeOwnerUid),
+      officeOwnerName:
+          clearOfficeOwner ? null : (officeOwnerName ?? this.officeOwnerName),
     );
   }
 
@@ -356,6 +367,8 @@ class CoverRequestRecord {
       officialSubmittedAt: data['officialSubmittedAt'] != null
           ? _parseCoverTs(data['officialSubmittedAt'], now)
           : null,
+      officeOwnerUid: (data['officeOwnerUid'] as String?)?.trim(),
+      officeOwnerName: (data['officeOwnerName'] as String?)?.trim(),
     );
   }
 }

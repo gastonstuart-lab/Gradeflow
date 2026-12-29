@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/components/communication/lesson_attendance_sheet.dart';
 import 'package:gradeflow/components/roster_import_dialog.dart';
+import 'package:gradeflow/services/knowledge_hub_handoff.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 
 enum _SortBy { studentId, seat, chinese, english }
@@ -97,19 +98,36 @@ class _StudentListScreenState extends State<StudentListScreen> {
     if (widget.openAddOnLoad && !_openedAddOnLoad) {
       _openedAddOnLoad = true;
       await _showAddStudentDialog();
+      return;
+    }
+    final staged = KnowledgeHubHandoff.takeFor('roster');
+    if (staged != null && mounted) {
+      await _showImportDialog(
+        preloadedFileName: staged.name,
+        preloadedBytes: staged.bytes,
+      );
     }
   }
 
-  Future<void> _showImportDialog() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['csv', 'xlsx'],
-      withData: true,
-    );
+  Future<void> _showImportDialog({
+    String? preloadedFileName,
+    Uint8List? preloadedBytes,
+  }) async {
+    String? fileName = preloadedFileName;
+    Uint8List? bytes = preloadedBytes;
+    if (fileName == null || bytes == null) {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'xlsx'],
+        withData: true,
+      );
+      final picked = result?.files.single;
+      if (picked?.bytes == null) return;
+      fileName = picked!.name;
+      bytes = picked.bytes!;
+    }
 
-    if (result != null && result.files.single.bytes != null && mounted) {
-      final fileName = result.files.single.name;
-      final bytes = result.files.single.bytes!;
+    if (mounted) {
 
       // First, detect what type of file this is
       final detection =
@@ -185,7 +203,7 @@ class _StudentListScreenState extends State<StudentListScreen> {
 
       if (parsed.isEmpty) {
         final diag = _importService.diagnosticsForFile(bytes,
-            filename: result.files.single.name);
+            filename: fileName);
         await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(

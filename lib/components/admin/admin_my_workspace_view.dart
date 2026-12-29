@@ -61,6 +61,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
   String _plannerRange = 'today'; // 'today' | 'week'
   bool _showSchoolLayer = true;
   bool _syncingCalendar = false;
+  String? _syncError;
   late DateTime _selectedDate;
 
   DateTime get _now => widget.nowOverride ?? DateTime.now();
@@ -129,11 +130,33 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
     await widget.preferences.writeSyncedReminders(userId: uid, items: next);
   }
 
-  Future<void> _showAddItemDialog({required String kind}) async {
+  Future<void> _deleteReminder(int index) async {
+    final uid = _loadedUid;
+    if (uid == null || index < 0 || index >= _reminders.length) return;
+    final next = [
+      for (var i = 0; i < _reminders.length; i++)
+        if (i != index) Map<String, dynamic>.from(_reminders[i]),
+    ];
+    setState(() => _reminders = next);
+    await widget.preferences.writeSyncedReminders(userId: uid, items: next);
+  }
+
+  Future<void> _showAddItemDialog({
+    required String kind,
+    int? editIndex,
+  }) async {
     final uid = _loadedUid;
     if (uid == null || uid.trim().isEmpty) return;
-    final ctrl = TextEditingController();
-    var targetDate = _selectedDate;
+    final existing = (editIndex != null &&
+            editIndex >= 0 &&
+            editIndex < _reminders.length)
+        ? _reminders[editIndex]
+        : null;
+    final ctrl = TextEditingController(
+      text: (existing?['text'] as String?) ?? '',
+    );
+    var targetDate = (existing != null ? _parseItemDate(existing) : null) ??
+        _selectedDate;
     final isEvent = kind == 'event';
 
     final saved = await showDialog<bool>(
@@ -143,9 +166,13 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
           builder: (ctx, setDialogState) {
             return AlertDialog(
               title: Text(
-                isEvent
-                    ? _t('Add personal event', '新增個人行程')
-                    : _t('Add personal task', '新增個人待辦'),
+                existing != null
+                    ? (isEvent
+                        ? _t('Edit personal event', '編輯個人行程')
+                        : _t('Edit personal task', '編輯個人待辦'))
+                    : (isEvent
+                        ? _t('Add personal event', '新增個人行程')
+                        : _t('Add personal task', '新增個人待辦')),
               ),
               content: SizedBox(
                 width: 380,
@@ -214,13 +241,28 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
     );
 
     if (saved == true && ctrl.text.trim().isNotEmpty) {
-      await widget.quickAdd.addReminder(
-        userId: uid,
-        text: ctrl.text.trim(),
-        date: targetDate,
-        kind: kind,
-      );
-      await _loadReminders(uid);
+      if (existing != null && editIndex != null) {
+        final next = [
+          for (var i = 0; i < _reminders.length; i++)
+            i == editIndex
+                ? <String, dynamic>{
+                    ..._reminders[i],
+                    'text': ctrl.text.trim(),
+                    'timestamp': targetDate.toIso8601String(),
+                  }
+                : Map<String, dynamic>.from(_reminders[i]),
+        ];
+        setState(() => _reminders = next);
+        await widget.preferences.writeSyncedReminders(userId: uid, items: next);
+      } else {
+        await widget.quickAdd.addReminder(
+          userId: uid,
+          text: ctrl.text.trim(),
+          date: targetDate,
+          kind: kind,
+        );
+        await _loadReminders(uid);
+      }
     }
     ctrl.dispose();
   }
@@ -277,7 +319,10 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
       ),
     );
     if (!mounted || choice == null) return;
-    setState(() => _syncingCalendar = true);
+    setState(() {
+      _syncingCalendar = true;
+      _syncError = null;
+    });
     try {
       if (choice == 'upload') {
         final picked = await FilePicker.platform.pickFiles(
@@ -313,8 +358,51 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
           await calSvc.parseAndPublishXlsx(
             bytes: bytes,
             fileName: selected.name,
+            sourceDriveFileId: selected.id,
+            sourceDriveMimeType: selected.mimeType,
           );
         }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _syncError = e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _syncingCalendar = false);
+    }
+  }
+
+  Future<void> _resyncCalendarFromDrive(
+    BuildContext context,
+    SchoolCalendarService calSvc,
+  ) async {
+    final published = calSvc.published;
+    final fileId = published?.sourceDriveFileId;
+    if (fileId == null || fileId.isEmpty) return;
+    setState(() {
+      _syncingCalendar = true;
+      _syncError = null;
+    });
+    try {
+      final driveSvc = GoogleDriveService(
+        authService: Provider.of<GoogleAuthService?>(context, listen: false),
+      );
+      final bytes =
+          published!.sourceDriveMimeType == GoogleDriveService.googleSheetMimeType
+              ? await driveSvc.exportFileBytes(
+                  fileId,
+                  GoogleDriveService.exportXlsxMimeType,
+                )
+              : await driveSvc.downloadFileBytes(fileId);
+      await calSvc.parseAndPublishXlsx(
+        bytes: bytes,
+        fileName: published.sourceFileName,
+        sourceDriveFileId: fileId,
+        sourceDriveMimeType: published.sourceDriveMimeType,
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _syncError = e.toString());
       }
     } finally {
       if (mounted) setState(() => _syncingCalendar = false);
@@ -404,6 +492,40 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               '個人專屬工作區（與校務資料隔離）',
             ),
           ),
+          if (_syncError != null || calSvc?.error != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: const ValueKey('workspace-sync-error-banner'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.dangerBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.danger.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline_rounded, size: 17, color: p.dangerInk),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _syncError ?? calSvc!.error!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.dangerInk,
+                      ),
+                    ),
+                  ),
+                  if (_syncError != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _syncError = null),
+                      icon: Icon(Icons.close_rounded, size: 16, color: p.dangerInk),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 11),
 
           // 4-card KPI row (100% real counts, zero fake metrics)
@@ -670,87 +792,100 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               ),
             )
           else
-            Column(
-              children: [
-                for (final sev in visibleSchoolEvents.take(4)) ...[
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 7),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.amberBg.withValues(alpha: p.dark ? 0.35 : 0.75),
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border(
-                        left: BorderSide(color: p.amber, width: 3.5),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            sev.title,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: p.ink,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final sev in visibleSchoolEvents) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 7),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.amberBg.withValues(alpha: p.dark ? 0.35 : 0.75),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border(
+                            left: BorderSide(color: p.amber, width: 3.5),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                sev.title,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.ink,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _t('Shared school calendar', '全校共享行事曆'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: p.amberInk,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                for (final entry in visibleEvents) ...[
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.tealSoft.withValues(alpha: p.dark ? 0.45 : 0.7),
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border(
-                        left: BorderSide(color: p.teal, width: 3.5),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            (entry.$2['text'] as String?) ?? '',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: p.ink,
+                            const SizedBox(width: 8),
+                            Text(
+                              _t('Shared school calendar', '全校共享行事曆'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: p.amberInk,
+                              ),
                             ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    for (final entry in visibleEvents) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.tealSoft.withValues(alpha: p.dark ? 0.45 : 0.7),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border(
+                            left: BorderSide(color: p.teal, width: 3.5),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _t('Personal calendar', '個人行程'),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.tealInk,
-                          ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                (entry.$2['text'] as String?) ?? '',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.ink,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: ValueKey('workspace-edit-event-${entry.$1}'),
+                              tooltip: _t('Edit event', '編輯行程'),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _showAddItemDialog(
+                                kind: 'event',
+                                editIndex: entry.$1,
+                              ),
+                              icon: Icon(Icons.edit_outlined, size: 15, color: p.inkMuted),
+                            ),
+                            IconButton(
+                              key: ValueKey('workspace-delete-event-${entry.$1}'),
+                              tooltip: _t('Delete event', '刪除行程'),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _deleteReminder(entry.$1),
+                              icon: Icon(Icons.delete_outline_rounded, size: 15, color: p.inkMuted),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
         ],
       ),
@@ -830,59 +965,80 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               ),
             )
           else
-            Column(
-              children: [
-                for (final entry in tasks.take(6)) ...[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => _toggleTaskDone(entry.$1),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Row(
-                        children: [
-                          Icon(
-                            entry.$2['done'] == true
-                                ? Icons.check_box_rounded
-                                : Icons.check_box_outline_blank_rounded,
-                            size: 20,
-                            color: entry.$2['done'] == true
-                                ? p.teal
-                                : p.inkMuted,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              (entry.$2['text'] as String?) ?? '',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final entry in tasks) ...[
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _toggleTaskDone(entry.$1),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Row(
+                            children: [
+                              Icon(
+                                entry.$2['done'] == true
+                                    ? Icons.check_box_rounded
+                                    : Icons.check_box_outline_blank_rounded,
+                                size: 20,
                                 color: entry.$2['done'] == true
-                                    ? p.inkMuted
-                                    : p.ink,
-                                decoration: entry.$2['done'] == true
-                                    ? TextDecoration.lineThrough
-                                    : null,
+                                    ? p.teal
+                                    : p.inkMuted,
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  (entry.$2['text'] as String?) ?? '',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: entry.$2['done'] == true
+                                        ? p.inkMuted
+                                        : p.ink,
+                                    decoration: entry.$2['done'] == true
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                key: ValueKey('workspace-edit-task-${entry.$1}'),
+                                tooltip: _t('Edit task', '編輯待辦'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _showAddItemDialog(
+                                  kind: 'task',
+                                  editIndex: entry.$1,
+                                ),
+                                icon: Icon(Icons.edit_outlined, size: 15, color: p.inkMuted),
+                              ),
+                              IconButton(
+                                key: ValueKey('workspace-delete-task-${entry.$1}'),
+                                tooltip: _t('Delete task', '刪除待辦'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _deleteReminder(entry.$1),
+                                icon: Icon(Icons.delete_outline_rounded, size: 15, color: p.inkMuted),
+                              ),
+                              AdminV2Pill(
+                                label: _t('Private', '私人'),
+                                background: p.blueBg,
+                                foreground: p.blueInk,
+                                fontSize: 10.5,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          AdminV2Pill(
-                            label: _t('Private', '私人'),
-                            background: p.blueBg,
-                            foreground: p.blueInk,
-                            fontSize: 10.5,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                  Divider(height: 1, color: p.border),
-                ],
-              ],
+                      Divider(height: 1, color: p.border),
+                    ],
+                  ],
+                ),
+              ),
             ),
         ],
       ),
@@ -941,6 +1097,19 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 ),
               ),
               if (calSvc != null && calSvc.canPublish) ...[
+                if ((calSvc.published?.sourceDriveFileId ?? '').isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('workspace-resync-drive-btn'),
+                    tooltip: _t(
+                      'Re-sync calendar from saved Google Drive file',
+                      '從已連結的雲端硬碟檔案重新同步行事曆',
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _syncingCalendar
+                        ? null
+                        : () => _resyncCalendarFromDrive(context, calSvc),
+                    icon: Icon(Icons.refresh_rounded, size: 18, color: p.teal),
+                  ),
                 IconButton(
                   key: const ValueKey('workspace-sync-calendar-btn'),
                   tooltip: _t('Sync school calendar', '同步全校行事曆'),
@@ -955,6 +1124,26 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                   ),
                 ),
               ],
+              IconButton(
+                key: const ValueKey('workspace-cal-prev-month'),
+                tooltip: _t('Previous month', '上個月'),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(() {
+                  _selectedDate =
+                      DateTime(_selectedDate.year, _selectedDate.month - 1, 1);
+                }),
+                icon: Icon(Icons.chevron_left_rounded, size: 19, color: p.inkSecondary),
+              ),
+              IconButton(
+                key: const ValueKey('workspace-cal-next-month'),
+                tooltip: _t('Next month', '下個月'),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(() {
+                  _selectedDate =
+                      DateTime(_selectedDate.year, _selectedDate.month + 1, 1);
+                }),
+                icon: Icon(Icons.chevron_right_rounded, size: 19, color: p.inkSecondary),
+              ),
               OutlinedButton(
                 onPressed: () => setState(() => _selectedDate = today),
                 style: OutlinedButton.styleFrom(
@@ -1250,7 +1439,11 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${rec.status.name.toUpperCase()} · ${rec.period} · ${rec.reportedByName}',
+                                  '${switch (rec.status) {
+                                    LessonAttendanceStatus.present => _t('Present', '出席'),
+                                    LessonAttendanceStatus.late => _t('Late', '遲到'),
+                                    LessonAttendanceStatus.absent => _t('Absent', '缺席'),
+                                  }} · ${rec.period} · ${rec.reportedByName}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -1300,6 +1493,33 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
             spacing: 6,
             runSpacing: 6,
             children: [
+              ActionChip(
+                backgroundColor: p.tealSoft,
+                side: BorderSide(color: p.border),
+                label: Text(
+                  _t('Office Inbox', '行政收件匣'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: p.tealInk,
+                  ),
+                ),
+                onPressed: widget.onOpenInbox,
+              ),
+              if (widget.onOpenCoverRequest != null)
+                ActionChip(
+                  backgroundColor: p.tealSoft,
+                  side: BorderSide(color: p.border),
+                  label: Text(
+                    _t('Timetable & Cover', '課表與代課'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: p.tealInk,
+                    ),
+                  ),
+                  onPressed: () => widget.onOpenCoverRequest!(''),
+                ),
               ActionChip(
                 backgroundColor: p.tealSoft,
                 side: BorderSide(color: p.border),

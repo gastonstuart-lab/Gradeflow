@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
 import 'package:gradeflow/models/staff_space_models.dart';
+import 'package:gradeflow/services/staff_document_cloud_loader.dart';
 import 'package:gradeflow/services/staff_document_pdf_builder.dart';
 
 typedef StaffDocumentPdfBytesLoader = Future<Uint8List?> Function(
@@ -39,6 +40,19 @@ abstract class StaffSpaceRepository {
   Future<Uint8List?> loadDocumentPdfBytes({
     required NoticeAccessGrant grant,
     required CanonicalStaffDocument document,
+  });
+
+  /// Publishes a canonical PDF document via server-authorized callable.
+  Future<CanonicalStaffDocument> publishDocumentPdf({
+    required NoticeAccessGrant grant,
+    required String docId,
+    required String title,
+    required String summary,
+    required String fileName,
+    required Uint8List pdfBytes,
+    required List<String> audienceIds,
+    List<String> spaceIds = const [],
+    List<String> classIds = const [],
   });
 }
 
@@ -221,6 +235,47 @@ class FirestoreStaffSpaceRepository implements StaffSpaceRepository {
     if (loader == null) return null;
     return loader(grant, document);
   }
+
+  @override
+  Future<CanonicalStaffDocument> publishDocumentPdf({
+    required NoticeAccessGrant grant,
+    required String docId,
+    required String title,
+    required String summary,
+    required String fileName,
+    required Uint8List pdfBytes,
+    required List<String> audienceIds,
+    List<String> spaceIds = const [],
+    List<String> classIds = const [],
+  }) async {
+    final result = await publishStaffDocumentPdfViaCloudFunction(
+      grant: grant,
+      docId: docId,
+      title: title,
+      summary: summary,
+      fileName: fileName,
+      pdfBytes: pdfBytes,
+      audienceIds: audienceIds,
+      spaceIds: spaceIds,
+      classIds: classIds,
+    );
+    return CanonicalStaffDocument(
+      docId: (result['docId'] as String?) ?? docId,
+      schoolKey: grant.schoolKey,
+      displayTitle: (result['title'] as String?) ?? title,
+      rawFileName: (result['fileName'] as String?) ?? fileName,
+      versionLabel: 'v1',
+      pageCount: 1,
+      audienceIds: audienceIds,
+      spaceIds: spaceIds,
+      classIds: classIds,
+      uploadedByName: (result['uploadedByName'] as String?) ?? grant.displayName,
+      updatedAt: DateTime.now(),
+      summaryText: summary,
+      storagePath: result['storagePath'] as String?,
+      fileSizeBytes: (result['byteSize'] as num?)?.toInt() ?? pdfBytes.length,
+    );
+  }
 }
 
 class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
@@ -370,6 +425,51 @@ class InMemoryStaffSpaceRepository implements StaffSpaceRepository {
     final generated = await buildCanonicalStaffPdfBytes(stored);
     _pdfBytesCache[document.docId] = generated;
     return generated;
+  }
+
+  @override
+  Future<CanonicalStaffDocument> publishDocumentPdf({
+    required NoticeAccessGrant grant,
+    required String docId,
+    required String title,
+    required String summary,
+    required String fileName,
+    required Uint8List pdfBytes,
+    required List<String> audienceIds,
+    List<String> spaceIds = const [],
+    List<String> classIds = const [],
+  }) async {
+    if (grant.role != NoticeStaffRole.admin &&
+        grant.role != NoticeStaffRole.deptLead) {
+      throw StateError(
+        'PERMISSION_DENIED: Only admins or department leads may publish PDFs.',
+      );
+    }
+    if (pdfBytes.length < 5 ||
+        String.fromCharCodes(pdfBytes.sublist(0, 5)) != '%PDF-') {
+      throw ArgumentError('Uploaded file must be a valid PDF (%PDF- header).');
+    }
+    final doc = CanonicalStaffDocument(
+      docId: docId.trim(),
+      schoolKey: grant.schoolKey,
+      displayTitle: title.trim(),
+      rawFileName: fileName.trim(),
+      versionLabel: 'v1',
+      pageCount: 1,
+      audienceIds: List<String>.from(audienceIds),
+      spaceIds: List<String>.from(spaceIds),
+      classIds: List<String>.from(classIds),
+      uploadedByName: grant.displayName,
+      updatedAt: DateTime.now(),
+      summaryText: summary.trim(),
+      storagePath:
+          'schools/${grant.schoolKey}/sharedDocuments/${docId.trim()}/${fileName.trim()}',
+      fileSizeBytes: pdfBytes.length,
+    );
+    _documents[doc.docId] = doc;
+    _pdfBytesCache[doc.docId] = Uint8List.fromList(pdfBytes);
+    _emit();
+    return doc;
   }
 
   void dispose() {

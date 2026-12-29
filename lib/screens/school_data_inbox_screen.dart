@@ -9,20 +9,26 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/academic_calendar_dialog.dart';
+import 'package:gradeflow/components/communication/canonical_pdf_modal.dart';
+import 'package:gradeflow/components/communication/publish_staff_document_dialog.dart';
 import 'package:gradeflow/components/drive_file_picker_dialog.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/models/class.dart';
 import 'package:gradeflow/models/class_schedule_item.dart';
+import 'package:gradeflow/models/staff_space_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/os_palette.dart';
+import 'package:gradeflow/platform/web_file_drop.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_schedule_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
 import 'package:gradeflow/services/file_import_service.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
+import 'package:gradeflow/services/knowledge_hub_handoff.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
 import 'package:gradeflow/services/google_drive_service.dart';
+import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/theme.dart';
 import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
@@ -52,7 +58,55 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
       const DashboardPreferencesService();
   final ClassScheduleService _classScheduleService = ClassScheduleService();
   bool _busy = false;
+  bool _isDraggingFile = false;
+  _InboxPreviewSnapshot? _lastPreview;
   _InboxSource _source = _InboxSource.computer;
+  void Function()? _disposeFileDrop;
+
+  @override
+  void initState() {
+    super.initState();
+    _disposeFileDrop = registerBrowserFileDrop(
+      onDragStateChanged: (dragging) {
+        if (mounted && _isDraggingFile != dragging) {
+          setState(() => _isDraggingFile = dragging);
+        }
+      },
+      onFileDropped: (dropped) {
+        if (!mounted || _busy) return;
+        unawaited(_handleDroppedFile(dropped));
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposeFileDrop?.call();
+    super.dispose();
+  }
+
+  Future<void> _handleDroppedFile(DroppedLocalFile dropped) async {
+    if (_busy) return;
+    setState(() {
+      _source = _InboxSource.computer;
+      _busy = true;
+    });
+    try {
+      await _inspectPickedSchoolFile(
+        _InboxPickedFile(name: dropped.name, bytes: dropped.bytes),
+      );
+    } catch (e) {
+      if (mounted) {
+        _showFeedback(
+          'Could not inspect dropped file: $e',
+          tone: WorkspaceFeedbackTone.error,
+          title: 'School file inspection',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   String? _storageUserId(AuthService auth) {
     if (!auth.isInitialized || auth.isLoading) return null;
@@ -91,6 +145,22 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
       file.bytes,
       filename: file.name,
     );
+    if (mounted) {
+      setState(() {
+        _lastPreview = _InboxPreviewSnapshot(
+          file: file,
+          detectedLabel: switch (detection.type) {
+            ImportFileType.roster => 'Student roster',
+            ImportFileType.examResults => 'Exam / gradebook sheet',
+            ImportFileType.timetable => 'Weekly timetable',
+            ImportFileType.calendar => 'School calendar',
+            ImportFileType.unknown => 'Unclassified document',
+          },
+          summary:
+              '${(file.bytes.length / 1024).clamp(1, 999999).round()} KB · Ready for review',
+        );
+      });
+    }
 
     // Prefer actual weekly time slots over filename-only classifications.
     // This is only a preview; the timetable is not saved here.
@@ -178,16 +248,17 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
     required String destination,
     required String Function(String) routeForClass,
   }) async {
+    final handoffKey = destination.toLowerCase().contains('student')
+        ? 'roster'
+        : 'exams';
     final open = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
         content: Text(
           'GradeFlow recognised "${file.name}" as a $destination file. '
-          'To avoid matching records to the wrong students, '
-          'the existing class-specific $destination importer must confirm '
-          'the target class. This file has not been saved or transferred; '
-          'choose it again when you open that importer.',
+          'Choose the target class to continue. Your file bytes are staged in '
+          'memory so you do not have to upload it again until you confirm.',
         ),
         actions: [
           TextButton(
@@ -204,6 +275,13 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
     if (open != true || !mounted) return;
     final selected = await _chooseClass();
     if (selected == null || !mounted) return;
+    KnowledgeHubHandoff.stage(
+      PendingKnowledgeHubFile(
+        name: file.name,
+        bytes: file.bytes,
+        destination: handoffKey,
+      ),
+    );
     context.go(routeForClass(selected.classId));
   }
 
@@ -699,6 +777,11 @@ class _SchoolDataInboxScreenState extends State<SchoolDataInboxScreen> {
                         const SizedBox(height: 28),
                         _KnowledgeHubContent(
                           busy: _busy,
+                          isDraggingFile: _isDraggingFile,
+                          preview: _lastPreview,
+                          onInspectPreview: _lastPreview == null || _busy
+                              ? null
+                              : () => _inspectPickedSchoolFile(_lastPreview!.file),
                           onUploadFromComputer: _busy
                               ? null
                               : () => _chooseSourceAndRun(
@@ -1087,14 +1170,32 @@ class _KnowledgeHubHeader extends StatelessWidget {
   }
 }
 
+class _InboxPreviewSnapshot {
+  const _InboxPreviewSnapshot({
+    required this.file,
+    required this.detectedLabel,
+    required this.summary,
+  });
+
+  final _InboxPickedFile file;
+  final String detectedLabel;
+  final String summary;
+}
+
 class _KnowledgeHubContent extends StatelessWidget {
   const _KnowledgeHubContent({
     required this.busy,
+    required this.isDraggingFile,
+    required this.preview,
+    required this.onInspectPreview,
     required this.onUploadFromComputer,
     required this.onUploadFromDrive,
   });
 
   final bool busy;
+  final bool isDraggingFile;
+  final _InboxPreviewSnapshot? preview;
+  final VoidCallback? onInspectPreview;
   final VoidCallback? onUploadFromComputer;
   final VoidCallback? onUploadFromDrive;
 
@@ -1105,14 +1206,18 @@ class _KnowledgeHubContent extends StatelessWidget {
         final desktop = constraints.maxWidth >= 980;
         final main = _AddSchoolDataCard(
           busy: busy,
+          isDraggingFile: isDraggingFile,
           onUploadFromComputer: onUploadFromComputer,
           onUploadFromDrive: onUploadFromDrive,
         );
-        final side = const Column(
+        final side = Column(
           children: [
-            _InboxPreviewCard(),
-            SizedBox(height: WorkspaceSpacing.lg),
-            _SchoolSharedFolderCard(),
+            _InboxPreviewCard(
+              preview: preview,
+              onInspect: onInspectPreview,
+            ),
+            const SizedBox(height: WorkspaceSpacing.lg),
+            const _SchoolSharedFolderCard(),
           ],
         );
 
@@ -1143,11 +1248,13 @@ class _KnowledgeHubContent extends StatelessWidget {
 class _AddSchoolDataCard extends StatelessWidget {
   const _AddSchoolDataCard({
     required this.busy,
+    required this.isDraggingFile,
     required this.onUploadFromComputer,
     required this.onUploadFromDrive,
   });
 
   final bool busy;
+  final bool isDraggingFile;
   final VoidCallback? onUploadFromComputer;
   final VoidCallback? onUploadFromDrive;
 
@@ -1247,25 +1354,25 @@ class _AddSchoolDataCard extends StatelessWidget {
               ActionChip(
                 key: const ValueKey('kh-dest-timetable'),
                 avatar: const Icon(Icons.schedule_rounded, size: 16),
-                label: const Text('Weekly teaching schedule → Home & Planner'),
+                label: const Text('Weekly teaching schedule - Home & Planner'),
                 onPressed: busy ? null : onUploadFromComputer,
               ),
               ActionChip(
                 key: const ValueKey('kh-dest-events'),
                 avatar: const Icon(Icons.event_note_rounded, size: 16),
-                label: const Text('Term dates & events → Planner'),
+                label: const Text('Term dates & events - Planner'),
                 onPressed: busy ? null : onUploadFromComputer,
               ),
               ActionChip(
                 key: const ValueKey('kh-dest-pupils'),
                 avatar: const Icon(Icons.people_outline_rounded, size: 16),
-                label: const Text('Class list file → Students'),
+                label: const Text('Class list file - Students'),
                 onPressed: busy ? null : onUploadFromComputer,
               ),
               ActionChip(
                 key: const ValueKey('kh-dest-marks'),
                 avatar: const Icon(Icons.grading_rounded, size: 16),
-                label: const Text('Assessment sheet → Gradebook'),
+                label: const Text('Assessment sheet - Gradebook'),
                 onPressed: busy ? null : onUploadFromComputer,
               ),
             ],
@@ -1273,6 +1380,7 @@ class _AddSchoolDataCard extends StatelessWidget {
           const SizedBox(height: 22),
           _SourceCardsGrid(
             busy: busy,
+            isDraggingFile: isDraggingFile,
             onUploadFromComputer: onUploadFromComputer,
             onUploadFromDrive: onUploadFromDrive,
           ),
@@ -1325,11 +1433,13 @@ class _AddSchoolDataCard extends StatelessWidget {
 class _SourceCardsGrid extends StatelessWidget {
   const _SourceCardsGrid({
     required this.busy,
+    required this.isDraggingFile,
     required this.onUploadFromComputer,
     required this.onUploadFromDrive,
   });
 
   final bool busy;
+  final bool isDraggingFile;
   final VoidCallback? onUploadFromComputer;
   final VoidCallback? onUploadFromDrive;
 
@@ -1360,10 +1470,13 @@ class _SourceCardsGrid extends StatelessWidget {
           ),
           _SourceOptionCard(
             icon: Icons.upload_rounded,
-            title: 'Drag & drop files',
-            subtitle: 'Drag files here to upload from your computer.',
+            title: isDraggingFile ? 'Drop file to inspect' : 'Drag & drop files',
+            subtitle: isDraggingFile
+                ? 'Release to detect and preview your file.'
+                : 'Drag CSV, Excel, Word, or ICS files onto this page.',
             buttonLabel: 'Browse files',
             accent: OSColors.cyan,
+            emphasized: isDraggingFile,
             onPressed: onUploadFromComputer,
           ),
         ];
@@ -1545,7 +1658,13 @@ class _SourceOptionCard extends StatelessWidget {
 }
 
 class _InboxPreviewCard extends StatelessWidget {
-  const _InboxPreviewCard();
+  const _InboxPreviewCard({
+    this.preview,
+    this.onInspect,
+  });
+
+  final _InboxPreviewSnapshot? preview;
+  final VoidCallback? onInspect;
 
   @override
   Widget build(BuildContext context) {
@@ -1589,7 +1708,63 @@ class _InboxPreviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: WorkspaceSpacing.lg),
-          const _PreviewEmptyState(),
+          if (preview == null)
+            const _PreviewEmptyState()
+          else
+            Container(
+              key: const ValueKey('kh-live-preview'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+                ),
+                color: OSColors.surface(dark).withValues(alpha: dark ? 0.38 : 0.72),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.insert_drive_file_outlined, size: 22),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          preview!.file.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.textStyles.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _SmallOutlinedPill(
+                    label: preview!.detectedLabel,
+                    accent: Theme.of(context).colorScheme.primary,
+                    dense: true,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    preview!.summary,
+                    style: context.textStyles.bodySmall?.copyWith(
+                      color: OSColors.textSecondary(dark),
+                    ),
+                  ),
+                  if (onInspect != null) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: onInspect,
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: const Text('Review & import'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           const SizedBox(height: WorkspaceSpacing.md),
           Container(
             width: double.infinity,
@@ -1695,7 +1870,14 @@ class _SchoolSharedFolderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
+    final staffSpace = Provider.of<StaffSpaceService?>(context);
+    final hasAccess = staffSpace?.hasAccess ?? false;
+    final docs = hasAccess
+        ? staffSpace!.documents
+        : const <CanonicalStaffDocument>[];
+
     return _HubGlassCard(
+      key: const ValueKey('kh-school-shared-folder'),
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1721,7 +1903,9 @@ class _SchoolSharedFolderCard extends StatelessWidget {
                     ),
                     const SizedBox(height: WorkspaceSpacing.xs),
                     Text(
-                      'Access approved shared resources like calendars, quizzes, worksheets, rosters, and teaching docs.',
+                      hasAccess
+                          ? 'Authorized school PDFs synced across notices, departments, and classes.'
+                          : 'Access approved shared resources like calendars, policies, worksheets, and teaching docs.',
                       style: context.textStyles.bodyMedium?.copyWith(
                         color: OSColors.textSecondary(dark),
                         height: 1.35,
@@ -1730,22 +1914,106 @@ class _SchoolSharedFolderCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: WorkspaceSpacing.sm),
-              const _ComingSoonBadge(),
+              if (staffSpace != null && staffSpace.canPublishDocuments) ...[
+                const SizedBox(width: WorkspaceSpacing.sm),
+                FilledButton.icon(
+                  key: const ValueKey('kh-publish-pdf-btn'),
+                  onPressed: () => showPublishStaffDocumentDialog(
+                    context,
+                    service: staffSpace,
+                  ),
+                  icon: const Icon(Icons.upload_file_outlined, size: 16),
+                  label: const Text('Publish PDF'),
+                ),
+              ] else if (hasAccess) ...[
+                const SizedBox(width: WorkspaceSpacing.sm),
+                _SmallOutlinedPill(
+                  label: '${docs.length} PDF${docs.length == 1 ? '' : 's'}',
+                  accent: OSColors.green,
+                  dense: true,
+                ),
+              ],
             ],
           ),
           const SizedBox(height: WorkspaceSpacing.md),
-          const Wrap(
-            spacing: WorkspaceSpacing.xs,
-            runSpacing: WorkspaceSpacing.xs,
-            children: [
-              _ResourceChip(label: 'Calendars'),
-              _ResourceChip(label: 'Quizzes'),
-              _ResourceChip(label: 'Worksheets'),
-              _ResourceChip(label: 'Rosters'),
-              _ResourceChip(label: 'Teaching docs'),
+          if (hasAccess && docs.isNotEmpty) ...[
+            for (var i = 0; i < docs.length && i < 6; i++) ...[
+              Container(
+                key: ValueKey('kh-shared-doc-${docs[i].docId}'),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: OSColors.surface(dark).withValues(alpha: dark ? 0.34 : 0.65),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.16),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.picture_as_pdf_outlined, size: 20, color: OSColors.blue),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            docs[i].displayTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.textStyles.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '${docs[i].audienceDisplayLabel} · ${docs[i].rawFileName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.textStyles.bodySmall?.copyWith(
+                              color: OSColors.textSecondary(dark),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () =>
+                          showCanonicalDocumentReaderModal(context, docs[i]),
+                      child: const Text('Open PDF'),
+                    ),
+                  ],
+                ),
+              ),
+              if (i != docs.length - 1 && i < 5) const SizedBox(height: 8),
             ],
-          ),
+            if (docs.length > 6) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: () => context.go(AppRoutes.communication),
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: Text('View all ${docs.length} documents in Communication'),
+              ),
+            ],
+          ] else if (hasAccess) ...[
+            Text(
+              'No shared school documents published yet.',
+              style: context.textStyles.bodyMedium?.copyWith(
+                color: OSColors.textSecondary(dark),
+              ),
+            ),
+          ] else ...[
+            const Wrap(
+              spacing: WorkspaceSpacing.xs,
+              runSpacing: WorkspaceSpacing.xs,
+              children: [
+                _ResourceChip(label: 'Calendars'),
+                _ResourceChip(label: 'Quizzes'),
+                _ResourceChip(label: 'Worksheets'),
+                _ResourceChip(label: 'Rosters'),
+                _ResourceChip(label: 'Teaching docs'),
+              ],
+            ),
+          ],
           const SizedBox(height: WorkspaceSpacing.md),
           Divider(
             height: 1,
@@ -1757,14 +2025,16 @@ class _SchoolSharedFolderCard extends StatelessWidget {
           Row(
             children: [
               Icon(
-                Icons.lock_outline_rounded,
+                hasAccess ? Icons.verified_user_outlined : Icons.lock_outline_rounded,
                 size: 16,
-                color: OSColors.textMuted(dark),
+                color: hasAccess ? OSColors.green : OSColors.textMuted(dark),
               ),
               const SizedBox(width: WorkspaceSpacing.xs),
               Expanded(
                 child: Text(
-                  'Visible only after your school approves access.',
+                  hasAccess
+                      ? 'Synced with your school staff permissions.'
+                      : 'Visible after school staff provisioning (/communicationAccess).',
                   style: context.textStyles.bodySmall?.copyWith(
                     color: OSColors.textMuted(dark),
                     height: 1.32,
@@ -1834,6 +2104,7 @@ class _InboxPermissionBanner extends StatelessWidget {
 
 class _HubGlassCard extends StatelessWidget {
   const _HubGlassCard({
+    super.key,
     required this.child,
     this.padding = const EdgeInsets.all(20),
     this.radius = 22,
@@ -1909,19 +2180,6 @@ class _ImportReviewPill extends StatelessWidget {
       icon: Icons.lock_outline_rounded,
       label: 'Review before import',
       accent: Theme.of(context).colorScheme.primary,
-    );
-  }
-}
-
-class _ComingSoonBadge extends StatelessWidget {
-  const _ComingSoonBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return _SmallOutlinedPill(
-      label: 'Coming soon',
-      accent: Theme.of(context).colorScheme.primary,
-      dense: true,
     );
   }
 }

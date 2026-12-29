@@ -204,6 +204,16 @@ class FontSizes {
 /// review builds intentionally disallow fetching fonts from another origin.
 const appFontFamily = 'RobotoLocal';
 
+/// System CJK & symbol fallbacks so Traditional Chinese names and Unicode
+/// punctuation render crisply under strict CSP / `--no-web-resources-cdn`.
+const appFontFallback = <String>[
+  'Noto Sans TC',
+  'PingFang TC',
+  'Microsoft JhengHei',
+  'Apple LiGothic',
+  'sans-serif',
+];
+
 ThemeData get lightTheme => _productTheme(Brightness.light);
 ThemeData get darkTheme => _productTheme(Brightness.dark);
 
@@ -222,7 +232,10 @@ ThemeData _productTheme(Brightness brightness) {
   );
   final buttonShape =
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
-  final textTheme = _buildTextTheme(brightness).apply(fontFamily: appFontFamily);
+  final textTheme = _buildTextTheme(brightness).apply(
+    fontFamily: appFontFamily,
+    fontFamilyFallback: appFontFallback,
+  );
   final buttonLabel = textTheme.labelLarge!;
   return ThemeData(
     useMaterial3: true,
@@ -231,6 +244,7 @@ ThemeData _productTheme(Brightness brightness) {
     scaffoldBackgroundColor:
         dark ? InstructOSDesign.night : InstructOSDesign.canvas,
     fontFamily: appFontFamily,
+    fontFamilyFallback: appFontFallback,
     textTheme: textTheme,
     appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,

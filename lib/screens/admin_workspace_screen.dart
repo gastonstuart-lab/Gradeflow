@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_academic_affairs_view.dart';
+import 'package:gradeflow/components/admin/admin_exams_grades_view.dart';
 import 'package:gradeflow/components/admin/admin_my_workspace_view.dart';
 import 'package:gradeflow/components/admin/admin_office_inbox_view.dart';
+import 'package:gradeflow/components/admin/admin_people_classes_view.dart';
+import 'package:gradeflow/components/admin/admin_reports_view.dart';
+import 'package:gradeflow/components/admin/admin_school_today_view.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
@@ -16,6 +20,7 @@ import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
+import 'package:gradeflow/services/locale_controller.dart';
 
 /// InstructOS V2 Administration Shell (`/admin`).
 ///
@@ -46,7 +51,9 @@ class AdminWorkspaceScreen extends StatefulWidget {
 class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late String _activeTab;
+  late String _activeSidebarKey;
   late bool _zh;
+  String? _selectedOfficeScope;
 
   static const Set<String> _validTabs = {
     'workspace',
@@ -63,6 +70,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
   void initState() {
     super.initState();
     _activeTab = _normalizeTab(widget.initialTab);
+    _activeSidebarKey = _sidebarKeyForInitialTab(widget.initialTab, _activeTab);
     _zh = widget.initialTraditionalChinese;
   }
 
@@ -71,8 +79,19 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialTab != oldWidget.initialTab &&
         widget.initialTab != null) {
-      setState(() => _activeTab = _normalizeTab(widget.initialTab));
+      setState(() {
+        _activeTab = _normalizeTab(widget.initialTab);
+        _activeSidebarKey =
+            _sidebarKeyForInitialTab(widget.initialTab, _activeTab);
+      });
     }
+  }
+
+  String _sidebarKeyForInitialTab(String? raw, String normalized) {
+    final clean = (raw ?? '').trim().toLowerCase();
+    if (clean == 'attendance') return 'attendance';
+    if (clean == 'timetable' || clean == 'cover') return 'timetable';
+    return normalized;
   }
 
   String _normalizeTab(String? raw) {
@@ -83,10 +102,34 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     return 'workspace';
   }
 
-  String _t(String en, String zh) => _zh ? zh : en;
+  bool get _effectiveZh =>
+      Provider.of<LocaleController?>(context, listen: true)?.isZh ?? _zh;
 
-  void _selectTab(String tab) {
-    setState(() => _activeTab = tab);
+  String _t(String en, String zh) => _effectiveZh ? zh : en;
+
+  void _toggleLocale() {
+    final ctrl = Provider.of<LocaleController?>(context, listen: false);
+    if (ctrl != null) {
+      ctrl.toggle();
+    } else {
+      setState(() => _zh = !_zh);
+    }
+  }
+
+  String _tabForOfficeScope(String scope) => switch (scope) {
+        OfficeScopes.attendanceOffice => 'inbox',
+        OfficeScopes.equipmentAdmin => 'equipment',
+        OfficeScopes.leadership => 'reports',
+        OfficeScopes.generalAffairs => 'today',
+        OfficeScopes.studentAffairs => 'today',
+        _ => 'academic',
+      };
+
+  void _selectTab(String tab, {String? sidebarKey}) {
+    setState(() {
+      _activeTab = tab;
+      _activeSidebarKey = sidebarKey ?? tab;
+    });
     if (_scaffoldKey.currentState?.isDrawerOpen == true) {
       Navigator.of(context).pop();
     }
@@ -95,8 +138,12 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
   Future<void> _logout() async {
     final googleAuth = Provider.of<GoogleAuthService?>(context, listen: false);
     final auth = Provider.of<AuthService?>(context, listen: false);
-    await googleAuth?.signOut();
-    await auth?.logout();
+    try {
+      await googleAuth?.signOut();
+    } catch (_) {}
+    try {
+      await auth?.logout();
+    } catch (_) {}
     if (!mounted) return;
     if (GoRouter.maybeOf(context) != null) {
       context.go(AppRoutes.home);
@@ -345,18 +392,78 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
             ),
           ),
           if (isDesktop) ...[
-            AdminV2Pill(
-              label: _t('Academic Affairs', '教務處'),
-              background: p.tealSoft,
-              foreground: p.tealInk,
-              borderColor: p.teal.withValues(alpha: 0.25),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            ),
+            Builder(builder: (context) {
+              final grant = Provider.of<AttendanceFollowUpService?>(context)?.grant;
+              final scopes = grant?.effectiveOfficeScopes ??
+                  const [OfficeScopes.academicAffairs];
+              final currentScope =
+                  (_selectedOfficeScope != null && scopes.contains(_selectedOfficeScope))
+                      ? _selectedOfficeScope!
+                      : (scopes.isNotEmpty
+                          ? scopes.first
+                          : OfficeScopes.academicAffairs);
+              final label = OfficeScopes.label(currentScope, zh: _effectiveZh);
+              if (scopes.length <= 1) {
+                return AdminV2Pill(
+                  key: const ValueKey('admin-office-scope-pill'),
+                  label: label,
+                  background: p.tealSoft,
+                  foreground: p.tealInk,
+                  borderColor: p.teal.withValues(alpha: 0.25),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                );
+              }
+              return MenuAnchor(
+                key: const ValueKey('admin-office-switcher-anchor'),
+                menuChildren: [
+                  for (final s in scopes)
+                    MenuItemButton(
+                      leadingIcon: s == currentScope
+                          ? Icon(Icons.check_rounded, size: 16, color: p.teal)
+                          : const SizedBox(width: 16),
+                      onPressed: () {
+                        setState(() => _selectedOfficeScope = s);
+                        _selectTab(_tabForOfficeScope(s));
+                      },
+                      child: Text(OfficeScopes.label(s, zh: _effectiveZh)),
+                    ),
+                ],
+                builder: (context, menuController, child) {
+                  return OutlinedButton(
+                    key: const ValueKey('admin-office-switcher'),
+                    onPressed: () {
+                      if (menuController.isOpen) {
+                        menuController.close();
+                      } else {
+                        menuController.open();
+                      }
+                    },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(44, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      backgroundColor: p.tealSoft,
+                      foregroundColor: p.tealInk,
+                      side: BorderSide(color: p.teal.withValues(alpha: 0.25)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    child: Text(
+                      '$label ▾',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  );
+                },
+              );
+            }),
             const SizedBox(width: 8),
           ],
           OutlinedButton(
             key: const ValueKey('admin-locale-toggle'),
-            onPressed: () => setState(() => _zh = !_zh),
+            onPressed: _toggleLocale,
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(44, 34),
               padding: const EdgeInsets.symmetric(horizontal: 11),
@@ -368,7 +475,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
               ),
             ),
             child: Text(
-              _zh ? 'EN / 繁中' : 'EN / ZH',
+              _effectiveZh ? 'EN / 繁中' : 'EN / ZH',
               style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
             ),
           ),
@@ -462,8 +569,8 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   icon: Icons.inbox_outlined,
                   label: _t('Office Inbox', '行政收件匣'),
                   badgeCount: totalInboxOpen,
-                  active: _activeTab == 'inbox',
-                  onTap: () => _selectTab('inbox'),
+                  active: _activeSidebarKey == 'inbox',
+                  onTap: () => _selectTab('inbox', sidebarKey: 'inbox'),
                 ),
                 const SizedBox(height: 10),
                 _navGroupHeader(p, _t('OPERATIONS', '日常校務')),
@@ -472,8 +579,8 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   key: const ValueKey('admin-nav-academic'),
                   icon: Icons.account_balance_outlined,
                   label: _t('Academic Affairs', '教務處'),
-                  active: _activeTab == 'academic',
-                  onTap: () => _selectTab('academic'),
+                  active: _activeSidebarKey == 'academic',
+                  onTap: () => _selectTab('academic', sidebarKey: 'academic'),
                 ),
                 _navItem(
                   p,
@@ -481,7 +588,6 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   icon: Icons.people_outline_rounded,
                   label: _t('People & classes', '人員與班級'),
                   active: _activeTab == 'people',
-                  unavailable: true,
                   onTap: () => _selectTab('people'),
                 ),
                 _navItem(
@@ -490,8 +596,8 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   icon: Icons.swap_horiz_rounded,
                   label: _t('Timetable & Cover', '課表與代課'),
                   badgeCount: openCoverCount,
-                  active: false,
-                  onTap: () => _selectTab('academic'),
+                  active: _activeSidebarKey == 'timetable',
+                  onTap: () => _selectTab('academic', sidebarKey: 'timetable'),
                 ),
                 _navItem(
                   p,
@@ -499,19 +605,17 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   icon: Icons.fact_check_outlined,
                   label: _t('Attendance', '出缺席追蹤'),
                   badgeCount: openAttCount,
-                  active: false,
-                  onTap: () => _selectTab('inbox'),
+                  active: _activeSidebarKey == 'attendance',
+                  onTap: () => _selectTab('inbox', sidebarKey: 'attendance'),
                 ),
                 _navItem(
                   p,
                   key: const ValueKey('admin-nav-equipment'),
                   icon: Icons.devices_other_outlined,
                   label: _t('Equipment', '設備管理'),
-                  active: false,
+                  active: _activeTab == 'equipment',
                   unavailable: !EquipmentSurface.routeAvailable,
-                  onTap: EquipmentSurface.routeAvailable && hasRouter
-                      ? () => context.go(AppRoutes.osEquipment)
-                      : () => _selectTab('reports'),
+                  onTap: () => _selectTab('equipment', sidebarKey: 'equipment'),
                 ),
                 _navItem(
                   p,
@@ -531,7 +635,6 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   icon: Icons.grading_outlined,
                   label: _t('Exams & grades', '考試與成績'),
                   active: _activeTab == 'exams',
-                  unavailable: true,
                   onTap: () => _selectTab('exams'),
                 ),
                 _navItem(
@@ -540,7 +643,6 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   icon: Icons.bar_chart_outlined,
                   label: _t('Reports', '報表中心'),
                   active: _activeTab == 'reports',
-                  unavailable: true,
                   onTap: () => _selectTab('reports'),
                 ),
                 _navItem(
@@ -734,9 +836,10 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
       _selectTab('academic');
     }
 
+    final zh = _effectiveZh;
     return switch (_activeTab) {
       'workspace' => AdminMyWorkspaceView(
-          zh: _zh,
+          zh: zh,
           nowOverride: widget.nowOverride,
           onOpenInbox: () => _selectTab('inbox'),
           onOpenInboxRecord: (recordKey) {
@@ -747,25 +850,126 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
           onOpenSettings: () => _selectTab('settings'),
         ),
       'inbox' => AdminOfficeInboxView(
-          zh: _zh,
+          zh: zh,
           nowOverride: widget.nowOverride,
           onAssignCoverInAcademicAffairs: openCoverInAcademicAffairs,
+          onOpenEquipment: () =>
+              _selectTab('equipment', sidebarKey: 'equipment'),
         ),
       'academic' => AdminAcademicAffairsView(
-          zh: _zh,
+          zh: zh,
           isSchoolToday: false,
           nowOverride: widget.nowOverride,
           onOpenInbox: () => _selectTab('inbox'),
         ),
-      'today' => AdminAcademicAffairsView(
-          zh: _zh,
-          isSchoolToday: true,
+      'today' => AdminSchoolTodayView(
+          zh: zh,
           nowOverride: widget.nowOverride,
           onOpenInbox: () => _selectTab('inbox'),
+          onOpenInboxRecord: (recordKey) {
+            attSvc.selectRecord(recordKey);
+            _selectTab('inbox', sidebarKey: 'attendance');
+          },
+          onOpenAcademicAffairs: () =>
+              _selectTab('academic', sidebarKey: 'timetable'),
+          onOpenEquipment: () =>
+              _selectTab('equipment', sidebarKey: 'equipment'),
+          onOpenCoverRequest: openCoverInAcademicAffairs,
+          onOpenSettings: () => _selectTab('settings'),
         ),
+      'people' => AdminPeopleClassesView(
+          zh: zh,
+          nowOverride: widget.nowOverride,
+        ),
+      'exams' => (attSvc.grant?.hasOfficeScope(OfficeScopes.academicAffairs) ??
+              false)
+          ? AdminExamsGradesView(
+              zh: zh,
+              nowOverride: widget.nowOverride,
+            )
+          : _buildUnavailableSurface(p, _activeTab),
+      'reports' => AdminReportsView(
+          zh: zh,
+          nowOverride: widget.nowOverride,
+        ),
+      'equipment' => _buildEquipmentSurface(p),
       'settings' => _buildSettingsAccessSurface(p, attSvc),
       _ => _buildUnavailableSurface(p, _activeTab),
     };
+  }
+
+  Widget _buildEquipmentSurface(AdminV2Palette p) {
+    if (EquipmentSurface.routeAvailable) {
+      return const ClipRect(
+        key: ValueKey('admin-equipment-embedded'),
+        child: EquipmentSurface(),
+      );
+    }
+    final hasRouter = GoRouter.maybeOf(context) != null;
+    return Center(
+      key: const ValueKey('admin-equipment-unavailable'),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: AdminV2Card(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AdminV2Pill(
+                  label: _t('Backend not enabled in this build', '此環境尚未啟用設備後端'),
+                  icon: Icons.devices_other_outlined,
+                  background: p.amberBg,
+                  foreground: p.amberInk,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  _t('Equipment Centre', '設備管理中心'),
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: p.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _t(
+                    'Shared iPad and laptop custody is gated behind the school equipment pilot configuration. Once enabled for this project, live reservations, QR pickup/return, overdue holds, and maintenance history appear directly in this tab.',
+                    '共用 iPad 與筆電借用管理須先啟用學校設備後端設定。啟用後，即時預約、QR 領取歸還、逾期追蹤與維修紀錄將直接顯示於此分頁。',
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: p.inkSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton(
+                      onPressed: () => _selectTab('today'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.teal,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: Text(_t('Back to School Today', '返回今日校務')),
+                    ),
+                    if (hasRouter)
+                      OutlinedButton(
+                        onPressed: () => _selectTab('settings'),
+                        child: Text(_t('Settings & access', '設定與權限')),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildSettingsAccessSurface(

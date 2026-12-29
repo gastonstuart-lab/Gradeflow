@@ -1,12 +1,13 @@
 /** Read-only administrator hardware history. Do not return student identities or rosters. */
 import {DocumentData, DocumentReference, Transaction} from "firebase-admin/firestore";
+import {resolveBookingClassName, resolveStaffDisplayNames} from "./equipment_pilot_admin_overview";
 import {EquipmentReservationError, equipmentSlotKey} from "./equipment_reservations";
 
-type Lesson = {teacherId:string;classId:string;date:string;periods:number[]};
-type Hold = Lesson & {collectedAt:string;dueAt:string;overdue:boolean};
+type Lesson = {teacherId:string;classId:string;className?:string;date:string;periods:number[]};
+type Hold = Lesson & {teacherName?:string;collectedAt:string;dueAt:string;overdue:boolean};
 type HistoryEvent = {
-  action:string;actorId:string;actorRole:"teacher"|"admin";at:string;
-  classId?:string;date?:string;periods?:number[];condition?:string;
+  action:string;actorId:string;actorName?:string;actorRole:"teacher"|"admin";at:string;
+  classId?:string;className?:string;date?:string;periods?:number[];condition?:string;
   placementVerified?:boolean;reason?:string;status?:string;
 };
 export type AdminItemHistory = {
@@ -34,7 +35,9 @@ function lesson(booking:DocumentData|undefined,bookingId:string,teacherId:string
     booking.periods.length>8||new Set(booking.periods).size!==booking.periods.length)
     conflict("Custody booking history unavailable.");
   for(const period of booking.periods) equipmentSlotKey({schoolId,date:booking.date,period});
-  return {teacherId,classId:identifier(booking.classId),date:booking.date,periods:booking.periods};
+  const className=resolveBookingClassName(booking);
+  return {teacherId,classId:identifier(booking.classId),
+    ...(className?{className}:{}),date:booking.date,periods:booking.periods};
 }
 const historyLimit=25;
 
@@ -86,7 +89,9 @@ export async function readAdminItemHistory(tx:Transaction,root:DocumentReference
     const actorId=identifier(event.teacherId),bookingId=identifier(event.bookingId);
     const details=lesson(await getBooking(bookingId),bookingId,actorId,root.id);
     events.push({action:event.action,actorRole:"teacher",actorId,at:timestamp(event.at),
-      classId:details.classId,date:details.date,periods:details.periods,
+      classId:details.classId,
+      ...(details.className?{className:details.className}:{}),
+      date:details.date,periods:details.periods,
       ...(event.action==="return"
         ? {
             ...(["good","damaged","locked"].includes(event.condition) ? {condition:event.condition} : {}),
@@ -107,6 +112,18 @@ export async function readAdminItemHistory(tx:Transaction,root:DocumentReference
       conflict("Invalid administrator history.");
     events.push({action:event.action,actorRole:"admin",actorId:identifier(event.adminId),
       at:timestamp(event.at),reason:event.reason,...(status?{status}:{})});
+  }
+  const staffNames=await resolveStaffDisplayNames(tx,root,[
+    ...(currentCustody?[currentCustody.teacherId]:[]),
+    ...events.map(e=>e.actorId),
+  ]);
+  if(currentCustody) {
+    const teacherName=staffNames.get(currentCustody.teacherId);
+    if(teacherName) currentCustody.teacherName=teacherName;
+  }
+  for(const e of events) {
+    const actorName=staffNames.get(e.actorId);
+    if(actorName) e.actorName=actorName;
   }
   events.sort((a,b)=>b.at.localeCompare(a.at)||a.action.localeCompare(b.action));
   return {deviceId,currentCustody,events:events.slice(0,historyLimit),truncated:events.length>historyLimit};

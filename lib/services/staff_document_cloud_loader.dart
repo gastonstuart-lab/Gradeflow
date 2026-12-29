@@ -73,3 +73,53 @@ Future<Uint8List?> loadAuthorizedStaffDocumentPdfViaCloudFunction(
     rethrow;
   }
 }
+
+/// Function signature matching `publishStaffDocumentPdf` callable so callers
+/// and unit tests can inject a mock invoker.
+typedef PublishStaffDocumentCallableInvoker = Future<Map<String, dynamic>>
+    Function(Map<String, dynamic> payload);
+
+/// Uploads and publishes a canonical staff PDF through the server-authorized
+/// `publishStaffDocumentPdf` callable Cloud Function (max 6 MB, `%PDF-`).
+Future<Map<String, dynamic>> publishStaffDocumentPdfViaCloudFunction({
+  required NoticeAccessGrant grant,
+  required String docId,
+  required String title,
+  required String summary,
+  required String fileName,
+  required Uint8List pdfBytes,
+  required List<String> audienceIds,
+  List<String> spaceIds = const [],
+  List<String> classIds = const [],
+  PublishStaffDocumentCallableInvoker? invoker,
+  bool? firebaseAvailableOverride,
+}) async {
+  final firebaseReady = firebaseAvailableOverride ?? FirebaseService.isAvailable;
+  if (!firebaseReady && invoker == null) {
+    throw StateError('Firebase backend is unavailable for publishing PDFs.');
+  }
+
+  final payload = <String, dynamic>{
+    'schoolKey': grant.schoolKey,
+    'docId': docId.trim(),
+    'title': title.trim(),
+    'summary': summary.trim(),
+    'fileName': fileName.trim(),
+    'audienceIds': audienceIds,
+    'spaceIds': spaceIds,
+    'classIds': classIds,
+    'pdfBase64': base64Encode(pdfBytes),
+  };
+
+  Future<Map<String, dynamic>> callFn(Map<String, dynamic> data) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'publishStaffDocumentPdf',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
+    );
+    final result = await callable.call<Map<String, dynamic>>(data);
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  final response = await (invoker ?? callFn)(payload);
+  return response;
+}

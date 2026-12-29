@@ -299,15 +299,16 @@ void main() {
           findsOneWidget,
         );
 
-        // Unavailable nav item stays inside shell with honest state
+        // People & classes renders live directory view inside shell
         await tester.tap(find.byKey(const ValueKey('admin-nav-people')));
         await tester.pumpAndSettle();
-        expect(find.text('Not enabled in Phase 1'), findsOneWidget);
+        expect(find.byKey(const ValueKey('admin-people-classes-view')), findsOneWidget);
+        expect(find.text('Not enabled in Phase 1'), findsNothing);
 
         // Bilingual EN -> 繁中 toggle
         await tester.tap(find.byKey(const ValueKey('admin-locale-toggle')));
         await tester.pumpAndSettle();
-        expect(find.text('第一階段尚未啟用'), findsOneWidget);
+        expect(find.text('人員與班級'), findsWidgets);
 
         // Mobile viewport (390x844) renders drawer menu button without overflow
         tester.view.physicalSize = const Size(390, 844);
@@ -642,6 +643,74 @@ void main() {
         shellCtrl.dispose();
         commSvc.dispose();
         classSvc.dispose();
+        repo.dispose();
+      },
+    );
+
+    testWidgets(
+      '6. Admin V2 School Today is distinct from Academic Affairs, My Workspace has month nav, and sidebar aliases highlight actively',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final repo = InMemoryAttendanceFollowUpRepository(
+          grants: {'uid_grace': graceOfficeOnlyGrant},
+        );
+        final graceSvc =
+            AttendanceFollowUpService(repository: repo, useCloudBackend: true);
+        await tester.runAsync(() async {
+          await graceSvc.bindForUid('uid_grace');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AttendanceFollowUpService>.value(
+                value: graceSvc,
+              ),
+            ],
+            child: MaterialApp(
+              home: AdminWorkspaceScreen(
+                nowOverride: DateTime(2027, 1, 6, 14, 10),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // My Workspace month nav moves Jan 2027 -> Feb 2027
+        expect(find.text('January 2027'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('workspace-cal-next-month')));
+        await tester.pumpAndSettle();
+        expect(find.text('February 2027'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('workspace-cal-prev-month')));
+        await tester.pumpAndSettle();
+        expect(find.text('January 2027'), findsOneWidget);
+
+        // School Today renders distinct dashboard view (not Academic Affairs clone)
+        await tester.tap(find.byKey(const ValueKey('admin-nav-today')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin-school-today-view')),
+          findsOneWidget,
+        );
+        expect(find.text('Lessons covered'), findsOneWidget);
+        expect(find.text('Needs attention'), findsOneWidget);
+        expect(find.text("Today's timetable"), findsOneWidget);
+
+        // Office Inbox renders search bar
+        await tester.tap(find.byKey(const ValueKey('admin-nav-inbox')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('inbox-search-input')),
+          findsOneWidget,
+        );
+
+        graceSvc.dispose();
         repo.dispose();
       },
     );

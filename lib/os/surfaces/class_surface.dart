@@ -304,7 +304,9 @@ class _ClassSurfaceState extends State<ClassSurface> {
                                               ),
                                               classId: widget.classId,
                                             );
-                                            context.go(AppRoutes.osTeach);
+                                            context.go(
+                                              '${AppRoutes.osClassroom(widget.classId)}?presenter=1',
+                                            );
                                           },
                                           style: OutlinedButton.styleFrom(
                                             foregroundColor: Colors.white,
@@ -336,7 +338,9 @@ class _ClassSurfaceState extends State<ClassSurface> {
                                               ),
                                               classId: widget.classId,
                                             );
-                                            context.go(AppRoutes.osTeach);
+                                            context.go(
+                                              '${AppRoutes.osClassroom(widget.classId)}?presenter=1',
+                                            );
                                           },
                                           icon: const Icon(
                                               Icons.co_present_rounded,

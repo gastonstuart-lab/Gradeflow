@@ -564,7 +564,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Reserve → Collect → Assign in class → Return',
+              'Reserve · Collect · Assign in class · Return',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: OSColors.textSecondary(dark),
                   ),
@@ -1444,7 +1444,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   title: Text(
-                    '${item.label} → Required slot: ${item.cartName} · ${item.slotLabel}',
+                    '${item.label} - Required slot: ${item.cartName} · ${item.slotLabel}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text('Lead pupil: ${item.leadStudentName ?? 'Not assigned'}'),

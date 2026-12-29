@@ -224,14 +224,21 @@ class AttendanceFollowUpService extends ChangeNotifier {
     final gen = _generation;
     _messagesSub = _repository
         .watchMessages(grant: g, recordKey: recordKey)
-        .listen((messages) {
-      if (gen != _generation) return;
-      _selectedMessages = messages;
-      if (messages.isNotEmpty) {
-        _recordsWithReplies.add(recordKey);
-      }
-      notifyListeners();
-    });
+        .listen(
+      (messages) {
+        if (gen != _generation) return;
+        _selectedMessages = messages;
+        if (messages.isNotEmpty) {
+          _recordsWithReplies.add(recordKey);
+        }
+        notifyListeners();
+      },
+      onError: (Object err) {
+        if (gen != _generation) return;
+        _error = err.toString();
+        notifyListeners();
+      },
+    );
   }
 
   Future<bool> sendFollowUpReply(
@@ -271,6 +278,8 @@ class AttendanceFollowUpService extends ChangeNotifier {
     required String studentDisplayName,
     required LessonAttendanceStatus status,
     String? privateTeacherNote,
+    String? classTeacherUid,
+    String? coverRequestKey,
   }) async {
     final g = _grant;
     final gen = _generation;
@@ -284,6 +293,8 @@ class AttendanceFollowUpService extends ChangeNotifier {
       studentCode: studentCode,
       studentDisplayName: studentDisplayName,
       status: status,
+      classTeacherUid: classTeacherUid,
+      coverRequestKey: coverRequestKey,
     );
     if (gen != _generation) return null;
     if (privateTeacherNote != null) {
@@ -303,6 +314,28 @@ class AttendanceFollowUpService extends ChangeNotifier {
       await _repository.markRecordHandled(
         officeGrant: g,
         recordKey: recordKey,
+      );
+      return true;
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> assignOfficeOwner({
+    required String recordKey,
+    required String? ownerUid,
+    required String? ownerName,
+  }) async {
+    final g = _grant;
+    if (g == null || !canAccessOfficeView) return false;
+    try {
+      await _repository.assignOfficeOwner(
+        officeGrant: g,
+        recordKey: recordKey,
+        ownerUid: ownerUid,
+        ownerName: ownerName,
       );
       return true;
     } catch (err) {

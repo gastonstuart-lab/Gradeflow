@@ -67,28 +67,52 @@ class _CoverRequestDialog extends StatefulWidget {
 class _CoverRequestDialogState extends State<_CoverRequestDialog> {
   final TextEditingController _classCtrl = TextEditingController();
   final TextEditingController _roomCtrl = TextEditingController();
-  final TextEditingController _reasonCtrl =
-      TextEditingController(text: 'Sudden illness');
+  final TextEditingController _reasonCtrl = TextEditingController();
   final TextEditingController _handoverCtrl = TextEditingController();
   final TextEditingController _materialsCtrl = TextEditingController();
   late String _dateIso;
   String _period = 'P7';
   String? _selectedColleagueUid;
+  String? _localValidationError;
   bool _submitting = false;
 
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _dateIso =
-        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    _dateIso = _formatIso(now);
     final classes =
         Provider.of<ClassService?>(context, listen: false)?.classes ?? const [];
     if (classes.isNotEmpty) {
       _classCtrl.text = classes.first.className;
-    } else {
-      _classCtrl.text = 'J2A Science';
     }
+  }
+
+  String _formatIso(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _pickDate() async {
+    final current = DateTime.tryParse(_dateIso) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2032),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dateIso = _formatIso(picked);
+      _localValidationError = null;
+    });
+  }
+
+  String _statusLabel(CoverRequestStatus status) {
+    return switch (status) {
+      CoverRequestStatus.unassigned => _t('UNASSIGNED', '未指派'),
+      CoverRequestStatus.assigned => _t('ASSIGNED', '已指派'),
+      CoverRequestStatus.confirmed => _t('CONFIRMED', '已確認'),
+      CoverRequestStatus.cancelled => _t('CANCELLED', '已取消'),
+    };
   }
 
   @override
@@ -105,12 +129,15 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
 
   Future<void> _submit(CoverRequestService svc) async {
     final className = _classCtrl.text.trim();
-    if (className.isEmpty) return;
-    setState(() => _submitting = true);
-    final classId = className
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-|-$'), '');
+    if (className.isEmpty) {
+      setState(() {
+        _localValidationError = _t(
+          'Enter a class or lesson name first.',
+          '請先輸入班級或課程名稱。',
+        );
+      });
+      return;
+    }
     String? coverName;
     if (_selectedColleagueUid != null) {
       for (final c in svc.staffCandidates) {
@@ -119,8 +146,52 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
           break;
         }
       }
+      final timetableSvc =
+          Provider.of<SchoolTimetableService?>(context, listen: false);
+      final classIdGuess = className
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+          .replaceAll(RegExp(r'^-|-$'), '');
+      final hasCoverConflict = svc.hasSlotConflict(
+        candidateUid: _selectedColleagueUid!,
+        dateIso: _dateIso,
+        period: _period,
+        excludeRequestKey: canonicalCoverRequestKey(
+          classId: classIdGuess.isEmpty ? 'class-cover' : classIdGuess,
+          dateIso: _dateIso,
+          period: _period,
+        ),
+      );
+      if (coverName != null) {
+        final avail = timetableSvc?.evaluateCandidate(
+          staffDisplayName: coverName,
+          dateIso: _dateIso,
+          period: _period,
+          subjectHint: className,
+          hasCoverConflict: hasCoverConflict,
+        );
+        if (hasCoverConflict ||
+            avail?.kind == CoverAvailabilityKind.teaching ||
+            avail?.kind == CoverAvailabilityKind.coverConflict) {
+          setState(() {
+            _localValidationError = _t(
+              '$coverName is unavailable in $_period on $_dateIso (${avail?.busyLabel ?? 'schedule conflict'}). Choose a free colleague or request Academic Affairs assignment.',
+              '$coverName 於 $_dateIso $_period 無法代課（${avail?.busyLabel ?? '衝堂'}），請改選空堂同事或由教務處安排。',
+            );
+          });
+          return;
+        }
+      }
     }
-    // Attach saved classroom seating map snapshot if this matches a real class.
+    setState(() {
+      _submitting = true;
+      _localValidationError = null;
+    });
+    final classId = className
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    // Attach saved classroom seating map snapshot strictly for the matched class.
     var seatingSnap = const <CoverSeatEntry>[];
     final classes =
         Provider.of<ClassService?>(context, listen: false)?.classes ?? const [];
@@ -129,11 +200,19 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
     for (final cls in classes) {
       if (cls.className.toLowerCase() == className.toLowerCase()) {
         final layout = seatingSvc?.activeLayout(cls.classId);
-        final students = studentSvc?.students ?? const [];
-        if (layout != null || students.isNotEmpty) {
+        var scopedStudents = (studentSvc?.students ?? const [])
+            .where((s) => s.classId == cls.classId)
+            .toList(growable: false);
+        if (scopedStudents.isEmpty && studentSvc != null) {
+          await studentSvc.loadStudents(cls.classId);
+          scopedStudents = studentSvc.students
+              .where((s) => s.classId == cls.classId)
+              .toList(growable: false);
+        }
+        if (layout != null || scopedStudents.isNotEmpty) {
           seatingSnap = buildCoverSeatingSnapshot(
             layout: layout,
-            students: students,
+            students: scopedStudents,
           );
         }
         break;
@@ -226,8 +305,9 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
               child: ListView(
                 padding: const EdgeInsets.all(18),
                 children: [
-                  if (svc.error != null) ...[
+                  if (_localValidationError != null || svc.error != null) ...[
                     Container(
+                      key: const ValueKey('cover-validation-error'),
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -235,7 +315,7 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        svc.error!,
+                        _localValidationError ?? svc.error!,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -251,14 +331,20 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                         child: TextField(
                           key: const ValueKey('cover-class-input'),
                           controller: _classCtrl,
+                          onChanged: (_) {
+                            if (_localValidationError != null) {
+                              setState(() => _localValidationError = null);
+                            }
+                          },
                           decoration: InputDecoration(
                             labelText: _t('Class / lesson', '班級與科目'),
+                            hintText: _t('e.g. J2A Science', '例如：J2A 自然'),
                             border: const OutlineInputBorder(),
                             isDense: true,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         flex: 2,
                         child: DropdownButtonFormField<String>(
@@ -283,8 +369,31 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                               DropdownMenuItem(value: slot, child: Text(slot)),
                           ],
                           onChanged: (v) {
-                            if (v != null) setState(() => _period = v);
+                            if (v != null) {
+                              setState(() {
+                                _period = v;
+                                _localValidationError = null;
+                              });
+                            }
                           },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('cover-date-picker-btn'),
+                          onPressed: _pickDate,
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 42),
+                            alignment: Alignment.centerLeft,
+                            side: BorderSide(color: p.border),
+                          ),
+                          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                          label: Text('${_t('Date', '日期')}: $_dateIso'),
                         ),
                       ),
                     ],
@@ -298,6 +407,10 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                           controller: _reasonCtrl,
                           decoration: InputDecoration(
                             labelText: _t('Reason', '事由'),
+                            hintText: _t(
+                              'e.g. Sudden illness or meeting',
+                              '例如：臨時請假或公出',
+                            ),
                             border: const OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -404,7 +517,10 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                           );
                         }(),
                     ],
-                    onChanged: (v) => setState(() => _selectedColleagueUid = v),
+                    onChanged: (v) => setState(() {
+                      _selectedColleagueUid = v;
+                      _localValidationError = null;
+                    }),
                   ),
                   const SizedBox(height: 12),
                   Align(
@@ -545,7 +661,7 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                               ),
                             ] else
                               AdminV2Pill(
-                                label: rec.status.name.toUpperCase(),
+                                label: _statusLabel(rec.status),
                                 background: rec.isUnassigned
                                     ? p.amberBg
                                     : (rec.status ==

@@ -199,7 +199,7 @@ class _ClassroomSeatAttendanceCardState
                   value: _period,
                   isDense: true,
                   underline: const SizedBox.shrink(),
-                  items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']
+                  items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8']
                       .map((p) => DropdownMenuItem(value: p, child: Text(p)))
                       .toList(),
                   onChanged: _saving
@@ -709,7 +709,7 @@ class _LessonAttendanceSheetDialogState
                     DropdownButton<String>(
                       key: const ValueKey('lesson-att-period'),
                       value: _period,
-                      items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']
+                      items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8']
                           .map((per) =>
                               DropdownMenuItem(value: per, child: Text(per)))
                           .toList(),
