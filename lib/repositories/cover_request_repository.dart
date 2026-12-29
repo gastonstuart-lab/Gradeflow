@@ -43,6 +43,11 @@ abstract class CoverRequestRepository {
     required String requestKey,
   });
 
+  Future<void> declineCoverAssignment({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+  });
+
   Future<void> submitHandbackNote({
     required NoticeAccessGrant actorGrant,
     required String requestKey,
@@ -383,6 +388,36 @@ class FirestoreCoverRequestRepository implements CoverRequestRepository {
   }
 
   @override
+  Future<void> declineCoverAssignment({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+  }) async {
+    final ref = _requestsRef(actorGrant.schoolKey).doc(requestKey);
+    final now = DateTime.now();
+    await _db.runTransaction<void>((tx) async {
+      final snap = await tx.get(ref);
+      final current = CoverRequestRecord.tryFromData(
+        requestKey,
+        actorGrant.schoolKey,
+        snap.data(),
+      );
+      if (current == null) throw StateError('Cover request not found.');
+      tx.update(ref, {
+        'status': CoverRequestStatus.unassigned.name,
+        'assignedCoverUid': FieldValue.delete(),
+        'assignedCoverName': FieldValue.delete(),
+        'assignedByUid': FieldValue.delete(),
+        'assignedByName': FieldValue.delete(),
+        'assignedByRoleLabel': FieldValue.delete(),
+        'confirmedAt': FieldValue.delete(),
+        'lastDeclinedByName': actorGrant.displayName,
+        'updatedAt': Timestamp.fromDate(now),
+        'revision': current.revision + 1,
+      });
+    });
+  }
+
+  @override
   Future<void> submitHandbackNote({
     required NoticeAccessGrant actorGrant,
     required String requestKey,
@@ -635,6 +670,25 @@ class InMemoryCoverRequestRepository implements CoverRequestRepository {
     schoolMap![requestKey] = current.copyWith(
       status: CoverRequestStatus.confirmed,
       confirmedAt: now,
+      updatedAt: now,
+      revision: current.revision + 1,
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> declineCoverAssignment({
+    required NoticeAccessGrant actorGrant,
+    required String requestKey,
+  }) async {
+    final schoolMap = _bySchool[actorGrant.schoolKey];
+    final current = schoolMap?[requestKey];
+    if (current == null) throw StateError('Cover request not found.');
+    final now = DateTime.now();
+    schoolMap![requestKey] = current.copyWith(
+      status: CoverRequestStatus.unassigned,
+      clearAssignment: true,
+      lastDeclinedByName: actorGrant.displayName,
       updatedAt: now,
       revision: current.revision + 1,
     );

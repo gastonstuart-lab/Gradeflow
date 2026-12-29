@@ -137,6 +137,7 @@ class CoverRequestRecord {
     this.assignedByName,
     this.assignedByRoleLabel,
     this.confirmedAt,
+    this.lastDeclinedByName,
     this.handbackNote = '',
     this.handbackByUid,
     this.handbackByName,
@@ -172,6 +173,7 @@ class CoverRequestRecord {
   final String? assignedByName;
   final String? assignedByRoleLabel;
   final DateTime? confirmedAt;
+  final String? lastDeclinedByName;
   final String handbackNote;
   final String? handbackByUid;
   final String? handbackByName;
@@ -220,6 +222,7 @@ class CoverRequestRecord {
     String? assignedByName,
     String? assignedByRoleLabel,
     DateTime? confirmedAt,
+    String? lastDeclinedByName,
     String? handbackNote,
     String? handbackByUid,
     String? handbackByName,
@@ -263,6 +266,7 @@ class CoverRequestRecord {
           ? null
           : (assignedByRoleLabel ?? this.assignedByRoleLabel),
       confirmedAt: clearAssignment ? null : (confirmedAt ?? this.confirmedAt),
+      lastDeclinedByName: lastDeclinedByName ?? this.lastDeclinedByName,
       handbackNote: handbackNote ?? this.handbackNote,
       handbackByUid: handbackByUid ?? this.handbackByUid,
       handbackByName: handbackByName ?? this.handbackByName,
@@ -339,6 +343,7 @@ class CoverRequestRecord {
       confirmedAt: data['confirmedAt'] != null
           ? _parseCoverTs(data['confirmedAt'], now)
           : null,
+      lastDeclinedByName: (data['lastDeclinedByName'] as String?)?.trim(),
       handbackNote: (data['handbackNote'] as String?)?.trim() ?? '',
       handbackByUid: (data['handbackByUid'] as String?)?.trim(),
       handbackByName: (data['handbackByName'] as String?)?.trim(),

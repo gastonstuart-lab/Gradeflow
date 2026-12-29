@@ -430,6 +430,19 @@ void main() {
         expect(find.textContaining('Complete Ch. 4 lab summary'), findsOneWidget);
         expect(find.text('Ethan Wu'), findsOneWidget);
         expect(find.text('Maya Lin'), findsOneWidget);
+        // No on-screen QR card or Surface mention; Accept/Decline shown to invited colleague
+        expect(find.textContaining('Surface'), findsNothing);
+        expect(find.byKey(const ValueKey('handover-accept-cover-btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('handover-decline-cover-btn')), findsOneWidget);
+
+        // Sam clicks Accept cover
+        await tester.tap(find.byKey(const ValueKey('handover-accept-cover-btn')));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pumpAndSettle();
+        expect(
+          coverClaire.findByKey(created.requestKey)?.status,
+          CoverRequestStatus.confirmed,
+        );
 
         // Sam writes a brief handback note on the shared record
         await tester.enterText(
@@ -469,6 +482,21 @@ void main() {
         expect(
           coverClaire.findByKey(created.requestKey)?.officialAttendanceSubmitted,
           isTrue,
+        );
+
+        // Verify decline flow clears assignment and records lastDeclinedByName
+        await tester.runAsync(() async {
+          final declined = await coverSam.declineCover(created.requestKey);
+          expect(declined, isTrue);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+        expect(
+          coverClaire.findByKey(created.requestKey)?.status,
+          CoverRequestStatus.unassigned,
+        );
+        expect(
+          coverClaire.findByKey(created.requestKey)?.lastDeclinedByName,
+          'Sam Wu',
         );
 
         coverClaire.dispose();

@@ -6,7 +6,6 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
@@ -696,6 +695,9 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
     final coverUrl = buildCoverLessonUrl(record.requestKey);
     final isOfficeOrOwner = coverSvc.canAccessOfficeView ||
         coverSvc.grant?.uid == record.requestedByUid;
+    final isInvitedCoverTeacher =
+        coverSvc.grant?.uid == record.assignedCoverUid &&
+            record.status == CoverRequestStatus.assigned;
     final lessonAttendance = (attSvc?.followUpRecords ?? const [])
         .where((r) =>
             r.classId == record.classId &&
@@ -782,6 +784,59 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
               ),
             ),
           ),
+        if (isInvitedCoverTeacher)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            decoration: BoxDecoration(
+              color: p.amberBg,
+              border: Border(bottom: BorderSide(color: p.border)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _t(
+                      '${record.requestedByName} asked if you can cover ${record.className} (${record.period} · ${record.dateIso}).',
+                      '${record.requestedByName} 詢問您是否可協助代課 ${record.className}（${record.period}・${record.dateIso}）。',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.amberInk,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FilledButton(
+                  key: const ValueKey('handover-accept-cover-btn'),
+                  onPressed: () => coverSvc.confirmCover(record.requestKey),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.teal,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  child: Text(_t('Accept cover', '同意代課')),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  key: const ValueKey('handover-decline-cover-btn'),
+                  onPressed: () => coverSvc.declineCover(record.requestKey),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.dangerInk,
+                    side: BorderSide(color: p.danger),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  child: Text(_t('Decline', '婉拒')),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
@@ -809,8 +864,6 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
                     ),
                     const SizedBox(height: 12),
                     _buildHandbackCard(p, coverSvc, record),
-                    const SizedBox(height: 12),
-                    _buildQrCard(p, coverUrl),
                   ],
                 );
                 if (wide) {
@@ -1279,53 +1332,6 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
                 ),
               ],
             ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQrCard(AdminV2Palette p, String coverUrl) {
-    return AdminV2Card(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.border),
-            ),
-            child: QrImageView(
-              data: coverUrl,
-              size: 74,
-              backgroundColor: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _t('Scan on phone or Surface', '掃描開啟此堂代課'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: p.ink,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _t(
-                    'Opens this exact assigned lesson under the covering teacher\'s own account.',
-                    '代課教師以本人帳號登入後，直接開啟此單節交接與點名頁面。',
-                  ),
-                  style: TextStyle(fontSize: 11.5, color: p.inkMuted),
-                ),
-              ],
-            ),
           ),
         ],
       ),

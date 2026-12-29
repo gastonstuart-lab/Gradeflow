@@ -309,6 +309,22 @@ class CoverRequestService extends ChangeNotifier {
     }
   }
 
+  Future<bool> declineCover(String requestKey) async {
+    final g = _grant;
+    if (g == null) return false;
+    try {
+      await _repository.declineCoverAssignment(
+        actorGrant: g,
+        requestKey: requestKey,
+      );
+      return true;
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<bool> submitHandback({
     required String requestKey,
     required String handbackNote,

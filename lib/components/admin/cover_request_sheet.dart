@@ -435,13 +435,20 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                                   Text(
                                     rec.hasAssignedCover
                                         ? _t(
-                                            'Cover: ${rec.assignedCoverName} (by ${rec.assignedByRoleLabel ?? 'Staff'})',
-                                            '代課教師：${rec.assignedCoverName}（由${rec.assignedByRoleLabel ?? '校務'}安排）',
+                                            'Cover: ${rec.assignedCoverName} (${rec.status == CoverRequestStatus.confirmed ? 'Accepted' : 'Awaiting reply'})',
+                                            '代課教師：${rec.assignedCoverName}（${rec.status == CoverRequestStatus.confirmed ? '已同意' : '等待回覆'}）',
                                           )
-                                        : _t(
-                                            'Unassigned · waiting for Academic Affairs',
-                                            '尚未指派・等待教務處安排',
-                                          ),
+                                        : (rec.lastDeclinedByName != null &&
+                                                rec.lastDeclinedByName!
+                                                    .isNotEmpty
+                                            ? _t(
+                                                '${rec.lastDeclinedByName} declined · pick another colleague or ask Office',
+                                                '${rec.lastDeclinedByName} 已婉拒・請改邀其他同事或請教務處協助',
+                                              )
+                                            : _t(
+                                                'Unassigned · waiting for colleague or Academic Affairs',
+                                                '尚未指派・等待同事回覆或教務處協助',
+                                              )),
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: p.inkSecondary,
@@ -467,7 +474,7 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                               ),
                             ),
                             if (rec.assignedCoverUid == myUid &&
-                                rec.status == CoverRequestStatus.assigned)
+                                rec.status == CoverRequestStatus.assigned) ...[
                               FilledButton(
                                 key: ValueKey(
                                   'cover-confirm-btn-${rec.requestKey}',
@@ -482,9 +489,26 @@ class _CoverRequestDialogState extends State<_CoverRequestDialog> {
                                     vertical: 6,
                                   ),
                                 ),
-                                child: Text(_t('Confirm', '確認接課')),
-                              )
-                            else
+                                child: Text(_t('Accept', '同意')),
+                              ),
+                              const SizedBox(width: 4),
+                              OutlinedButton(
+                                key: ValueKey(
+                                  'cover-decline-btn-${rec.requestKey}',
+                                ),
+                                onPressed: () =>
+                                    svc.declineCover(rec.requestKey),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: p.dangerInk,
+                                  side: BorderSide(color: p.danger),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                child: Text(_t('Decline', '婉拒')),
+                              ),
+                            ] else
                               AdminV2Pill(
                                 label: rec.status.name.toUpperCase(),
                                 background: rec.isUnassigned
