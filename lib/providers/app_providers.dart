@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/student_service.dart';
@@ -38,9 +39,9 @@ class AppProviders extends StatelessWidget {
       providers: [
         Provider(create: (_) => GoogleAuthService()),
         ChangeNotifierProxyProvider<GoogleAuthService, AuthService>(
-          create: (_) => AuthService(),
+          create: (_) => AuthService()..addListener(AppRouter.refreshRouter),
           update: (_, googleAuth, auth) {
-            auth ??= AuthService();
+            auth ??= AuthService()..addListener(AppRouter.refreshRouter);
             auth.setGoogleAuthService(googleAuth);
             return auth;
           },
@@ -86,9 +87,11 @@ class AppProviders extends StatelessWidget {
           },
         ),
         ChangeNotifierProxyProvider<AuthService, AttendanceFollowUpService>(
-          create: (_) => AttendanceFollowUpService(),
+          create: (_) =>
+              AttendanceFollowUpService()..addListener(AppRouter.refreshRouter),
           update: (_, auth, service) {
-            service ??= AttendanceFollowUpService();
+            service ??= AttendanceFollowUpService()
+              ..addListener(AppRouter.refreshRouter);
             service.syncAuth(auth);
             return service;
           },

@@ -20,6 +20,7 @@ import 'package:gradeflow/os/os_idle_screen.dart';
 import 'package:gradeflow/os/os_quick_navigator.dart';
 import 'package:gradeflow/os/os_quick_navigator_state.dart';
 import 'package:gradeflow/os/os_presenter_mode.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/widgets/teacher_appearance_overlay.dart';
 
@@ -615,6 +616,38 @@ class _GradeFlowOSShellState extends State<GradeFlowOSShell> {
                       ),
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+        if (!effectiveTeachMode &&
+            Provider.of<AttendanceFollowUpService?>(context)
+                    ?.canAccessOfficeView ==
+                true)
+          Positioned(
+            top: mq.padding.top + 10,
+            right: 12,
+            child: Material(
+              color: Colors.transparent,
+              child: FilledButton.icon(
+                key: const ValueKey('os-shell-back-to-office-btn'),
+                onPressed: () => context.go(AppRoutes.admin),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0D6E6E),
+                  foregroundColor: Colors.white,
+                  elevation: 3,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                label: const Text(
+                  'Back to Office',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                 ),
               ),
             ),

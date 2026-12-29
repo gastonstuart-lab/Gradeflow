@@ -1,14 +1,70 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/school_notice_models.dart';
+import 'package:gradeflow/models/user.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/os/gradeflow_os_shell.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/repositories/attendance_followup_repository.dart';
 import 'package:gradeflow/screens/admin_workspace_screen.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
+import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/communication_service.dart';
+import 'package:gradeflow/services/global_system_shell_service.dart';
+import 'package:gradeflow/services/teacher_appearance_controller.dart';
+
+class _DelayedGrantRepo extends InMemoryAttendanceFollowUpRepository {
+  _DelayedGrantRepo({super.grants});
+
+  final Map<String, Completer<NoticeAccessGrant?>> completers = {};
+  final Set<String> failingUids = {};
+
+  @override
+  Future<NoticeAccessGrant?> loadAccessGrant(String uid) async {
+    if (failingUids.contains(uid)) {
+      throw StateError('Simulated grant lookup failure');
+    }
+    final c = completers[uid];
+    if (c != null) return c.future;
+    return super.loadAccessGrant(uid);
+  }
+}
+
+class _TestAuthService extends AuthService {
+  User? _user;
+  final bool _init = true;
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  bool get isAuthenticated => _user != null;
+
+  @override
+  bool get isInitialized => _init;
+
+  void signInAs(String uid, String name) {
+    _user = User(
+      userId: uid,
+      email: '$uid@staging.gradeflow.invalid',
+      fullName: name,
+      createdAt: DateTime(2026, 12, 29),
+      updatedAt: DateTime(2026, 12, 29),
+    );
+    notifyListeners();
+  }
+
+  void signOutNow() {
+    _user = null;
+    notifyListeners();
+  }
+}
 
 void main() {
   const claireGrant = NoticeAccessGrant(
@@ -343,6 +399,249 @@ void main() {
         claireSvc.dispose();
         graceSvc.dispose();
         osCtrl.dispose();
+        repo.dispose();
+      },
+    );
+
+    testWidgets(
+      '4. Real GoRouter delayed-grant race: holds on login until resolved (zero Teacher Home flash), discards stale UID callback, fails closed on error, and preserves dual-role switch',
+      (tester) async {
+        final repo = _DelayedGrantRepo(
+          grants: {
+            'uid_claire': claireGrant,
+            'uid_grace': graceOfficeOnlyGrant,
+            'uid_dual': dualRoleGrant,
+          },
+        );
+        final graceCompleter = Completer<NoticeAccessGrant?>();
+        repo.completers['uid_grace'] = graceCompleter;
+
+        final auth = _TestAuthService();
+        final attSvc =
+            AttendanceFollowUpService(repository: repo, useCloudBackend: true);
+        final refresh = Listenable.merge([auth, attSvc]);
+        final visitedPaths = <String>[];
+
+        final router = GoRouter(
+          initialLocation: AppRoutes.home,
+          refreshListenable: refresh,
+          redirect: AppRouter.resolveRedirect,
+          routes: [
+            GoRoute(
+              path: AppRoutes.home,
+              builder: (_, __) {
+                visitedPaths.add(AppRoutes.home);
+                return const Scaffold(body: Text('LOGIN_PAGE'));
+              },
+            ),
+            GoRoute(
+              path: AppRoutes.osHome,
+              builder: (_, __) {
+                visitedPaths.add(AppRoutes.osHome);
+                return const Scaffold(body: Text('TEACHER_HOME_PAGE'));
+              },
+            ),
+            GoRoute(
+              path: AppRoutes.admin,
+              builder: (_, __) {
+                visitedPaths.add(AppRoutes.admin);
+                return const Scaffold(body: Text('ADMIN_V2_PAGE'));
+              },
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthService>.value(value: auth),
+              ChangeNotifierProvider<AttendanceFollowUpService>.value(
+                value: attSvc,
+              ),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('LOGIN_PAGE'), findsOneWidget);
+
+        // 1) Sign in as Grace while her grant is still in-flight: must NOT flash Teacher Home!
+        auth.signInAs('uid_grace', 'Grace Office');
+        attSvc.syncAuth(auth);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(visitedPaths, isNot(contains(AppRoutes.osHome)));
+        expect(find.text('LOGIN_PAGE'), findsOneWidget);
+
+        // 2) Delayed grant resolves -> GoRouter refreshes automatically to /admin!
+        graceCompleter.complete(graceOfficeOnlyGrant);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('ADMIN_V2_PAGE'), findsOneWidget);
+        expect(visitedPaths, isNot(contains(AppRoutes.osHome)));
+
+        // 3) Office-only Grace manually navigating to /os/home is redirected back to /admin
+        router.go(AppRoutes.osHome);
+        await tester.pumpAndSettle();
+        expect(find.text('ADMIN_V2_PAGE'), findsOneWidget);
+
+        // 4) Stale UID callback + sign-out/switch: start slow Grace, switch to Claire before Grace resolves
+        auth.signOutNow();
+        attSvc.syncAuth(auth);
+        await tester.pumpAndSettle();
+        expect(find.text('LOGIN_PAGE'), findsOneWidget);
+
+        final staleGraceCompleter = Completer<NoticeAccessGrant?>();
+        repo.completers['uid_grace'] = staleGraceCompleter;
+        auth.signInAs('uid_grace', 'Grace Office');
+        attSvc.syncAuth(auth);
+        await tester.pump();
+
+        // Switch immediately to Teacher A (Claire)
+        auth.signInAs('uid_claire', 'Claire Lin');
+        attSvc.syncAuth(auth);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('TEACHER_HOME_PAGE'), findsOneWidget);
+
+        // Stale Grace grant arrives late -> MUST be discarded!
+        staleGraceCompleter.complete(graceOfficeOnlyGrant);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pumpAndSettle();
+        expect(attSvc.canAccessOfficeView, isFalse);
+        expect(find.text('TEACHER_HOME_PAGE'), findsOneWidget);
+
+        // 5) Fail closed on grant error (routes to Teacher Home with canAccessOfficeView=false, never hangs)
+        repo.failingUids.add('uid_err');
+        auth.signOutNow();
+        attSvc.syncAuth(auth);
+        await tester.pumpAndSettle();
+        auth.signInAs('uid_err', 'Error User');
+        attSvc.syncAuth(auth);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pumpAndSettle();
+        expect(attSvc.isGrantResolvedFor('uid_err'), isTrue);
+        expect(attSvc.canAccessOfficeView, isFalse);
+        expect(find.text('TEACHER_HOME_PAGE'), findsOneWidget);
+
+        // 6) Dual-role user lands on /admin by default, and can explicitly switch to /os/home?workspace=teacher
+        auth.signOutNow();
+        attSvc.syncAuth(auth);
+        await tester.pumpAndSettle();
+        auth.signInAs('uid_dual', 'Alex Dual');
+        attSvc.syncAuth(auth);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('ADMIN_V2_PAGE'), findsOneWidget);
+        router.go('${AppRoutes.osHome}?workspace=teacher');
+        await tester.pumpAndSettle();
+        expect(find.text('TEACHER_HOME_PAGE'), findsOneWidget);
+
+        router.dispose();
+        attSvc.dispose();
+        auth.dispose();
+        repo.dispose();
+      },
+    );
+
+    testWidgets(
+      '5. GradeFlowOSShell shows persistent Back to Office control ONLY for authorized Office users (hidden for teachers and Teach Mode)',
+      (tester) async {
+        final repo = InMemoryAttendanceFollowUpRepository(
+          grants: {
+            'uid_claire': claireGrant,
+            'uid_grace': graceOfficeOnlyGrant,
+          },
+        );
+        final claireSvc =
+            AttendanceFollowUpService(repository: repo, useCloudBackend: true);
+        final graceSvc =
+            AttendanceFollowUpService(repository: repo, useCloudBackend: true);
+        final osCtrl = GradeFlowOSController();
+        final appearance = TeacherAppearanceController();
+        final shellCtrl = GlobalSystemShellController();
+        final commSvc = CommunicationService();
+        final classSvc = ClassService();
+
+        await tester.runAsync(() async {
+          await claireSvc.bindForUid('uid_claire');
+          await graceSvc.bindForUid('uid_grace');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+
+        Widget wrapShell({
+          required AttendanceFollowUpService svc,
+          bool teachMode = false,
+        }) {
+          return MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AttendanceFollowUpService>.value(
+                value: svc,
+              ),
+              ChangeNotifierProvider<GradeFlowOSController>.value(
+                value: osCtrl,
+              ),
+              ChangeNotifierProvider<TeacherAppearanceController>.value(
+                value: appearance,
+              ),
+              ChangeNotifierProvider<GlobalSystemShellController>.value(
+                value: shellCtrl,
+              ),
+              ChangeNotifierProvider<CommunicationService>.value(
+                value: commSvc,
+              ),
+              ChangeNotifierProvider<ClassService>.value(value: classSvc),
+            ],
+            child: MaterialApp(
+              home: GradeFlowOSShell(
+                teachMode: teachMode,
+                child: const Scaffold(body: Text('EQUIPMENT_OR_COMMS')),
+              ),
+            ),
+          );
+        }
+
+        // Ordinary teacher: NO Back to Office button
+        await tester.pumpWidget(wrapShell(svc: claireSvc));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('os-shell-back-to-office-btn')),
+          findsNothing,
+        );
+
+        // Authorized Office user: persistent Back to Office button shown
+        await tester.pumpWidget(wrapShell(svc: graceSvc));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('os-shell-back-to-office-btn')),
+          findsOneWidget,
+        );
+
+        // Teach Mode hides Back to Office button
+        await tester.pumpWidget(wrapShell(svc: graceSvc, teachMode: true));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('os-shell-back-to-office-btn')),
+          findsNothing,
+        );
+
+        claireSvc.dispose();
+        graceSvc.dispose();
+        osCtrl.dispose();
+        appearance.dispose();
+        shellCtrl.dispose();
+        commSvc.dispose();
+        classSvc.dispose();
         repo.dispose();
       },
     );

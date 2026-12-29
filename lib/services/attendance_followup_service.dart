@@ -25,6 +25,8 @@ class AttendanceFollowUpService extends ChangeNotifier {
   String? _boundUid;
   int _generation = 0;
   bool _loading = false;
+  bool _grantResolved = false;
+  String? _resolvedUid;
   String? _error;
   int _seq = 0;
 
@@ -45,6 +47,15 @@ class AttendanceFollowUpService extends ChangeNotifier {
   bool get hasAccess => _grant != null;
   bool get canAccessOfficeView =>
       _grant != null && grantHasOfficeAccess(_grant!);
+
+  /// True once the access grant for [uid] has finished resolving (including
+  /// fail-closed null/error results), or immediately when signed out / local-only.
+  bool isGrantResolvedFor(String? uid) {
+    if (!_cloudEnabled) return true;
+    final clean = uid?.trim() ?? '';
+    if (clean.isEmpty) return true;
+    return _grantResolved && _resolvedUid == clean;
+  }
   List<AttendanceFollowUpRecord> get records => _records;
   String? get selectedRecordKey => _selectedRecordKey;
   List<AttendanceFollowUpMessage> get selectedMessages => _selectedMessages;
@@ -99,6 +110,8 @@ class AttendanceFollowUpService extends ChangeNotifier {
     _generation++;
     _resetState();
     if (uid == null || !_cloudEnabled) {
+      _grantResolved = true;
+      _resolvedUid = uid;
       notifyListeners();
       return;
     }
@@ -106,10 +119,15 @@ class AttendanceFollowUpService extends ChangeNotifier {
   }
 
   Future<void> bindForUid(String? uid) async {
+    if (uid != null && uid == _boundUid && isGrantResolvedFor(uid)) {
+      return;
+    }
     _boundUid = uid;
     _generation++;
     _resetState();
     if (uid == null || !_cloudEnabled) {
+      _grantResolved = true;
+      _resolvedUid = uid;
       notifyListeners();
       return;
     }
@@ -122,6 +140,8 @@ class AttendanceFollowUpService extends ChangeNotifier {
     unawaited(_messagesSub?.cancel());
     _messagesSub = null;
     _loading = false;
+    _grantResolved = false;
+    _resolvedUid = null;
     _error = null;
     _grant = null;
     _records = const [];
@@ -132,18 +152,23 @@ class AttendanceFollowUpService extends ChangeNotifier {
 
   Future<void> _bindUser(String uid, int gen) async {
     _loading = true;
+    _grantResolved = false;
+    _resolvedUid = null;
     _error = null;
     notifyListeners();
     try {
       final grant = await _repository.loadAccessGrant(uid);
       if (gen != _generation) return;
+      _grant = grant;
+      _grantResolved = true;
+      _resolvedUid = uid;
       if (grant == null) {
-        _grant = null;
         _loading = false;
         notifyListeners();
         return;
       }
-      _grant = grant;
+      // Notify immediately so role-gated routing does not wait for record stream.
+      notifyListeners();
       _recordsSub = _repository.watchRecords(grant: grant).listen(
         (items) {
           if (gen != _generation) return;
@@ -173,6 +198,10 @@ class AttendanceFollowUpService extends ChangeNotifier {
       );
     } catch (err) {
       if (gen != _generation) return;
+      // Fail closed: clear grant and mark resolved so routing does not hang.
+      _grant = null;
+      _grantResolved = true;
+      _resolvedUid = uid;
       _error = err.toString();
       _loading = false;
       notifyListeners();

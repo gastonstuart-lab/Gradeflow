@@ -16,6 +16,8 @@ import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_palette.dart';
 import 'package:gradeflow/nav.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
+import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/teacher_appearance_controller.dart';
 
 class OSDock extends StatelessWidget {
@@ -147,12 +149,17 @@ class OSDock extends StatelessWidget {
       ];
     }
 
+    final officeOnly = AppRouter.isOfficeOnlyUser(
+      attendanceService:
+          Provider.of<AttendanceFollowUpService?>(context, listen: false),
+      classService: Provider.of<ClassService?>(context, listen: false),
+    );
     final baseItems = <_DockItemData>[
       _DockItemData(
-        icon: Icons.home_rounded,
-        label: 'Home',
+        icon: officeOnly ? Icons.account_balance_rounded : Icons.home_rounded,
+        label: officeOnly ? 'Office' : 'Home',
         isActive: currentSurface == OSSurface.home,
-        onTap: () => context.go(AppRoutes.osHome),
+        onTap: () => context.go(officeOnly ? AppRoutes.admin : AppRoutes.osHome),
       ),
       _DockItemData(
         icon: Icons.calendar_month_rounded,
