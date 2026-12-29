@@ -2,34 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/components/admin/cover_request_sheet.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
-import 'package:gradeflow/models/cover_handover.dart';
+import 'package:gradeflow/models/cover_request_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
-import 'package:gradeflow/services/cover_handover_service.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
 import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 
 /// InstructOS V2 Administration — Surface 3: Academic Affairs / School Today.
 ///
-/// Matches `InstructOS_V2_03_Academic_Affairs.png` using real connected
-/// services (`AttendanceFollowUpService`, `SchoolNoticeService`, account-scoped
-/// `HomeWeeklyTimetableService`, and `CoverHandoverService`).
+/// Connects real `CoverRequestService` (shared one-lesson cover requests +
+/// `staffDirectory` candidate picker + double-booking prevention), real
+/// `AttendanceFollowUpService`, and real `SchoolNoticeService`.
 ///
-/// Honest capability boundary:
-/// - Zero fake school-wide KPI metrics (`47/48`, `12/16`, etc.).
-/// - Teachers arrange cover by default; authorised office fallback uses the
-///   same shared record when school-wide cover permissions are enabled.
-/// - Where school-wide timetable/cover feeds are not yet provisioned, shows a
-///   clear, honest not-enabled state with no fake assignment buttons.
+/// Owner policy:
+/// - Teachers arrange cover by default; authorised Academic Affairs staff can
+///   assign or reassign cover on the exact same shared record when needed.
+/// - One-lesson only: recurring weekly timetables remain untouched.
+/// - School-wide recurring timetable import remains honestly marked Phase 2.
 class AdminAcademicAffairsView extends StatefulWidget {
   const AdminAcademicAffairsView({
     super.key,
     required this.zh,
     required this.onOpenInbox,
     this.isSchoolToday = false,
-    this.coverService = const CoverHandoverService(),
     this.timetableService = const HomeWeeklyTimetableService(),
     this.nowOverride,
   });
@@ -37,7 +36,6 @@ class AdminAcademicAffairsView extends StatefulWidget {
   final bool zh;
   final VoidCallback onOpenInbox;
   final bool isSchoolToday;
-  final CoverHandoverService coverService;
   final HomeWeeklyTimetableService timetableService;
   final DateTime? nowOverride;
 
@@ -48,9 +46,9 @@ class AdminAcademicAffairsView extends StatefulWidget {
 
 class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
   String? _loadedUid;
-  bool _loading = true;
   List<TimeSlotClass> _todaySlots = const [];
-  List<CoverHandover> _localHandovers = const [];
+  String? _pickedCandidateUid;
+  bool _assigning = false;
 
   DateTime get _now => widget.nowOverride ?? DateTime.now();
 
@@ -61,52 +59,62 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
         Provider.of<AttendanceFollowUpService?>(context)?.grant?.uid;
     if (uid != _loadedUid) {
       _loadedUid = uid;
-      _loadLocalData(uid);
+      _loadLocalTimetable(uid);
     }
   }
 
   String _t(String en, String zh) => widget.zh ? zh : en;
 
-  Future<void> _loadLocalData(String? uid) async {
-    if (uid == null || uid.trim().isEmpty) {
-      if (!mounted) return;
-      setState(() {
-        _todaySlots = const [];
-        _localHandovers = const [];
-        _loading = false;
-      });
-      return;
-    }
+  Future<void> _loadLocalTimetable(String? uid) async {
+    if (uid == null || uid.trim().isEmpty) return;
     try {
       final schedule = await widget.timetableService.loadSelected(uid);
-      final handovers = await widget.coverService.loadForUser(uid);
       final weekdayIndex = _now.weekday - 1;
       final slots = (schedule?.classes ?? const <TimeSlotClass>[])
           .where((e) => e.dayOfWeek == weekdayIndex)
           .toList()
         ..sort((a, b) => a.startMinutes.compareTo(b.startMinutes));
       if (!mounted) return;
-      setState(() {
-        _todaySlots = slots;
-        _localHandovers = handovers.values.toList();
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _todaySlots = const [];
-        _localHandovers = const [];
-        _loading = false;
-      });
+      setState(() => _todaySlots = slots);
+    } catch (_) {}
+  }
+
+  Future<void> _confirmAssignment(
+    CoverRequestService coverSvc,
+    CoverRequestRecord req,
+    List<StaffDirectoryCandidate> candidates,
+  ) async {
+    final chosenUid = _pickedCandidateUid;
+    if (chosenUid == null) return;
+    StaffDirectoryCandidate? chosen;
+    for (final c in candidates) {
+      if (c.uid == chosenUid) {
+        chosen = c;
+        break;
+      }
     }
+    if (chosen == null) return;
+    setState(() => _assigning = true);
+    await coverSvc.assignCover(
+      requestKey: req.requestKey,
+      coverUid: chosen.uid,
+      coverName: chosen.displayName,
+    );
+    if (!mounted) return;
+    setState(() => _assigning = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
     final attSvc = context.watch<AttendanceFollowUpService>();
+    final coverSvc = Provider.of<CoverRequestService?>(context);
     final noticeSvc = Provider.of<SchoolNoticeService?>(context);
     final hasRouter = GoRouter.maybeOf(context) != null;
+
+    final activeCovers =
+        coverSvc?.activeRequests ?? const <CoverRequestRecord>[];
+    final selectedCover = coverSvc?.selectedRequest;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
@@ -121,8 +129,8 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                 ? _t('School Today', '今日校務')
                 : _t('Academic Affairs', '教務處'),
             subtitle: _t(
-              'Connected attendance operations, timetable visibility, and cover fallback policy.',
-              '檢視已連線的點名追蹤、課表狀態與代課支援原則。',
+              'Live cover coordination, attendance follow-ups, and timetable status.',
+              '即時管理單節代課協調、點名追蹤與課表狀態。',
             ),
             dateLabel: formatAdminDateBadge(_now, zh: widget.zh),
             subDateLabel: _t(
@@ -132,11 +140,22 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
           ),
           const SizedBox(height: 16),
 
-          // 4-card real/honest KPI row
+          // 4-card real KPI strip
           LayoutBuilder(
             builder: (context, constraints) {
               final narrow = constraints.maxWidth < 700;
               final cards = [
+                AdminV2KpiCard(
+                  title: _t('Cover requests', '代課申請'),
+                  value: '${activeCovers.length}',
+                  subtitle: _t(
+                    '${coverSvc?.unassignedCount ?? 0} open · ${(coverSvc?.assignedCount ?? 0) + (coverSvc?.confirmedCount ?? 0)} assigned',
+                    '未指派 ${coverSvc?.unassignedCount ?? 0}・已指派 ${(coverSvc?.assignedCount ?? 0) + (coverSvc?.confirmedCount ?? 0)}',
+                  ),
+                  badgeBg: p.amberBg,
+                  badgeColor: p.amber,
+                  compact: narrow,
+                ),
                 AdminV2KpiCard(
                   title: _t('Attendance open', '點名待處理'),
                   value: '${attSvc.openFollowUpCount}',
@@ -157,20 +176,17 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                   compact: narrow,
                 ),
                 AdminV2KpiCard(
-                  title: _t('Local cover handovers', '本機代課交接'),
-                  value: '${_localHandovers.length}',
-                  subtitle: _t('Account-scoped only', '僅限個人帳號紀錄'),
-                  badgeBg: p.blueBg,
-                  badgeColor: p.blue,
-                  compact: narrow,
-                ),
-                AdminV2KpiCard(
-                  title: _t('School timetable', '全校課表'),
-                  value: '—',
-                  subtitle: _t('Feed not enabled yet', '全校課表尚未啟用'),
-                  badgeBg: p.surfaceMuted,
-                  badgeColor: p.inkMuted,
-                  badgeIcon: Icons.lock_outline_rounded,
+                  title: _t('Cover conflicts', '代課衝堂'),
+                  value: '${coverSvc?.conflictCount ?? 0}',
+                  subtitle: (coverSvc?.conflictCount ?? 0) == 0
+                      ? _t('No double bookings', '無重複排課衝突')
+                      : _t('Resolve slot overlap', '請處理時段衝突'),
+                  badgeBg: (coverSvc?.conflictCount ?? 0) == 0
+                      ? p.greenBg
+                      : p.dangerBg,
+                  badgeColor: (coverSvc?.conflictCount ?? 0) == 0
+                      ? p.green
+                      : p.danger,
                   compact: narrow,
                 ),
               ];
@@ -208,36 +224,53 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
           ),
           const SizedBox(height: 16),
 
-          // 2-column layout matching V2_03
+          // 2-column V2_03 layout
           LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 820;
               final leftColumn = Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildTimetableCard(p),
+                  _buildTimetableAndCoversCard(
+                    context,
+                    p,
+                    coverSvc,
+                    activeCovers,
+                    selectedCover,
+                  ),
                   const SizedBox(height: 14),
-                  _buildOperationsCard(context, p, attSvc, noticeSvc, hasRouter),
+                  _buildOperationsCard(
+                    context,
+                    p,
+                    attSvc,
+                    coverSvc,
+                    noticeSvc,
+                    hasRouter,
+                  ),
                 ],
               );
-              final rightColumn = _buildCoverFallbackCard(p);
+              final rightColumn = _buildCoverAssignmentPane(
+                p,
+                coverSvc,
+                selectedCover,
+              );
 
               if (wide) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 62, child: leftColumn),
+                    Expanded(flex: 60, child: leftColumn),
                     const SizedBox(width: 16),
-                    Expanded(flex: 38, child: rightColumn),
+                    Expanded(flex: 40, child: rightColumn),
                   ],
                 );
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  leftColumn,
-                  const SizedBox(height: 14),
                   rightColumn,
+                  const SizedBox(height: 14),
+                  leftColumn,
                 ],
               );
             },
@@ -247,7 +280,13 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     );
   }
 
-  Widget _buildTimetableCard(AdminV2Palette p) {
+  Widget _buildTimetableAndCoversCard(
+    BuildContext context,
+    AdminV2Palette p,
+    CoverRequestService? coverSvc,
+    List<CoverRequestRecord> activeCovers,
+    CoverRequestRecord? selectedCover,
+  ) {
     return AdminV2Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -259,7 +298,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _t('School timetable · today', '今日課表總覽'),
+                      _t('School timetable · today', '今日課表與代課狀態'),
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -269,30 +308,140 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                     const SizedBox(height: 2),
                     Text(
                       _t(
-                        'Lesson-specific changes preserve the recurring timetable.',
-                        '單節異動不影響既有週課表設定。',
+                        'One-lesson cover records preserve the recurring timetable.',
+                        '單節代課異動不影響既有週課表。',
                       ),
                       style: TextStyle(fontSize: 12, color: p.inkMuted),
                     ),
                   ],
                 ),
               ),
-              AdminV2Pill(
-                label: _t('Read-only boundary', '權限邊界'),
-                icon: Icons.lock_outline_rounded,
-                background: p.surfaceMuted,
-                foreground: p.inkMuted,
-                borderColor: p.border,
-              ),
+              if (coverSvc != null && coverSvc.hasAccess)
+                OutlinedButton.icon(
+                  key: const ValueKey('academic-new-cover-btn'),
+                  onPressed: () => showCoverRequestSheet(context, zh: widget.zh),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: p.tealSoft,
+                    foregroundColor: p.tealInk,
+                    side: BorderSide(color: p.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(
+                    _t('New cover', '新增代課'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 12),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            )
-          else if (_todaySlots.isNotEmpty) ...[
+          if (activeCovers.isNotEmpty) ...[
+            Text(
+              _t(
+                'Active cover lessons (${activeCovers.length}) — click to assign or reassign',
+                '進行中代課節次（${activeCovers.length}）— 點選以指派或調整',
+              ),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: p.inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final cov in activeCovers)
+                  InkWell(
+                    key: ValueKey('academic-cover-chip-${cov.requestKey}'),
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: () {
+                      coverSvc?.selectRequest(cov.requestKey);
+                      setState(() => _pickedCandidateUid = cov.assignedCoverUid);
+                    },
+                    child: Container(
+                      width: 190,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: selectedCover?.requestKey == cov.requestKey
+                            ? p.tealSoft
+                            : (cov.isUnassigned ? p.amberBg : p.surfaceMuted),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: selectedCover?.requestKey == cov.requestKey
+                              ? p.teal
+                              : (cov.isUnassigned ? p.amber : p.border),
+                          width: selectedCover?.requestKey == cov.requestKey
+                              ? 1.5
+                              : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                cov.period,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: cov.isUnassigned ? p.amberInk : p.teal,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                cov.isUnassigned
+                                    ? _t('Gap', '缺代課')
+                                    : _t('Covered', '已指派'),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: cov.isUnassigned
+                                      ? p.amberInk
+                                      : p.greenInk,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            cov.className,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: p.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            cov.hasAssignedCover
+                                ? '${_t('Cover', '代課')}: ${cov.assignedCoverName}'
+                                : '${_t('By', '申請')}: ${cov.requestedByName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.inkSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_todaySlots.isNotEmpty) ...[
             AdminV2Pill(
               label: _t(
                 'Account-scoped timetable (${_todaySlots.length} periods today)',
@@ -301,96 +450,27 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
               background: p.tealSoft,
               foreground: p.tealInk,
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final slot in _todaySlots)
-                  Container(
-                    width: 130,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: p.surfaceMuted,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${(slot.startMinutes ~/ 60).toString().padLeft(2, '0')}:${(slot.startMinutes % 60).toString().padLeft(2, '0')}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: p.teal,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          slot.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: p.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+            const SizedBox(height: 8),
+          ],
+          Container(
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: p.surfaceMuted,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: p.border),
             ),
-          ] else
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: p.surfaceMuted,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.border),
+            child: Text(
+              _t(
+                'School-wide recurring timetable feed not enabled in Phase 1. Live one-lesson cover requests above are synced in real time; double-booking checks run against all active cover assignments.',
+                '第一階段尚未啟用全校週課表匯入。上方單節代課紀錄已即時同步，系統會自動檢查所有進行中代課紀錄以避免重複指派衝堂。',
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.calendar_view_week_outlined,
-                        size: 18,
-                        color: p.teal,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _t(
-                            'School-wide timetable feed not enabled in Phase 1',
-                            '第一階段尚未啟用全校課表連線',
-                          ),
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: p.ink,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _t(
-                      'No school-wide timetable collection is provisioned yet. This surface will display live class and teacher period grids once shared timetable rules and imports are approved — no placeholder classes or fake conflict counts are shown.',
-                      '目前尚未建置全校共享課表資料集與權限規則。待核准啟用後將顯示即時班級與教師節次表，本頁不顯示任何虛構班級或假衝突數據。',
-                    ),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: p.inkSecondary,
-                      height: 1.45,
-                    ),
-                  ),
-                ],
+              style: TextStyle(
+                fontSize: 12,
+                color: p.inkSecondary,
+                height: 1.4,
               ),
             ),
+          ),
         ],
       ),
     );
@@ -400,6 +480,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     BuildContext context,
     AdminV2Palette p,
     AttendanceFollowUpService attSvc,
+    CoverRequestService? coverSvc,
     SchoolNoticeService? noticeSvc,
     bool hasRouter,
   ) {
@@ -416,15 +497,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
               color: p.ink,
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            _t(
-              'Connected school workflows and clearly marked Phase 2 items.',
-              '列出已連線校務功能與尚未啟用的後續項目。',
-            ),
-            style: TextStyle(fontSize: 12, color: p.inkMuted),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _operationRow(
             p,
             title: _t('Attendance follow-up queue', '課堂點名追蹤佇列'),
@@ -460,25 +533,7 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
           _operationRow(
             p,
             title: _t('Assessment & grade submissions', '評量與成績繳交追蹤'),
-            subtitle: _t(
-              'School-wide grading status aggregation requires separate approval.',
-              '全校成績繳交彙整需另案審核權限與資料模型。',
-            ),
-            badge: AdminV2Pill(
-              label: _t('Not enabled', '尚未啟用'),
-              background: p.surfaceMuted,
-              foreground: p.inkMuted,
-              borderColor: p.border,
-            ),
-          ),
-          Divider(height: 18, color: p.border),
-          _operationRow(
-            p,
-            title: _t('Exam room allocation', '考場與監考分配'),
-            subtitle: _t(
-              'Not connected in Phase 1.',
-              '第一階段尚未連線。',
-            ),
+            subtitle: _t('Not enabled in Phase 1.', '第一階段尚未啟用。'),
             badge: AdminV2Pill(
               label: _t('Not enabled', '尚未啟用'),
               background: p.surfaceMuted,
@@ -491,13 +546,78 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
     );
   }
 
-  Widget _buildCoverFallbackCard(AdminV2Palette p) {
+  Widget _buildCoverAssignmentPane(
+    AdminV2Palette p,
+    CoverRequestService? coverSvc,
+    CoverRequestRecord? selected,
+  ) {
+    if (coverSvc == null || selected == null) {
+      return AdminV2Card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _t('COVER POLICY & FALLBACK', '代課規則與行政支援'),
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+                color: p.teal,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _t('Cover coordination', '代課協調機制'),
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: p.ink,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: p.surfaceMuted,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.border),
+              ),
+              child: Text(
+                _t(
+                  'Teachers arrange cover by default. Authorised Academic Affairs staff may arrange or reassign cover on the same shared record when a teacher cannot (e.g. sudden illness), preventing double bookings while keeping the recurring timetable unchanged.',
+                  '預設由任課教師自行安排代課；若遇突發狀況，授權教務行政人員可於同一筆共享紀錄上協助指派或調整代課，避免衝堂並保留原有週課表。',
+                ),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: p.inkSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _t(
+                'No active cover requests right now. When a teacher submits a cover request, candidate staff appear here for one-lesson assignment.',
+                '目前沒有進行中的代課申請。教師送出代課申請後，此處將顯示可指派之教職員名單。',
+              ),
+              style: TextStyle(fontSize: 12, color: p.inkMuted, height: 1.4),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final candidates = coverSvc.staffCandidates
+        .where((c) => c.uid != selected.requestedByUid)
+        .toList(growable: false);
+    final effectivePicked = _pickedCandidateUid ?? selected.assignedCoverUid;
+
     return AdminV2Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            _t('COVER POLICY & FALLBACK', '代課規則與行政支援'),
+            '${_t('COVER ASSIGNMENT', '代課指派')} / ${selected.shortCode}',
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w800,
@@ -507,12 +627,17 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
           ),
           const SizedBox(height: 4),
           Text(
-            _t('Cover coordination', '代課協調機制'),
+            selected.className,
             style: TextStyle(
-              fontSize: 18,
+              fontSize: 19,
               fontWeight: FontWeight.w800,
               color: p.ink,
             ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '${selected.period} · ${selected.dateIso}${selected.roomLabel.isNotEmpty ? ' · ${selected.roomLabel}' : ''} · ${_t('Requested by', '申請教師')} ${selected.requestedByName}',
+            style: TextStyle(fontSize: 12, color: p.inkMuted),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -520,106 +645,195 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
             runSpacing: 6,
             children: [
               AdminV2Pill(
-                label: _t('Teacher-led default', '教師優先安排'),
-                background: p.tealSoft,
-                foreground: p.tealInk,
-              ),
-              AdminV2Pill(
-                label: _t('Shared record fallback', '行政同筆支援'),
+                label: _t('One lesson only', '僅此單節'),
                 background: p.blueBg,
                 foreground: p.blueInk,
               ),
+              AdminV2Pill(
+                label: selected.isUnassigned
+                    ? _t('Unfilled', '待指派')
+                    : _t('Assigned: ${selected.assignedCoverName}',
+                        '已指派：${selected.assignedCoverName}'),
+                background: selected.isUnassigned ? p.amberBg : p.greenBg,
+                foreground: selected.isUnassigned ? p.amberInk : p.greenInk,
+              ),
             ],
           ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              color: p.surfaceMuted,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: p.border),
+          if (coverSvc.error != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.dangerBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                coverSvc.error!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: p.dangerInk,
+                ),
+              ),
             ),
-            child: Text(
-              _t(
-                'Teachers arrange cover by default. Authorised Academic Affairs staff may arrange or reassign cover on the same shared record when a teacher cannot (e.g. sudden illness), preventing double bookings while keeping the recurring timetable unchanged.',
-                '預設由任課教師自行安排代課；若遇突發狀況（如臨時請假），授權教務行政人員可於同一筆共享紀錄上協助指派或調整代課，避免衝堂並保留原有週課表。',
-              ),
-              style: TextStyle(
-                fontSize: 12.5,
-                color: p.inkSecondary,
-                height: 1.45,
-              ),
+          ],
+          const SizedBox(height: 14),
+          Text(
+            _t('Cover candidates', '可指派代課教師'),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: p.ink,
             ),
           ),
-          const SizedBox(height: 14),
-          if (_localHandovers.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            _t(
+              'School staff directory · double-booking check enabled',
+              '來自學校教職員名冊・自動檢查同時段衝堂',
+            ),
+            style: TextStyle(fontSize: 11.5, color: p.inkMuted),
+          ),
+          const SizedBox(height: 10),
+          if (candidates.isEmpty)
             Text(
-              _t(
-                'Account-scoped cover handovers (${_localHandovers.length})',
-                '個人帳號代課交接紀錄（${_localHandovers.length}）',
+              _t('No staff directory candidates available.', '尚無可選教職員。'),
+              style: TextStyle(fontSize: 12.5, color: p.inkMuted),
+            )
+          else
+            for (final c in candidates) ...[
+              Builder(
+                builder: (context) {
+                  final hasConflict = coverSvc.hasSlotConflict(
+                    candidateUid: c.uid,
+                    dateIso: selected.dateIso,
+                    period: selected.period,
+                    excludeRequestKey: selected.requestKey,
+                  );
+                  final isPicked = effectivePicked == c.uid;
+                  return InkWell(
+                    key: ValueKey('cover-candidate-${c.uid}'),
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: hasConflict
+                        ? null
+                        : () => setState(() => _pickedCandidateUid = c.uid),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: isPicked ? p.tealSoft : p.cardBg,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: isPicked
+                              ? p.teal
+                              : (hasConflict ? p.danger : p.border),
+                          width: isPicked ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isPicked
+                                ? Icons.radio_button_checked_rounded
+                                : Icons.radio_button_off_rounded,
+                            size: 18,
+                            color: hasConflict
+                                ? p.inkMuted
+                                : (isPicked ? p.teal : p.inkMuted),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  c.displayName,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.ink,
+                                  ),
+                                ),
+                                Text(
+                                  c.department.isEmpty
+                                      ? c.role
+                                      : '${c.department} · ${c.role}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          AdminV2Pill(
+                            label: hasConflict
+                                ? _t('Conflict', '時段衝堂')
+                                : (isPicked
+                                    ? _t('Selected', '已選取')
+                                    : _t('Available', '可代課')),
+                            background: hasConflict
+                                ? p.dangerBg
+                                : (isPicked ? p.greenBg : p.blueBg),
+                            foreground: hasConflict
+                                ? p.dangerInk
+                                : (isPicked ? p.greenInk : p.blueInk),
+                            fontSize: 10.5,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
+            ],
+          const SizedBox(height: 10),
+          if (selected.handoverSummary.isNotEmpty) ...[
+            Text(
+              _t('Handover note', '交接說明'),
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w800,
                 color: p.ink,
               ),
             ),
-            const SizedBox(height: 8),
-            for (final h in _localHandovers.take(3))
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: p.surfaceMuted,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border),
-                ),
-                child: Text(
-                  '${h.className} · ${h.dateIso}',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: p.ink,
-                  ),
-                ),
-              ),
-          ] else
-            Container(
-              padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: p.amberBg.withValues(alpha: p.dark ? 0.35 : 0.65),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.amber.withValues(alpha: 0.35)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _t(
-                      'Office cover assignment not enabled yet',
-                      '行政代課指派功能尚未啟用',
-                    ),
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: p.amberInk,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _t(
-                      'Shared school-wide cover records and candidate availability require separate Firestore rules and data-model approval. No fake candidate list or confirm action is rendered.',
-                      '跨教師共享代課紀錄與可用節次查詢需另案核准資料模型與安全規則。本頁不提供虛構候選名單或假確認按鈕。',
-                    ),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: p.inkSecondary,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 3),
+            Text(
+              selected.handoverSummary,
+              style: TextStyle(fontSize: 12, color: p.inkSecondary),
+            ),
+            const SizedBox(height: 12),
+          ],
+          FilledButton(
+            key: const ValueKey('confirm-one-lesson-cover-btn'),
+            onPressed: _assigning || effectivePicked == null
+                ? null
+                : () => _confirmAssignment(coverSvc, selected, candidates),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.teal,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(11),
               ),
             ),
+            child: Text(
+              _t('Confirm one-lesson cover', '確認單節代課指派'),
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _t(
+              'Recurring timetable remains unchanged.',
+              '既有週課表維持不變。',
+            ),
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: p.teal,
+            ),
+          ),
         ],
       ),
     );

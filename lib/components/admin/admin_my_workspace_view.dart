@@ -3,10 +3,12 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
+import 'package:gradeflow/models/cover_request_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
 import 'package:gradeflow/services/planner_quick_add_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
@@ -24,6 +26,7 @@ class AdminMyWorkspaceView extends StatefulWidget {
     required this.onOpenInboxRecord,
     required this.onOpenInbox,
     required this.onOpenSettings,
+    this.onOpenCoverRequest,
     this.preferences = const DashboardPreferencesService(),
     this.quickAdd = const PlannerQuickAddService(),
     this.nowOverride,
@@ -33,6 +36,7 @@ class AdminMyWorkspaceView extends StatefulWidget {
   final ValueChanged<String> onOpenInboxRecord;
   final VoidCallback onOpenInbox;
   final VoidCallback onOpenSettings;
+  final ValueChanged<String>? onOpenCoverRequest;
   final DashboardPreferencesService preferences;
   final PlannerQuickAddService quickAdd;
   final DateTime? nowOverride;
@@ -236,6 +240,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
     final attSvc = context.watch<AttendanceFollowUpService>();
+    final coverSvc = Provider.of<CoverRequestService?>(context);
     final noticeSvc = Provider.of<SchoolNoticeService?>(context);
     final displayName = attSvc.grant?.displayName ??
         Provider.of<AuthService?>(context)?.currentUser?.fullName ??
@@ -273,6 +278,10 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
     final openOfficeItems = attSvc.followUpRecords
         .where((r) => r.followUpStatus == OfficeFollowUpStatus.open)
         .toList();
+    final unassignedCovers = (coverSvc?.activeRequests ?? const <CoverRequestRecord>[])
+        .where((c) => c.isUnassigned)
+        .toList();
+    final totalOpenOffice = attSvc.openFollowUpCount + unassignedCovers.length;
     final noticesCount = noticeSvc?.notices.length ?? 0;
     final noticesAttention = noticeSvc?.totalAttentionCount ?? 0;
 
@@ -317,10 +326,10 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 ),
                 AdminV2KpiCard(
                   title: _t('Office items open', '行政待辦項目'),
-                  value: '${attSvc.openFollowUpCount}',
+                  value: '$totalOpenOffice',
                   subtitle: _t(
-                    '${attSvc.newFollowUpCount} awaiting review',
-                    '待審閱 ${attSvc.newFollowUpCount} 筆',
+                    '${unassignedCovers.length} cover · ${attSvc.openFollowUpCount} attendance',
+                    '代課 ${unassignedCovers.length}・點名 ${attSvc.openFollowUpCount}',
                   ),
                   badgeBg: p.amberBg,
                   badgeColor: p.amber,
@@ -399,7 +408,11 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 children: [
                   _buildCalendarCard(p, reminderDays, today),
                   const SizedBox(height: 14),
-                  _buildPriorityOfficeInboxCard(p, openOfficeItems),
+                  _buildPriorityOfficeInboxCard(
+                    p,
+                    openOfficeItems,
+                    unassignedCovers,
+                  ),
                   const SizedBox(height: 14),
                   _buildWithinReachCard(context, p),
                 ],
@@ -900,6 +913,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
   Widget _buildPriorityOfficeInboxCard(
     AdminV2Palette p,
     List<AttendanceFollowUpRecord> openItems,
+    List<CoverRequestRecord> unassignedCovers,
   ) {
     return AdminV2Card(
       child: Column(
@@ -938,7 +952,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
             ],
           ),
           const SizedBox(height: 10),
-          if (openItems.isEmpty)
+          if (unassignedCovers.isEmpty && openItems.isEmpty)
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -948,8 +962,8 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               ),
               child: Text(
                 _t(
-                  'No open attendance follow-ups awaiting office review.',
-                  '目前沒有待審閱的點名追蹤項目。',
+                  'No open cover or attendance items awaiting office review.',
+                  '目前沒有待審閱的代課或點名追蹤項目。',
                 ),
                 style: TextStyle(fontSize: 12.5, color: p.inkMuted),
               ),
@@ -957,6 +971,66 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
           else
             Column(
               children: [
+                for (final cov in unassignedCovers.take(2)) ...[
+                  InkWell(
+                    key: ValueKey('admin-priority-cover-${cov.requestKey}'),
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: () {
+                      if (widget.onOpenCoverRequest != null) {
+                        widget.onOpenCoverRequest!(cov.requestKey);
+                      } else {
+                        widget.onOpenInbox();
+                      }
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: p.surfaceMuted,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${_t('Cover needed', '需要代課')} · ${cov.className} ${cov.period}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${cov.requestedByName} · ${cov.dateIso} · ${cov.reason}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          AdminV2Pill(
+                            label: _t('Unassigned', '未指派'),
+                            background: p.amberBg,
+                            foreground: p.amberInk,
+                            fontSize: 10.5,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 for (final rec in openItems.take(3)) ...[
                   InkWell(
                     key: ValueKey('admin-priority-item-${rec.recordKey}'),

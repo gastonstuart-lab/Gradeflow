@@ -295,7 +295,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.textContaining('School-wide timetable feed not enabled'),
+          find.textContaining('School-wide recurring timetable feed not enabled'),
           findsOneWidget,
         );
 

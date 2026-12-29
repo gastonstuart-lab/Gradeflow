@@ -348,5 +348,43 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    // Shared one-lesson Cover Requests: teachers arrange cover by default;
+    // authorised Academic Affairs / Office staff can assign or reassign on the
+    // exact same record when needed. Recurring timetables are never modified.
+    match /schools/{schoolKey}/coverRequests/{requestKey} {
+      allow get: if hasActiveSchoolAccess(schoolKey) &&
+        !exists(/databases/$(database)/documents/schools/$(schoolKey)/coverRequests/$(requestKey));
+
+      allow read: if hasOfficeAccess(schoolKey) || (
+        hasActiveSchoolAccess(schoolKey) && (
+          resource.data.requestedByUid == request.auth.uid ||
+          resource.data.assignedCoverUid == request.auth.uid
+        )
+      );
+
+      allow create: if hasActiveSchoolAccess(schoolKey) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.requestedByUid == request.auth.uid &&
+        request.resource.data.requestedByName == commAccessData().displayName &&
+        request.resource.data.status in ['unassigned', 'assigned'];
+
+      allow update: if (
+        hasOfficeAccess(schoolKey) || (
+          hasActiveSchoolAccess(schoolKey) && (
+            resource.data.requestedByUid == request.auth.uid ||
+            resource.data.assignedCoverUid == request.auth.uid
+          )
+        )
+      ) &&
+        request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.requestedByUid == resource.data.requestedByUid &&
+        request.resource.data.classId == resource.data.classId &&
+        request.resource.data.dateIso == resource.data.dateIso &&
+        request.resource.data.period == resource.data.period &&
+        request.resource.data.status in ['unassigned', 'assigned', 'confirmed', 'cancelled'];
+
+      allow delete: if false;
+    }
   }
 }

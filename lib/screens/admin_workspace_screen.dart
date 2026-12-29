@@ -14,6 +14,7 @@ import 'package:gradeflow/providers/app_providers.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
 import 'package:gradeflow/services/google_auth_service.dart';
 
 /// InstructOS V2 Administration Shell (`/admin`).
@@ -122,6 +123,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     final p = AdminV2Palette.of(context);
     final osCtrl = Provider.of<GradeFlowOSController?>(context);
     final attSvc = context.watch<AttendanceFollowUpService>();
+    final coverSvc = Provider.of<CoverRequestService?>(context);
     final classSvc = Provider.of<ClassService?>(context);
 
     // 1. Teach Mode redaction
@@ -209,6 +211,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
           context,
           p,
           attSvc: attSvc,
+          coverSvc: coverSvc,
           canSwitchTeacher: canSwitchTeacher,
         );
 
@@ -259,10 +262,12 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                                   ),
                                 ),
                               ),
-                              Expanded(child: _buildActiveSurface(p, attSvc)),
+                              Expanded(
+                                child: _buildActiveSurface(p, attSvc, coverSvc),
+                              ),
                             ],
                           )
-                        : _buildActiveSurface(p, attSvc),
+                        : _buildActiveSurface(p, attSvc, coverSvc),
                   ),
                 ],
               ),
@@ -418,9 +423,12 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     BuildContext context,
     AdminV2Palette p, {
     required AttendanceFollowUpService attSvc,
+    required CoverRequestService? coverSvc,
     required bool canSwitchTeacher,
   }) {
-    final openCount = attSvc.openFollowUpCount;
+    final openAttCount = attSvc.openFollowUpCount;
+    final openCoverCount = coverSvc?.unassignedCount ?? 0;
+    final totalInboxOpen = openAttCount + openCoverCount;
     final hasRouter = GoRouter.maybeOf(context) != null;
 
     return Column(
@@ -453,7 +461,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   key: const ValueKey('admin-nav-inbox'),
                   icon: Icons.inbox_outlined,
                   label: _t('Office Inbox', '行政收件匣'),
-                  badgeCount: openCount,
+                  badgeCount: totalInboxOpen,
                   active: _activeTab == 'inbox',
                   onTap: () => _selectTab('inbox'),
                 ),
@@ -481,6 +489,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   key: const ValueKey('admin-nav-timetable'),
                   icon: Icons.swap_horiz_rounded,
                   label: _t('Timetable & Cover', '課表與代課'),
+                  badgeCount: openCoverCount,
                   active: false,
                   onTap: () => _selectTab('academic'),
                 ),
@@ -489,7 +498,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                   key: const ValueKey('admin-nav-attendance'),
                   icon: Icons.fact_check_outlined,
                   label: _t('Attendance', '出缺席追蹤'),
-                  badgeCount: openCount,
+                  badgeCount: openAttCount,
                   active: false,
                   onTap: () => _selectTab('inbox'),
                 ),
@@ -718,7 +727,13 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
   Widget _buildActiveSurface(
     AdminV2Palette p,
     AttendanceFollowUpService attSvc,
+    CoverRequestService? coverSvc,
   ) {
+    void openCoverInAcademicAffairs(String requestKey) {
+      coverSvc?.selectRequest(requestKey);
+      _selectTab('academic');
+    }
+
     return switch (_activeTab) {
       'workspace' => AdminMyWorkspaceView(
           zh: _zh,
@@ -728,11 +743,13 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
             attSvc.selectRecord(recordKey);
             _selectTab('inbox');
           },
+          onOpenCoverRequest: openCoverInAcademicAffairs,
           onOpenSettings: () => _selectTab('settings'),
         ),
       'inbox' => AdminOfficeInboxView(
           zh: _zh,
           nowOverride: widget.nowOverride,
+          onAssignCoverInAcademicAffairs: openCoverInAcademicAffairs,
         ),
       'academic' => AdminAcademicAffairsView(
           zh: _zh,

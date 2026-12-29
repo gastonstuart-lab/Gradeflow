@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/components/admin/cover_request_sheet.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
+import 'package:gradeflow/models/cover_request_models.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
 
 /// InstructOS V2 Administration — Surface 2: Office Inbox.
 ///
@@ -16,10 +19,12 @@ class AdminOfficeInboxView extends StatefulWidget {
   const AdminOfficeInboxView({
     super.key,
     required this.zh,
+    this.onAssignCoverInAcademicAffairs,
     this.nowOverride,
   });
 
   final bool zh;
+  final ValueChanged<String>? onAssignCoverInAcademicAffairs;
   final DateTime? nowOverride;
 
   @override
@@ -28,7 +33,9 @@ class AdminOfficeInboxView extends StatefulWidget {
 
 class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
   final TextEditingController _replyCtrl = TextEditingController();
+  String _typeFilter = 'all'; // 'all' | 'attendance' | 'cover'
   String _statusFilter = 'all'; // 'all' | 'open' | 'handled'
+  String? _selectedCoverKey;
   bool _mobileShowDetail = false;
 
   DateTime get _now => widget.nowOverride ?? DateTime.now();
@@ -66,25 +73,59 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
     final service = context.watch<AttendanceFollowUpService>();
+    final coverSvc = Provider.of<CoverRequestService?>(context);
 
     final allFollowUps = service.followUpRecords;
+    final allCovers = coverSvc?.activeRequests ?? const <CoverRequestRecord>[];
     final openList = allFollowUps
         .where((r) => r.followUpStatus == OfficeFollowUpStatus.open)
         .toList();
     final handledList = allFollowUps
         .where((r) => r.followUpStatus == OfficeFollowUpStatus.handled)
         .toList();
-    final filtered = switch (_statusFilter) {
+    final filteredAttendance = switch (_statusFilter) {
       'open' => openList,
       'handled' => handledList,
       _ => allFollowUps,
     };
+    final filteredCovers = switch (_statusFilter) {
+      'open' => allCovers.where((c) => c.isUnassigned).toList(),
+      'handled' => allCovers.where((c) => !c.isUnassigned).toList(),
+      _ => allCovers,
+    };
+    final visibleAttendance =
+        _typeFilter == 'cover' ? const <AttendanceFollowUpRecord>[] : filteredAttendance;
+    final visibleCovers =
+        _typeFilter == 'attendance' ? const <CoverRequestRecord>[] : filteredCovers;
 
-    AttendanceFollowUpRecord? selected = service.selectedRecord;
-    if (selected == null ||
-        !filtered.any((r) => r.recordKey == selected!.recordKey)) {
-      selected = filtered.isNotEmpty ? filtered.first : null;
+    CoverRequestRecord? selectedCover;
+    if (_selectedCoverKey != null) {
+      for (final c in visibleCovers) {
+        if (c.requestKey == _selectedCoverKey) {
+          selectedCover = c;
+          break;
+        }
+      }
     }
+    if (selectedCover == null && _typeFilter == 'cover' && visibleCovers.isNotEmpty) {
+      selectedCover = visibleCovers.first;
+    }
+
+    AttendanceFollowUpRecord? selected =
+        selectedCover != null ? null : service.selectedRecord;
+    if (selectedCover == null &&
+        (selected == null ||
+            !visibleAttendance.any((r) => r.recordKey == selected!.recordKey))) {
+      selected = visibleAttendance.isNotEmpty ? visibleAttendance.first : null;
+      if (selected == null && visibleCovers.isNotEmpty) {
+        selectedCover = visibleCovers.first;
+      }
+    }
+
+    final totalOpen = service.openFollowUpCount + (coverSvc?.unassignedCount ?? 0);
+    final totalHandled = service.handledFollowUpCount +
+        (coverSvc?.assignedCount ?? 0) +
+        (coverSvc?.confirmedCount ?? 0);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
@@ -115,32 +156,38 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
               final narrow = constraints.maxWidth < 700;
               final cards = [
                 AdminV2KpiCard(
-                  title: _t('Awaiting review', '待審閱'),
-                  value: '${service.newFollowUpCount}',
-                  subtitle: _t('New teacher reports', '新送達回報'),
+                  title: _t('Unassigned / new', '未指派／待審閱'),
+                  value: '$totalOpen',
+                  subtitle: _t(
+                    '${coverSvc?.unassignedCount ?? 0} cover · ${service.openFollowUpCount} attendance',
+                    '代課 ${coverSvc?.unassignedCount ?? 0}・點名 ${service.openFollowUpCount}',
+                  ),
                   badgeBg: p.amberBg,
                   badgeColor: p.amber,
                   compact: narrow,
                 ),
                 AdminV2KpiCard(
                   title: _t('In progress', '處理中'),
-                  value: '${service.repliedInProgressCount}',
-                  subtitle: _t('Replied open threads', '已回覆未結案'),
+                  value: '${service.repliedInProgressCount + (coverSvc?.assignedCount ?? 0)}',
+                  subtitle: _t('Replied or assigned', '已回覆或已指派'),
                   badgeBg: p.blueBg,
                   badgeColor: p.blue,
                   compact: narrow,
                 ),
                 AdminV2KpiCard(
-                  title: _t('Open total', '未結案總計'),
-                  value: '${service.openFollowUpCount}',
-                  subtitle: _t('Requires office handling', '待行政標記處理'),
+                  title: _t('Cover requests', '代課申請'),
+                  value: '${allCovers.length}',
+                  subtitle: _t(
+                    '${coverSvc?.unassignedCount ?? 0} unassigned',
+                    '尚未指派 ${coverSvc?.unassignedCount ?? 0} 筆',
+                  ),
                   badgeBg: p.amberBg,
                   badgeColor: p.amber,
                   compact: narrow,
                 ),
                 AdminV2KpiCard(
-                  title: _t('Handled', '已處理'),
-                  value: '${service.handledFollowUpCount}',
+                  title: _t('Resolved', '已處理／確認'),
+                  value: '$totalHandled',
                   subtitle: _t('Audit history retained', '保留客觀處理紀錄'),
                   badgeBg: p.greenBg,
                   badgeColor: p.green,
@@ -205,66 +252,101 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                           foreground: p.tealInk,
                           borderColor: p.teal.withValues(alpha: 0.25),
                         ),
-                        AdminV2Pill(
+                        _filterChip(
+                          p,
+                          label: _t(
+                            'All types (${allFollowUps.length + allCovers.length})',
+                            '全部類型（${allFollowUps.length + allCovers.length}）',
+                          ),
+                          active: _typeFilter == 'all',
+                          onTap: () => setState(() => _typeFilter = 'all'),
+                        ),
+                        _filterChip(
+                          p,
+                          key: const ValueKey('inbox-type-cover'),
+                          label: _t(
+                            'Cover (${allCovers.length})',
+                            '代課申請（${allCovers.length}）',
+                          ),
+                          active: _typeFilter == 'cover',
+                          onTap: () => setState(() {
+                            _typeFilter = 'cover';
+                            if (allCovers.isNotEmpty) {
+                              _selectedCoverKey = allCovers.first.requestKey;
+                            }
+                          }),
+                        ),
+                        _filterChip(
+                          p,
+                          key: const ValueKey('inbox-type-attendance'),
                           label: _t(
                             'Attendance (${allFollowUps.length})',
                             '點名追蹤（${allFollowUps.length}）',
                           ),
-                          background: p.teal,
-                          foreground: Colors.white,
-                        ),
-                        AdminV2Pill(
-                          label: _t(
-                            'Cover requests · Not enabled',
-                            '代課申請・尚未啟用',
-                          ),
-                          background: p.surfaceMuted,
-                          foreground: p.inkMuted,
-                          borderColor: p.border,
+                          active: _typeFilter == 'attendance',
+                          onTap: () => setState(() {
+                            _typeFilter = 'attendance';
+                            _selectedCoverKey = null;
+                          }),
                         ),
                         const SizedBox(width: 4),
                         _filterChip(
                           p,
-                          label: _t(
-                            'All (${allFollowUps.length})',
-                            '全部（${allFollowUps.length}）',
-                          ),
+                          label: _t('All', '全部'),
                           active: _statusFilter == 'all',
                           onTap: () => setState(() => _statusFilter = 'all'),
                         ),
                         _filterChip(
                           p,
-                          label: _t(
-                            'Open (${openList.length})',
-                            '待處理（${openList.length}）',
-                          ),
+                          label: _t('Open', '待處理'),
                           active: _statusFilter == 'open',
                           onTap: () => setState(() => _statusFilter = 'open'),
                         ),
                         _filterChip(
                           p,
-                          label: _t(
-                            'Handled (${handledList.length})',
-                            '已處理（${handledList.length}）',
-                          ),
+                          label: _t('Handled', '已處理'),
                           active: _statusFilter == 'handled',
                           onTap: () =>
                               setState(() => _statusFilter = 'handled'),
                         ),
+                        if (coverSvc != null && coverSvc.hasAccess)
+                          OutlinedButton.icon(
+                            key: const ValueKey('inbox-new-cover-btn'),
+                            onPressed: () =>
+                                showCoverRequestSheet(context, zh: widget.zh),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(44, 30),
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              backgroundColor: p.teal,
+                              foregroundColor: Colors.white,
+                              side: BorderSide.none,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            icon: const Icon(Icons.add_rounded, size: 15),
+                            label: Text(
+                              _t('New cover request', '新增代課申請'),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
 
                   // 2-pane desktop / mobile drill-in body
                   Expanded(
-                    child: allFollowUps.isEmpty
+                    child: (allFollowUps.isEmpty && allCovers.isEmpty)
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(24),
                               child: Text(
                                 _t(
-                                  'No late or absent lesson records require office review.',
-                                  '目前沒有待審閱的遲到或缺席課堂紀錄。',
+                                  'No cover requests or attendance follow-ups require office review.',
+                                  '目前沒有待審閱的代課申請或點名追蹤紀錄。',
                                 ),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
@@ -280,26 +362,35 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
                               final queuePane = _buildQueueList(
                                 p,
                                 service,
-                                filtered: filtered,
+                                filteredCovers: visibleCovers,
+                                filteredAttendance: visibleAttendance,
+                                selectedCover: selectedCover,
                                 selected: selected,
                                 wide: wide,
                               );
-                              final detailPane = selected == null
-                                  ? Center(
-                                      child: Text(
-                                        _t(
-                                          'Select a request to inspect.',
-                                          '請點選一筆紀錄以檢視詳情。',
-                                        ),
-                                        style: TextStyle(color: p.inkMuted),
-                                      ),
-                                    )
-                                  : _buildDetailPane(
+                              final detailPane = selectedCover != null
+                                  ? _buildCoverDetailPane(
                                       p,
-                                      service,
-                                      selected,
+                                      coverSvc,
+                                      selectedCover,
                                       showBack: !wide,
-                                    );
+                                    )
+                                  : (selected == null
+                                      ? Center(
+                                          child: Text(
+                                            _t(
+                                              'Select a request to inspect.',
+                                              '請點選一筆紀錄以檢視詳情。',
+                                            ),
+                                            style: TextStyle(color: p.inkMuted),
+                                          ),
+                                        )
+                                      : _buildDetailPane(
+                                          p,
+                                          service,
+                                          selected,
+                                          showBack: !wide,
+                                        ));
 
                               if (wide) {
                                 return Row(
@@ -339,16 +430,19 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
   Widget _buildQueueList(
     AdminV2Palette p,
     AttendanceFollowUpService service, {
-    required List<AttendanceFollowUpRecord> filtered,
+    required List<CoverRequestRecord> filteredCovers,
+    required List<AttendanceFollowUpRecord> filteredAttendance,
+    required CoverRequestRecord? selectedCover,
     required AttendanceFollowUpRecord? selected,
     required bool wide,
   }) {
-    if (filtered.isEmpty) {
+    final totalCount = filteredCovers.length + filteredAttendance.length;
+    if (totalCount == 0) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Text(
-            _t('No follow-ups match this filter.', '此篩選條件下沒有符合的項目。'),
+            _t('No requests match this filter.', '此篩選條件下沒有符合的項目。'),
             style: TextStyle(color: p.inkMuted),
           ),
         ),
@@ -385,97 +479,409 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
           ),
         ),
         Expanded(
-          child: ListView.separated(
+          child: ListView(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
-            itemCount: filtered.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 6),
-            itemBuilder: (context, index) {
-              final rec = filtered[index];
-              final isSel = selected?.recordKey == rec.recordKey;
-              final isHandled =
-                  rec.followUpStatus == OfficeFollowUpStatus.handled;
-              final replied = service.hasReply(rec.recordKey);
+            children: [
+              for (final cov in filteredCovers) ...[
+                _buildCoverQueueTile(
+                  p,
+                  cov,
+                  isSel: selectedCover?.requestKey == cov.requestKey,
+                  onTap: () {
+                    setState(() {
+                      _selectedCoverKey = cov.requestKey;
+                      if (!wide) _mobileShowDetail = true;
+                    });
+                  },
+                ),
+                const SizedBox(height: 6),
+              ],
+              for (final rec in filteredAttendance) ...[
+                _buildAttendanceQueueTile(
+                  p,
+                  service,
+                  rec,
+                  isSel: selectedCover == null &&
+                      selected?.recordKey == rec.recordKey,
+                  onTap: () {
+                    setState(() {
+                      _selectedCoverKey = null;
+                      if (!wide) _mobileShowDetail = true;
+                    });
+                    service.selectRecord(rec.recordKey);
+                  },
+                ),
+                const SizedBox(height: 6),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
-              return InkWell(
-                key: ValueKey('office-record-${rec.recordKey}'),
-                borderRadius: BorderRadius.circular(12),
-                onTap: () {
-                  service.selectRecord(rec.recordKey);
-                  if (!wide) setState(() => _mobileShowDetail = true);
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isSel ? p.tealSoft : p.cardBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isSel ? p.teal : p.border,
-                      width: isSel ? 1.4 : 1,
+  Widget _buildCoverQueueTile(
+    AdminV2Palette p,
+    CoverRequestRecord cov, {
+    required bool isSel,
+    required VoidCallback onTap,
+  }) {
+    final isConfirmed = cov.status == CoverRequestStatus.confirmed;
+    final isAssigned = cov.status == CoverRequestStatus.assigned;
+    return InkWell(
+      key: ValueKey('inbox-cover-${cov.requestKey}'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSel ? p.tealSoft : p.cardBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSel ? p.teal : p.border,
+            width: isSel ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    cov.shortCode,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.teal,
                     ),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'ATT-${rec.studentCode}',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: p.teal,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${_statusLabel(rec.status)} · ${rec.studentDisplayName}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: p.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${rec.reportedByName} · ${rec.className} · ${rec.period}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: p.inkMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      AdminV2Pill(
-                        label: isHandled
-                            ? _t('Handled', '已處理')
-                            : (replied
-                                ? _t('Office review', '已回覆')
-                                : _t('Open', '待處理')),
-                        background: isHandled
-                            ? p.greenBg
-                            : (replied ? p.blueBg : p.amberBg),
-                        foreground: isHandled
-                            ? p.greenInk
-                            : (replied ? p.blueInk : p.amberInk),
-                        fontSize: 10.5,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_t('Cover needed', '代課申請')} · ${cov.className}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: p.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${cov.requestedByName} · ${cov.period} · ${cov.dateIso}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: p.inkMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            AdminV2Pill(
+              label: isConfirmed
+                  ? _t('Confirmed', '已確認')
+                  : (isAssigned ? _t('Assigned', '已指派') : _t('Unassigned', '未指派')),
+              background: isConfirmed
+                  ? p.greenBg
+                  : (isAssigned ? p.blueBg : p.amberBg),
+              foreground: isConfirmed
+                  ? p.greenInk
+                  : (isAssigned ? p.blueInk : p.amberInk),
+              fontSize: 10.5,
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAttendanceQueueTile(
+    AdminV2Palette p,
+    AttendanceFollowUpService service,
+    AttendanceFollowUpRecord rec, {
+    required bool isSel,
+    required VoidCallback onTap,
+  }) {
+    final isHandled = rec.followUpStatus == OfficeFollowUpStatus.handled;
+    final replied = service.hasReply(rec.recordKey);
+    return InkWell(
+      key: ValueKey('office-record-${rec.recordKey}'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSel ? p.tealSoft : p.cardBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSel ? p.teal : p.border,
+            width: isSel ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'ATT-${rec.studentCode}',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.teal,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_statusLabel(rec.status)} · ${rec.studentDisplayName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: p.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${rec.reportedByName} · ${rec.className} · ${rec.period}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: p.inkMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            AdminV2Pill(
+              label: isHandled
+                  ? _t('Handled', '已處理')
+                  : (replied ? _t('Office review', '已回覆') : _t('Open', '待處理')),
+              background:
+                  isHandled ? p.greenBg : (replied ? p.blueBg : p.amberBg),
+              foreground:
+                  isHandled ? p.greenInk : (replied ? p.blueInk : p.amberInk),
+              fontSize: 10.5,
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCoverDetailPane(
+    AdminV2Palette p,
+    CoverRequestService? coverSvc,
+    CoverRequestRecord cov, {
+    required bool showBack,
+  }) {
+    final isConfirmed = cov.status == CoverRequestStatus.confirmed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showBack)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: p.border)),
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('office-mobile-back-btn'),
+                onPressed: () => setState(() => _mobileShowDetail = false),
+                icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                label: Text(_t('Back to requests', '返回清單')),
+              ),
+            ),
+          ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            children: [
+              Text(
+                '${cov.shortCode} / ${_t('COVER REQUEST', '代課申請')}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                  color: p.teal,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${cov.className} · ${cov.period}',
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  color: p.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  AdminV2Pill(
+                    label: _t('One lesson only', '僅此單節'),
+                    background: p.blueBg,
+                    foreground: p.blueInk,
+                  ),
+                  AdminV2Pill(
+                    label: isConfirmed
+                        ? _t('Confirmed', '已確認')
+                        : (cov.hasAssignedCover
+                            ? _t('Assigned', '已指派')
+                            : _t('Unassigned', '未指派')),
+                    background: isConfirmed
+                        ? p.greenBg
+                        : (cov.hasAssignedCover ? p.blueBg : p.amberBg),
+                    foreground: isConfirmed
+                        ? p.greenInk
+                        : (cov.hasAssignedCover ? p.blueInk : p.amberInk),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: p.surfaceMuted,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Column(
+                  children: [
+                    _kvRow(p, _t('Requested by', '申請教師'), cov.requestedByName),
+                    const SizedBox(height: 7),
+                    _kvRow(
+                      p,
+                      _t('Lesson', '課堂時段'),
+                      '${cov.dateIso} · ${cov.period}${cov.roomLabel.isNotEmpty ? ' · ${cov.roomLabel}' : ''}',
+                    ),
+                    const SizedBox(height: 7),
+                    _kvRow(p, _t('Reason', '事由'), cov.reason),
+                    const SizedBox(height: 7),
+                    _kvRow(
+                      p,
+                      _t('Handover', '交接說明'),
+                      cov.handoverSummary.isEmpty
+                          ? _t('No handover notes added', '未填寫交接說明')
+                          : cov.handoverSummary,
+                      valueColor: p.teal,
+                    ),
+                    if (cov.hasAssignedCover) ...[
+                      const SizedBox(height: 7),
+                      _kvRow(
+                        p,
+                        _t('Assigned cover', '代課教師'),
+                        '${cov.assignedCoverName} (${cov.assignedByRoleLabel ?? 'Staff'})',
+                        valueColor: p.greenInk,
                       ),
                     ],
-                  ),
+                  ],
                 ),
-              );
-            },
+              ),
+              const SizedBox(height: 16),
+              Text(
+                _t('Assign & resolve', '指派與結案'),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: p.ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _t(
+                  'Keep the teacher and office on the exact same shared record. Recurring timetable remains unchanged.',
+                  '教師與行政共用同一筆代課紀錄，絕不更動既有週課表。',
+                ),
+                style: TextStyle(fontSize: 12, color: p.inkMuted),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    key: ValueKey('inbox-find-cover-btn-${cov.requestKey}'),
+                    onPressed: widget.onAssignCoverInAcademicAffairs != null
+                        ? () =>
+                            widget.onAssignCoverInAcademicAffairs!(cov.requestKey)
+                        : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.teal,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.person_search_rounded, size: 17),
+                    label: Text(
+                      cov.hasAssignedCover
+                          ? _t('Reassign cover teacher', '重新指派代課教師')
+                          : _t('Find cover teacher', '指派代課教師'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (cov.hasAssignedCover && !isConfirmed && coverSvc != null)
+                    OutlinedButton.icon(
+                      key: ValueKey('inbox-confirm-cover-btn-${cov.requestKey}'),
+                      onPressed: () => coverSvc.confirmCover(cov.requestKey),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: p.tealSoft,
+                        foregroundColor: p.tealInk,
+                        side: BorderSide(color: p.teal),
+                      ),
+                      icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
+                      label: Text(_t('Mark confirmed', '標記已確認')),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                _t('Activity', '處理歷程'),
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: p.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              _activityDotRow(
+                p,
+                time: formatCommTimestamp(cov.createdAt),
+                text: _t(
+                  '${cov.requestedByName} submitted cover request (${cov.reason}).',
+                  '${cov.requestedByName} 送出代課申請（${cov.reason}）。',
+                ),
+                accent: p.teal,
+              ),
+              if (cov.hasAssignedCover)
+                _activityDotRow(
+                  p,
+                  time: formatCommTimestamp(cov.updatedAt),
+                  text: _t(
+                    'Assigned to ${cov.assignedCoverName} by ${cov.assignedByName ?? 'Staff'} (${cov.assignedByRoleLabel ?? 'Office'}).',
+                    '由 ${cov.assignedByName ?? '行政'}（${cov.assignedByRoleLabel ?? '教務處'}）指派 ${cov.assignedCoverName} 代課。',
+                  ),
+                  accent: p.blue,
+                ),
+              if (isConfirmed)
+                _activityDotRow(
+                  p,
+                  time: formatCommTimestamp(cov.confirmedAt ?? cov.updatedAt),
+                  text: _t('Cover assignment confirmed.', '代課指派已確認。'),
+                  accent: p.green,
+                ),
+            ],
           ),
         ),
       ],
@@ -791,11 +1197,13 @@ class _AdminOfficeInboxViewState extends State<AdminOfficeInboxView> {
 
   Widget _filterChip(
     AdminV2Palette p, {
+    Key? key,
     required String label,
     required bool active,
     required VoidCallback onTap,
   }) {
     return InkWell(
+      key: key,
       borderRadius: BorderRadius.circular(999),
       onTap: onTap,
       child: Container(

@@ -1,0 +1,445 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/models/cover_request_models.dart';
+import 'package:gradeflow/services/class_service.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
+
+/// Shared modal sheet allowing a provisioned teacher to:
+/// 1. Request one-lesson cover (arranging a colleague by default, or leaving
+///    unassigned for Academic Affairs fallback on the exact same record).
+/// 2. Track live cover assignment status & confirm lessons assigned to them.
+Future<void> showCoverRequestSheet(
+  BuildContext context, {
+  bool zh = false,
+}) async {
+  final coverSvc = Provider.of<CoverRequestService?>(context, listen: false);
+  final classSvc = Provider.of<ClassService?>(context, listen: false);
+  if (coverSvc == null || !coverSvc.hasAccess) return;
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) {
+      return MultiProvider(
+        providers: [
+          ChangeNotifierProvider<CoverRequestService>.value(value: coverSvc),
+          if (classSvc != null)
+            ChangeNotifierProvider<ClassService>.value(value: classSvc),
+        ],
+        child: _CoverRequestDialog(zh: zh),
+      );
+    },
+  );
+}
+
+class _CoverRequestDialog extends StatefulWidget {
+  const _CoverRequestDialog({required this.zh});
+
+  final bool zh;
+
+  @override
+  State<_CoverRequestDialog> createState() => _CoverRequestDialogState();
+}
+
+class _CoverRequestDialogState extends State<_CoverRequestDialog> {
+  final TextEditingController _classCtrl = TextEditingController();
+  final TextEditingController _roomCtrl = TextEditingController();
+  final TextEditingController _reasonCtrl =
+      TextEditingController(text: 'Sudden illness');
+  final TextEditingController _handoverCtrl = TextEditingController();
+  late String _dateIso;
+  String _period = 'P7';
+  String? _selectedColleagueUid;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _dateIso =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final classes =
+        Provider.of<ClassService?>(context, listen: false)?.classes ?? const [];
+    if (classes.isNotEmpty) {
+      _classCtrl.text = classes.first.className;
+    } else {
+      _classCtrl.text = 'J2A Science';
+    }
+  }
+
+  @override
+  void dispose() {
+    _classCtrl.dispose();
+    _roomCtrl.dispose();
+    _reasonCtrl.dispose();
+    _handoverCtrl.dispose();
+    super.dispose();
+  }
+
+  String _t(String en, String zh) => widget.zh ? zh : en;
+
+  Future<void> _submit(CoverRequestService svc) async {
+    final className = _classCtrl.text.trim();
+    if (className.isEmpty) return;
+    setState(() => _submitting = true);
+    final classId = className
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    String? coverName;
+    if (_selectedColleagueUid != null) {
+      for (final c in svc.staffCandidates) {
+        if (c.uid == _selectedColleagueUid) {
+          coverName = c.displayName;
+          break;
+        }
+      }
+    }
+    final rec = await svc.submitCoverRequest(
+      classId: classId.isEmpty ? 'class-cover' : classId,
+      className: className,
+      dateIso: _dateIso,
+      period: _period,
+      roomLabel: _roomCtrl.text.trim(),
+      reason: _reasonCtrl.text.trim().isEmpty
+          ? _t('Cover needed', '需要代課')
+          : _reasonCtrl.text.trim(),
+      handoverSummary: _handoverCtrl.text.trim(),
+      initialCoverUid: _selectedColleagueUid,
+      initialCoverName: coverName,
+    );
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    if (rec != null) {
+      _handoverCtrl.clear();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AdminV2Palette.of(context);
+    final svc = context.watch<CoverRequestService>();
+    final myUid = svc.grant?.uid ?? '';
+    final colleagues = svc.staffCandidates
+        .where((c) => c.uid != myUid)
+        .toList(growable: false);
+    final myActive = svc.activeRequests;
+
+    return Dialog(
+      backgroundColor: p.cardBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 680),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 16, 14, 14),
+              decoration: BoxDecoration(
+                color: p.surfaceMuted,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(18)),
+                border: Border(bottom: BorderSide(color: p.border)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _t('One-lesson Cover & Handover', '單節代課申請與交接'),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: p.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _t(
+                            'Arrange a colleague yourself or request Academic Affairs fallback on the same record. Recurring timetable stays unchanged.',
+                            '可自行安排代課同事，或留空由教務處於同一紀錄協助指派；不影響既有週課表。',
+                          ),
+                          style: TextStyle(fontSize: 11.5, color: p.inkMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(18),
+                children: [
+                  if (svc.error != null) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.dangerBg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        svc.error!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.dangerInk,
+                        ),
+                      ),
+                    ),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          key: const ValueKey('cover-class-input'),
+                          controller: _classCtrl,
+                          decoration: InputDecoration(
+                            labelText: _t('Class / lesson', '班級與科目'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          key: const ValueKey('cover-period-select'),
+                          initialValue: _period,
+                          decoration: InputDecoration(
+                            labelText: _t('Period', '節次'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            for (final slot in const [
+                              'P1',
+                              'P2',
+                              'P3',
+                              'P4',
+                              'P5',
+                              'P6',
+                              'P7',
+                              'P8',
+                            ])
+                              DropdownMenuItem(value: slot, child: Text(slot)),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _period = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('cover-reason-input'),
+                          controller: _reasonCtrl,
+                          decoration: InputDecoration(
+                            labelText: _t('Reason', '事由'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('cover-room-input'),
+                          controller: _roomCtrl,
+                          decoration: InputDecoration(
+                            labelText: _t('Room (optional)', '教室（選填）'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('cover-handover-input'),
+                    controller: _handoverCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: _t('Handover note (lesson instructions)', '代課交接說明'),
+                      hintText: _t(
+                        'e.g. Worksheet on desk, seating map in Classroom',
+                        '例如：學習單已放講桌，座位表於教室頁',
+                      ),
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String?>(
+                    key: const ValueKey('cover-colleague-select'),
+                    initialValue: _selectedColleagueUid,
+                    decoration: InputDecoration(
+                      labelText: _t(
+                        'Cover colleague (optional — leave blank for Academic Affairs)',
+                        '代課同事（選填，留空則由教務處協助安排）',
+                      ),
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(
+                          _t(
+                            'Request Academic Affairs cover assignment',
+                            '請教務處協助安排代課',
+                          ),
+                        ),
+                      ),
+                      for (final c in colleagues)
+                        DropdownMenuItem<String?>(
+                          value: c.uid,
+                          child: Text(
+                            c.department.isEmpty
+                                ? c.displayName
+                                : '${c.displayName} (${c.department})',
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _selectedColleagueUid = v),
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      key: const ValueKey('cover-submit-btn'),
+                      onPressed: _submitting ? null : () => _submit(svc),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.teal,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                      label: Text(
+                        _selectedColleagueUid == null
+                            ? _t('Send cover request', '送出代課申請')
+                            : _t('Record teacher-arranged cover', '登記自行安排代課'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    _t(
+                      'My active cover records (${myActive.length})',
+                      '我的進行中代課紀錄（${myActive.length}）',
+                    ),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: p.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (myActive.isEmpty)
+                    Text(
+                      _t('No active cover requests.', '目前沒有進行中的代課紀錄。'),
+                      style: TextStyle(fontSize: 12.5, color: p.inkMuted),
+                    )
+                  else
+                    for (final rec in myActive)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: p.surfaceMuted,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${rec.className} · ${rec.period} (${rec.dateIso})',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    rec.hasAssignedCover
+                                        ? _t(
+                                            'Cover: ${rec.assignedCoverName} (by ${rec.assignedByRoleLabel ?? 'Staff'})',
+                                            '代課教師：${rec.assignedCoverName}（由${rec.assignedByRoleLabel ?? '校務'}安排）',
+                                          )
+                                        : _t(
+                                            'Unassigned · waiting for Academic Affairs',
+                                            '尚未指派・等待教務處安排',
+                                          ),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: p.inkSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (rec.assignedCoverUid == myUid &&
+                                rec.status == CoverRequestStatus.assigned)
+                              FilledButton(
+                                key: ValueKey(
+                                  'cover-confirm-btn-${rec.requestKey}',
+                                ),
+                                onPressed: () =>
+                                    svc.confirmCover(rec.requestKey),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: p.teal,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                child: Text(_t('Confirm', '確認接課')),
+                              )
+                            else
+                              AdminV2Pill(
+                                label: rec.status.name.toUpperCase(),
+                                background: rec.isUnassigned
+                                    ? p.amberBg
+                                    : (rec.status ==
+                                            CoverRequestStatus.confirmed
+                                        ? p.greenBg
+                                        : p.blueBg),
+                                foreground: rec.isUnassigned
+                                    ? p.amberInk
+                                    : (rec.status ==
+                                            CoverRequestStatus.confirmed
+                                        ? p.greenInk
+                                        : p.blueInk),
+                                fontSize: 10.5,
+                              ),
+                          ],
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
