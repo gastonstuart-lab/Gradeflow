@@ -1,16 +1,22 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/admin/admin_v2_theme.dart';
+import 'package:gradeflow/components/drive_file_picker_dialog.dart';
 import 'package:gradeflow/models/attendance_followup_models.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
+import 'package:gradeflow/models/school_calendar_models.dart';
 import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/os/surfaces/equipment_surface.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
 import 'package:gradeflow/services/dashboard_preferences_service.dart';
+import 'package:gradeflow/services/google_auth_service.dart';
+import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/services/planner_quick_add_service.dart';
+import 'package:gradeflow/services/school_calendar_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 
 /// InstructOS V2 Administration — Surface 1: My Workspace.
@@ -53,6 +59,8 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
   bool _loadingReminders = true;
   String? _loadedUid;
   String _plannerRange = 'today'; // 'today' | 'week'
+  bool _showSchoolLayer = true;
+  bool _syncingCalendar = false;
   late DateTime _selectedDate;
 
   DateTime get _now => widget.nowOverride ?? DateTime.now();
@@ -236,11 +244,89 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
     return 'Good evening, $firstName.';
   }
 
+  Future<void> _showSyncCalendarDialog(
+    BuildContext context,
+    SchoolCalendarService calSvc,
+  ) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(_t('Sync school semester calendar', '同步全校學期行事曆')),
+        content: Text(
+          _t(
+            'Publish the school\'s semester calendar (.xlsx) from Google Drive or a local file. Once published, all teachers and office staff see the shared School calendar layer automatically.',
+            '從共享 Google 雲端硬碟或本機發佈學期行事曆（.xlsx），發佈後全校教師與行政人員將自動同步學校行事曆圖層。',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: Text(_t('Cancel', '取消')),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.pop(dialogCtx, 'upload'),
+            icon: const Icon(Icons.upload_file_rounded, size: 17),
+            label: Text(_t('Upload .xlsx', '上傳 .xlsx')),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogCtx, 'drive'),
+            icon: const Icon(Icons.cloud_sync_rounded, size: 17),
+            label: Text(_t('Import from Google Drive', '從 Google 雲端匯入')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    setState(() => _syncingCalendar = true);
+    try {
+      if (choice == 'upload') {
+        final picked = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['xlsx'],
+          withData: true,
+        );
+        final file = picked?.files.firstOrNull;
+        if (file?.bytes != null) {
+          await calSvc.parseAndPublishXlsx(
+            bytes: file!.bytes!,
+            fileName: file.name,
+          );
+        }
+      } else if (choice == 'drive') {
+        final driveSvc = GoogleDriveService(
+          authService: Provider.of<GoogleAuthService?>(context, listen: false),
+        );
+        final selected = await showDialog<DriveFile>(
+          context: context,
+          builder: (_) => DriveFilePickerDialog(
+            driveService: driveSvc,
+            allowedExtensions: const ['xlsx'],
+          ),
+        );
+        if (selected != null) {
+          final bytes = selected.mimeType == GoogleDriveService.googleSheetMimeType
+              ? await driveSvc.exportFileBytes(
+                  selected.id,
+                  GoogleDriveService.exportXlsxMimeType,
+                )
+              : await driveSvc.downloadFileBytes(selected.id);
+          await calSvc.parseAndPublishXlsx(
+            bytes: bytes,
+            fileName: selected.name,
+          );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _syncingCalendar = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AdminV2Palette.of(context);
     final attSvc = context.watch<AttendanceFollowUpService>();
     final coverSvc = Provider.of<CoverRequestService?>(context);
+    final calSvc = Provider.of<SchoolCalendarService?>(context);
     final noticeSvc = Provider.of<SchoolNoticeService?>(context);
     final displayName = attSvc.grant?.displayName ??
         Provider.of<AuthService?>(context)?.currentUser?.fullName ??
@@ -267,6 +353,18 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
     final openTasks = tasks.where((e) => e.$2['done'] != true).toList();
     final tasksDueToday = openTasks.where((e) => _parseItemDate(e.$2) == today);
     final eventsToday = events.where((e) => _parseItemDate(e.$2) == today);
+    final publishedCal = calSvc?.published;
+    final schoolEventsToday = _showSchoolLayer && publishedCal != null
+        ? publishedCal.eventsForDay(today)
+        : const <PublishedSchoolEvent>[];
+    final visibleSchoolEvents = _showSchoolLayer && publishedCal != null
+        ? (_plannerRange == 'today'
+            ? publishedCal.eventsForDay(_selectedDate)
+            : publishedCal.eventsInWindow(_selectedDate, 7))
+        : const <PublishedSchoolEvent>[];
+    final schoolMonthDays = _showSchoolLayer && publishedCal != null
+        ? publishedCal.eventDaysInMonth(_selectedDate.year, _selectedDate.month)
+        : const <DateTime>{};
     final visibleEvents = events.where((e) {
       final dt = _parseItemDate(e.$2);
       if (dt == null) return false;
@@ -337,10 +435,13 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 ),
                 AdminV2KpiCard(
                   title: _t('Events today', '今日行程'),
-                  value: '${eventsToday.length}',
-                  subtitle: eventsToday.isEmpty
-                      ? _t('Personal calendar clear', '今日尚無個人行程')
-                      : _t('Personal planner', '來自個人行事曆'),
+                  value: '${eventsToday.length + schoolEventsToday.length}',
+                  subtitle: (eventsToday.isEmpty && schoolEventsToday.isEmpty)
+                      ? _t('Calendar clear', '今日尚無行程')
+                      : _t(
+                          '${eventsToday.length} personal · ${schoolEventsToday.length} school',
+                          '個人 ${eventsToday.length}・校務 ${schoolEventsToday.length}',
+                        ),
                   badgeBg: p.greenBg,
                   badgeColor: p.green,
                   compact: narrow,
@@ -398,7 +499,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               final leftColumn = Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildPlannerCard(p, visibleEvents),
+                  _buildPlannerCard(p, visibleEvents, visibleSchoolEvents),
                   const SizedBox(height: 10),
                   _buildTodoCard(p, tasks),
                 ],
@@ -406,7 +507,14 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               final rightColumn = Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildCalendarCard(p, reminderDays, today),
+                  _buildCalendarCard(
+                    context,
+                    p,
+                    reminderDays,
+                    schoolMonthDays,
+                    today,
+                    calSvc,
+                  ),
                   const SizedBox(height: 10),
                   _buildPriorityOfficeInboxCard(
                     p,
@@ -446,6 +554,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
   Widget _buildPlannerCard(
     AdminV2Palette p,
     List<(int, Map<String, dynamic>)> visibleEvents,
+    List<PublishedSchoolEvent> visibleSchoolEvents,
   ) {
     return AdminV2Card(
       child: Column(
@@ -523,7 +632,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             )
-          else if (visibleEvents.isEmpty)
+          else if (visibleEvents.isEmpty && visibleSchoolEvents.isEmpty)
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -536,8 +645,8 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 children: [
                   Text(
                     _t(
-                      'No personal events scheduled for this view.',
-                      '此區間目前沒有個人行程。',
+                      'No personal or school events scheduled for this view.',
+                      '此區間目前沒有個人或學校行程。',
                     ),
                     style: TextStyle(
                       fontSize: 13,
@@ -548,8 +657,8 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                   const SizedBox(height: 4),
                   Text(
                     _t(
-                      'Use "+ Add event" to save private events to your account. Shared school and department calendar layers will appear here once enabled.',
-                      '點擊「新增行程」即可儲存至您的個人帳號。全校與處室共享行事曆將於授權啟用後同步顯示。',
+                      'Use "+ Add event" for private events, or sync the school semester calendar on the right.',
+                      '點擊「新增行程」儲存私人行程，或從右側同步全校學期行事曆。',
                     ),
                     style: TextStyle(
                       fontSize: 12,
@@ -563,6 +672,45 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
           else
             Column(
               children: [
+                for (final sev in visibleSchoolEvents.take(4)) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.amberBg.withValues(alpha: p.dark ? 0.35 : 0.75),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border(
+                        left: BorderSide(color: p.amber, width: 3.5),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            sev.title,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: p.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _t('Shared school calendar', '全校共享行事曆'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: p.amberInk,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 for (final entry in visibleEvents) ...[
                   Container(
                     margin: const EdgeInsets.only(bottom: 8),
@@ -742,9 +890,12 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
   }
 
   Widget _buildCalendarCard(
+    BuildContext context,
     AdminV2Palette p,
     Set<DateTime> reminderDays,
+    Set<DateTime> schoolMonthDays,
     DateTime today,
+    SchoolCalendarService? calSvc,
   ) {
     final firstOfMonth = DateTime(_selectedDate.year, _selectedDate.month, 1);
     final daysInMonth =
@@ -753,6 +904,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
     final weekdays = widget.zh
         ? const ['一', '二', '三', '四', '五', '六', '日']
         : const ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final hasSchoolCal = calSvc?.hasPublishedCalendar == true;
 
     return AdminV2Card(
       child: Column(
@@ -774,15 +926,35 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _t(
-                        'Personal calendar · shared layers pending',
-                        '個人月曆・共享圖層待啟用',
-                      ),
+                      hasSchoolCal
+                          ? _t(
+                              'My calendar · school layer synced',
+                              '個人月曆・全校行事曆已同步',
+                            )
+                          : _t(
+                              'Personal calendar · sync school layer',
+                              '個人月曆・可同步全校行事曆',
+                            ),
                       style: TextStyle(fontSize: 11.5, color: p.inkMuted),
                     ),
                   ],
                 ),
               ),
+              if (calSvc != null && calSvc.canPublish) ...[
+                IconButton(
+                  key: const ValueKey('workspace-sync-calendar-btn'),
+                  tooltip: _t('Sync school calendar', '同步全校行事曆'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _syncingCalendar
+                      ? null
+                      : () => _showSyncCalendarDialog(context, calSvc),
+                  icon: Icon(
+                    Icons.cloud_sync_outlined,
+                    size: 18,
+                    color: p.teal,
+                  ),
+                ),
+              ],
               OutlinedButton(
                 onPressed: () => setState(() => _selectedDate = today),
                 style: OutlinedButton.styleFrom(
@@ -838,7 +1010,9 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
               final cellDate =
                   DateTime(_selectedDate.year, _selectedDate.month, dayNum);
               final isSelected = cellDate == _selectedDate;
-              final hasDot = reminderDays.contains(cellDate);
+              final hasPersonalDot = reminderDays.contains(cellDate);
+              final hasSchoolDot = schoolMonthDays.contains(cellDate);
+              final hasDot = hasPersonalDot || hasSchoolDot;
               return InkWell(
                 borderRadius: BorderRadius.circular(7),
                 onTap: () => setState(() => _selectedDate = cellDate),
@@ -869,7 +1043,7 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                         height: 3.5,
                         margin: const EdgeInsets.only(top: 1),
                         decoration: BoxDecoration(
-                          color: p.teal,
+                          color: hasSchoolDot ? p.amber : p.teal,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -896,12 +1070,26 @@ class _AdminMyWorkspaceViewState extends State<AdminMyWorkspaceView> {
                 borderColor: p.border,
                 fontSize: 11,
               ),
-              AdminV2Pill(
-                label: _t('School (soon)', '全校（未啟用）'),
-                background: p.surfaceMuted,
-                foreground: p.inkMuted,
-                borderColor: p.border,
-                fontSize: 11,
+              InkWell(
+                key: const ValueKey('workspace-school-layer-toggle'),
+                borderRadius: BorderRadius.circular(999),
+                onTap: () =>
+                    setState(() => _showSchoolLayer = !_showSchoolLayer),
+                child: AdminV2Pill(
+                  label: hasSchoolCal
+                      ? _t('School', '全校')
+                      : _t('School (sync)', '全校（未同步）'),
+                  background: hasSchoolCal && _showSchoolLayer
+                      ? p.amberBg
+                      : p.surfaceMuted,
+                  foreground: hasSchoolCal && _showSchoolLayer
+                      ? p.amberInk
+                      : p.inkMuted,
+                  borderColor: hasSchoolCal && _showSchoolLayer
+                      ? p.amber
+                      : p.border,
+                  fontSize: 11,
+                ),
               ),
             ],
           ),

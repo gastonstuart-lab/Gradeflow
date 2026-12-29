@@ -17,6 +17,7 @@ import 'package:gradeflow/services/pilot_feedback_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/school_calendar_service.dart';
 import 'package:gradeflow/services/school_timetable_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
@@ -110,6 +111,14 @@ class AppProviders extends StatelessWidget {
           create: (_) => SchoolTimetableService(),
           update: (_, auth, service) {
             service ??= SchoolTimetableService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, SchoolCalendarService>(
+          create: (_) => SchoolCalendarService(),
+          update: (_, auth, service) {
+            service ??= SchoolCalendarService();
             service.syncAuth(auth);
             return service;
           },

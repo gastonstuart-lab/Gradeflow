@@ -396,5 +396,14 @@ service cloud.firestore {
         request.resource.data.schoolKey == schoolKey;
       allow delete: if false;
     }
+
+    // Published school-wide semester calendar (synced by Admin/Head Teachers
+    // from shared Google Drive or .xlsx; read-only for all active school staff).
+    match /schools/{schoolKey}/publishedCalendar/{docId} {
+      allow read: if hasActiveSchoolAccess(schoolKey);
+      allow create, update: if hasOfficeAccess(schoolKey) &&
+        request.resource.data.schoolKey == schoolKey;
+      allow delete: if false;
+    }
   }
 }

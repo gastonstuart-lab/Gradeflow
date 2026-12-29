@@ -12,6 +12,7 @@ import 'package:gradeflow/repositories/cover_request_repository.dart';
 import 'package:gradeflow/screens/admin_workspace_screen.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/school_calendar_service.dart';
 import 'package:gradeflow/services/school_timetable_parser.dart';
 import 'package:gradeflow/services/school_timetable_service.dart';
 import 'package:gradeflow/models/cover_request_models.dart';
@@ -288,6 +289,100 @@ void main() {
       attRepo.dispose();
       coverRepo.dispose();
       ttRepo.dispose();
+    },
+  );
+
+  testWidgets(
+    'Admin publishes semester calendar .xlsx and My Workspace renders live School calendar layer',
+    (tester) async {
+      final excel = Excel.createExcel();
+      final sheet = excel['2026'];
+      sheet.appendRow([
+        TextCellValue('Month'),
+        TextCellValue('Week'),
+        TextCellValue('Sun.'),
+        TextCellValue('Mon.'),
+        TextCellValue('Tue.'),
+        TextCellValue('Wed.'),
+        TextCellValue('Thu.'),
+        TextCellValue('Fri.'),
+        TextCellValue('Sat.'),
+        TextCellValue('Date: Event'),
+      ]);
+      sheet.appendRow([
+        TextCellValue('Dec'),
+        TextCellValue('18'),
+        TextCellValue('27'),
+        TextCellValue('28'),
+        TextCellValue('29'),
+        TextCellValue('30'),
+        TextCellValue('31'),
+        TextCellValue('1/1'),
+        TextCellValue('1/2'),
+        TextCellValue('29: Semester Science Exhibition\n30: Grade Submission Deadline'),
+      ]);
+      excel.delete('Sheet1');
+      final calBytes = Uint8List.fromList(excel.encode()!);
+
+      final grants = {'uid_grace': graceGrant, 'uid_claire': claireGrant};
+      final attRepo = InMemoryAttendanceFollowUpRepository(grants: grants);
+      final calRepo = InMemorySchoolCalendarRepository(grants: grants);
+      final attGrace = AttendanceFollowUpService(
+        repository: attRepo,
+        useCloudBackend: true,
+      );
+      final calGrace = SchoolCalendarService(
+        repository: calRepo,
+        useCloudBackend: true,
+      );
+      final osCtrl = GradeFlowOSController();
+
+      await tester.runAsync(() async {
+        await attGrace.bindForUid('uid_grace');
+        await calGrace.bindForUid('uid_grace');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final published = await calGrace.parseAndPublishXlsx(
+          bytes: calBytes,
+          fileName: '2026-F Calendar.xlsx',
+        );
+        expect(published, isNotNull);
+        expect(published!.events.length, 2);
+      });
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AttendanceFollowUpService>.value(
+              value: attGrace,
+            ),
+            ChangeNotifierProvider<SchoolCalendarService>.value(
+              value: calGrace,
+            ),
+            ChangeNotifierProvider<GradeFlowOSController>.value(value: osCtrl),
+          ],
+          child: MaterialApp(
+            home: AdminWorkspaceScreen(
+              initialTab: 'workspace',
+              nowOverride: DateTime(2026, 12, 29, 14, 15),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Semester Science Exhibition'), findsOneWidget);
+      expect(find.text('Shared school calendar'), findsOneWidget);
+
+      attGrace.dispose();
+      calGrace.dispose();
+      osCtrl.dispose();
+      attRepo.dispose();
+      calRepo.dispose();
     },
   );
 }
