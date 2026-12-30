@@ -131,7 +131,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
       _activeSidebarKey = sidebarKey ?? tab;
     });
     if (_scaffoldKey.currentState?.isDrawerOpen == true) {
-      Navigator.of(context).pop();
+      _scaffoldKey.currentState?.closeDrawer();
     }
   }
 
@@ -580,7 +580,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
               IconButton(
                 key: const ValueKey('admin-drawer-close-btn'),
                 tooltip: _t('Close navigation', '關閉導覽'),
-                onPressed: () => Navigator.of(context).maybePop(),
+                onPressed: () => _scaffoldKey.currentState?.closeDrawer(),
                 icon: Icon(Icons.close_rounded, color: p.inkSecondary, size: 20),
               ),
             ],
@@ -634,7 +634,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
                     children: [
                       Flexible(
                         child: Text(
-                          label,
+                          _t('Office: $label', '處室：$label'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

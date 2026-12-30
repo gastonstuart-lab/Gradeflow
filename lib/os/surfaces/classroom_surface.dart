@@ -1015,6 +1015,17 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   () => _openClassroomGroupsDialog(students)),
               action(Icons.poll_outlined, 'Quick poll',
                   _openClassroomPollDialog),
+              action(
+                Icons.celebration_rounded,
+                'Activities Centre',
+                () {
+                  setState(() => _toolsOpen = false);
+                  context
+                      .read<GradeFlowOSController>()
+                      .setSurface(OSSurface.teach, classId: widget.classId);
+                  context.go('${AppRoutes.osTeach}?tool=activities');
+                },
+              ),
               action(Icons.grid_on_outlined, 'Full gradebook',
                   () => context.go(AppRoutes.osClassGradebook(widget.classId))),
               action(Icons.date_range_outlined, 'Academic calendar & cycle',

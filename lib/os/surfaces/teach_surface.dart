@@ -83,16 +83,30 @@ class _TeachSurfaceState extends State<TeachSurface> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final activeClassId =
+    final osActiveClassId =
         Provider.of<GradeFlowOSController>(context).activeClassId;
+    final classService = Provider.of<ClassService?>(context);
+    final fallbackClassId =
+        classService != null && classService.activeClasses.isNotEmpty
+            ? classService.activeClasses.first.classId
+            : null;
+    final activeClassId =
+        (osActiveClassId != null && osActiveClassId.trim().isNotEmpty)
+            ? osActiveClassId
+            : fallbackClassId;
     final owner = context.watch<AuthService?>()?.currentUser?.userId;
-    if (_observedClassId == activeClassId && _observedOwner == owner) return;
+    if (_observedClassId == activeClassId && _observedOwner == owner) {
+      if (activeClassId == null) {
+        _loadingContext = classService?.isLoading == true;
+      }
+      return;
+    }
     _observedClassId = activeClassId;
     _observedOwner = owner;
     _activities?.dispose();
     _activities = null;
     if (activeClassId == null || activeClassId.trim().isEmpty) {
-      _loadingContext = false;
+      _loadingContext = classService?.isLoading == true;
       _contextError = null;
       _activeClass = null;
       _roster = const <Student>[];
