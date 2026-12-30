@@ -628,18 +628,39 @@ class _CoverHandoverWorkspaceState extends State<CoverHandoverWorkspace> {
     final code = (presetStudentCode ?? '').trim().isNotEmpty
         ? presetStudentCode!.trim()
         : name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
-    await attSvc.recordLessonAttendance(
-      classId: record.classId,
-      className: record.className,
-      studentCode: code,
-      studentDisplayName: name,
-      dateIso: record.dateIso,
-      period: record.period,
-      status: _reportStatus,
-      classTeacherUid: record.requestedByUid,
-      coverRequestKey: record.requestKey,
-    );
+    AttendanceFollowUpRecord? saved;
+    Object? failure;
+    try {
+      saved = await attSvc.recordLessonAttendance(
+        classId: record.classId,
+        className: record.className,
+        studentCode: code,
+        studentDisplayName: name,
+        dateIso: record.dateIso,
+        period: record.period,
+        status: _reportStatus,
+        classTeacherUid: record.requestedByUid,
+        coverRequestKey: record.requestKey,
+      );
+    } catch (err) {
+      failure = err;
+    }
     if (!mounted) return;
+    if (saved == null || failure != null) {
+      setState(() {
+        _reportingAttendance = false;
+        _statusMessage = failure != null
+            ? _t(
+                'Could not report attendance: $failure',
+                '無法回報出缺席：$failure',
+              )
+            : _t(
+                'Could not report attendance. Check your school access and try again.',
+                '無法回報出缺席，請確認權限後再試一次。',
+              );
+      });
+      return;
+    }
     _studentNameCtrl.clear();
     setState(() {
       _reportingAttendance = false;

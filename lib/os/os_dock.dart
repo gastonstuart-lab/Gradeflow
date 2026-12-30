@@ -47,14 +47,16 @@ class OSDock extends StatelessWidget {
       isPhone: isPhone,
     );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: OSRadius.pillBr,
-        boxShadow: WorkspaceChrome.panelShadow(
-          context,
-          emphasis: dark ? 1.55 : 1.2,
+    return Material(
+      type: MaterialType.transparency,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: OSRadius.pillBr,
+          boxShadow: WorkspaceChrome.panelShadow(
+            context,
+            emphasis: dark ? 1.55 : 1.2,
+          ),
         ),
-      ),
       child: ClipRRect(
         borderRadius: OSRadius.pillBr,
         child: BackdropFilter(
@@ -120,6 +122,7 @@ class OSDock extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -1454,7 +1454,7 @@ class _PlannerDashboardView extends StatelessWidget {
           periods.add((start: start, end: end));
         }
       }
-    } on FormatException { /* Keep older incomplete timetables available for reimport. */ }
+    } catch (_) { /* Keep older or malformed timetables available for reimport. */ }
     final matchedLesson = lessons.firstOrNull;
     final equipmentButton = syntheticPreview == null && EquipmentSurface.routeAvailable
         ? TextButton.icon(
