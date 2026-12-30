@@ -219,10 +219,12 @@ class _ShelfState extends State<_Shelf> {
                               child: PersonalLinkSymbol(x)),
                           SizedBox(height: widget.compact ? 5 : 8),
                           Text(x.name,
-                              maxLines: 1,
+                              maxLines: 2,
+                              textAlign: TextAlign.center,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                   fontSize: 12,
+                                  height: 1.15,
                                   color: enabled
                                       ? colors.onSurface
                                       : colors.onSurfaceVariant))
@@ -379,7 +381,7 @@ class _ShelfState extends State<_Shelf> {
                   icon: const Icon(Icons.chevron_left, size: 18)),
               Expanded(
                   child: SizedBox(
-                      height: widget.compact ? 78 : 95,
+                      height: widget.compact ? 92 : 108,
                       child: ScrollConfiguration(
                           behavior: ScrollConfiguration.of(context)
                               .copyWith(scrollbars: false),
@@ -393,7 +395,7 @@ class _ShelfState extends State<_Shelf> {
                               itemBuilder: (context, i) {
                                 final x = pinned[i];
                                 Widget item = SizedBox(
-                                    width: 80,
+                                    width: 92,
                                     child: tile(x,
                                         selecting: editing,
                                         selected: selected == x.id && editing,
@@ -428,7 +430,7 @@ class _ShelfState extends State<_Shelf> {
                                                   borderRadius:
                                                       BorderRadius.circular(14),
                                                   child: SizedBox(
-                                                      width: 80,
+                                                      width: 92,
                                                       child: tile(x))),
                                               childWhenDragging: Opacity(
                                                   opacity: .25,
@@ -444,7 +446,7 @@ class _ShelfState extends State<_Shelf> {
                   icon: const Icon(Icons.chevron_right, size: 18))
             ]),
             LayoutBuilder(builder: (context, size) {
-              final needed = pinned.length * 88.0 > size.maxWidth - 64;
+              final needed = pinned.length * 100.0 > size.maxWidth - 64;
               if (!needed) return const SizedBox.shrink();
               return AnimatedBuilder(
                   animation: scroll,

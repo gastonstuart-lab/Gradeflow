@@ -251,27 +251,33 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
         _t('Office Staff', '行政人員');
     final canSwitchTeacher = _canSwitchToTeacherWorkspace(attSvc, classSvc);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isDesktop = constraints.maxWidth >= 900;
-        final sidebar = _buildSidebar(
-          context,
-          p,
-          attSvc: attSvc,
-          coverSvc: coverSvc,
-          canSwitchTeacher: canSwitchTeacher,
-        );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktop = constraints.maxWidth >= 900;
+            final sidebar = _buildSidebar(
+              context,
+              p,
+              attSvc: attSvc,
+              coverSvc: coverSvc,
+              canSwitchTeacher: canSwitchTeacher,
+              isDrawer: !isDesktop,
+            );
 
-        return Scaffold(
-          key: _scaffoldKey,
-          backgroundColor: p.canvasBottom,
-          drawer: isDesktop
-              ? null
-              : Drawer(
-                  backgroundColor: p.sidebarBg,
-                  width: 264,
-                  child: SafeArea(child: sidebar),
-                ),
+            return Scaffold(
+              key: _scaffoldKey,
+              backgroundColor: p.canvasBottom,
+              drawer: isDesktop
+                  ? null
+                  : Drawer(
+                      backgroundColor: p.sidebarBg,
+                      width: 264,
+                      child: SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                          child: sidebar,
+                        ),
+                      ),
+                    ),
           body: Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -532,6 +538,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     required AttendanceFollowUpService attSvc,
     required CoverRequestService? coverSvc,
     required bool canSwitchTeacher,
+    bool isDrawer = false,
   }) {
     final openAttCount = attSvc.openFollowUpCount;
     final openCoverCount = coverSvc?.unassignedCount ?? 0;
@@ -541,6 +548,111 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (isDrawer) ...[
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: p.ink,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
+                  Icons.layers_rounded,
+                  color: Colors.white,
+                  size: 16,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'InstructOS',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: p.ink,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('admin-drawer-close-btn'),
+                tooltip: _t('Close navigation', '關閉導覽'),
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: Icon(Icons.close_rounded, color: p.inkSecondary, size: 20),
+              ),
+            ],
+          ),
+          Builder(builder: (context) {
+            final scopes = attSvc.grant?.effectiveOfficeScopes ??
+                const [OfficeScopes.academicAffairs];
+            if (scopes.length <= 1) return const SizedBox.shrink();
+            final currentScope = (_selectedOfficeScope != null &&
+                    scopes.contains(_selectedOfficeScope))
+                ? _selectedOfficeScope!
+                : scopes.first;
+            final label = OfficeScopes.label(currentScope, zh: _effectiveZh);
+            return Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 10),
+              child: MenuAnchor(
+                key: const ValueKey('admin-drawer-office-switcher-anchor'),
+                menuChildren: [
+                  for (final s in scopes)
+                    MenuItemButton(
+                      leadingIcon: s == currentScope
+                          ? Icon(Icons.check_rounded, size: 16, color: p.teal)
+                          : const SizedBox(width: 16),
+                      onPressed: () {
+                        setState(() => _selectedOfficeScope = s);
+                        _selectTab(_tabForOfficeScope(s));
+                      },
+                      child: Text(OfficeScopes.label(s, zh: _effectiveZh)),
+                    ),
+                ],
+                builder: (context, menuController, child) => OutlinedButton(
+                  key: const ValueKey('admin-drawer-office-switcher'),
+                  onPressed: () {
+                    if (menuController.isOpen) {
+                      menuController.close();
+                    } else {
+                      menuController.open();
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(36),
+                    backgroundColor: p.tealSoft,
+                    foregroundColor: p.tealInk,
+                    side: BorderSide(color: p.teal.withValues(alpha: 0.25)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const Icon(Icons.arrow_drop_down_rounded, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+          Divider(height: 1, color: p.border),
+          const SizedBox(height: 10),
+        ],
         Expanded(
           child: SingleChildScrollView(
             child: Column(
@@ -902,7 +1014,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     if (EquipmentSurface.routeAvailable) {
       return const ClipRect(
         key: ValueKey('admin-equipment-embedded'),
-        child: EquipmentSurface(),
+        child: EquipmentSurface(embedded: true),
       );
     }
     final hasRouter = GoRouter.maybeOf(context) != null;

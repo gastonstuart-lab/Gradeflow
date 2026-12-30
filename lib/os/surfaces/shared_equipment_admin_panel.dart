@@ -17,10 +17,12 @@ class SharedEquipmentAdminPanel extends StatefulWidget {
     super.key,
     required this.gateway,
     required this.initialDate,
+    this.embedded = false,
   });
 
   final IsolatedEquipmentBookingAdapter gateway;
   final String initialDate;
+  final bool embedded;
 
   @override
   State<SharedEquipmentAdminPanel> createState() =>
@@ -39,6 +41,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   String? categoryFilter;
   String? statusFilter;
   Timer? inventorySearchDebounce;
+  bool _showingOverview = false;
 
   void scheduleInventorySearch(String value) {
     inventorySearchDebounce?.cancel();
@@ -153,6 +156,10 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Future<void> openOverview() async {
     if (busy || pending != null) return;
+    if (widget.embedded) {
+      setState(() => _showingOverview = true);
+      return;
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => SharedEquipmentAdminOverview(
@@ -373,6 +380,17 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   @override
   Widget build(BuildContext context) {
+    if (_showingOverview) {
+      return SharedEquipmentAdminOverview(
+        gateway: widget.gateway,
+        initialDate: widget.initialDate,
+        embedded: true,
+        onBack: () {
+          setState(() => _showingOverview = false);
+          unawaited(refresh());
+        },
+      );
+    }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final ambient = equipmentShowsWorkspaceWallpaper(context);
     final current = inventory;

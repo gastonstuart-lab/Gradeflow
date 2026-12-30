@@ -5851,7 +5851,7 @@ class _HomeStagePanel extends StatelessWidget {
                       _StageStatusChip(
                         text: classCount == 0
                             ? 'No active classes'
-                            : '$classCount active classes',
+                            : '$classCount ${classCount == 1 ? 'active class' : 'active classes'}',
                       ),
                     ],
                   ),

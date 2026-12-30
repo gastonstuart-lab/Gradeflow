@@ -1226,6 +1226,17 @@ class _AdminAcademicAffairsViewState extends State<AdminAcademicAffairsView> {
                 background: selected.isUnassigned ? p.amberBg : p.greenBg,
                 foreground: selected.isUnassigned ? p.amberInk : p.greenInk,
               ),
+              if (selected.isUnassigned &&
+                  (selected.lastDeclinedByName?.trim().isNotEmpty ?? false))
+                AdminV2Pill(
+                  key: const ValueKey('admin-cover-declined-pill'),
+                  label: _t(
+                    'Declined by ${selected.lastDeclinedByName!.trim()}',
+                    '${selected.lastDeclinedByName!.trim()} 已婉拒',
+                  ),
+                  background: p.dangerBg,
+                  foreground: p.dangerInk,
+                ),
             ],
           ),
           if (coverSvc.error != null) ...[

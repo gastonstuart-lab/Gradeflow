@@ -289,7 +289,7 @@ class OSTeacherPulseWidget extends StatelessWidget {
           Text(
             classes.isEmpty
                 ? 'Your day is clear'
-                : '${classes.length} active classes are ready',
+                : '${classes.length} ${classes.length == 1 ? 'active class is' : 'active classes are'} ready',
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w700,

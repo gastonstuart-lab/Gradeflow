@@ -358,7 +358,7 @@ class _ClassDirectoryDashboardState extends State<ClassDirectoryDashboard> {
               else
                 title,
               if (!phone || classes.isNotEmpty)
-              Text(classes.length.toString() + ' active classes · ' + semester,
+              Text('${classes.length} ${classes.length == 1 ? 'active class' : 'active classes'} · $semester',
                 style: const TextStyle(color: Color(0xffD7E8F4), fontSize: 12)),
             ])),
           IconButton(

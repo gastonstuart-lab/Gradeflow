@@ -38,12 +38,14 @@ class EquipmentSurface extends StatefulWidget {
     this.initialDate,
     this.initialPeriod,
     this.initialClassId,
+    this.embedded = false,
     this.allowPreviewForTest = false,
   });
 
   final DateTime? initialDate;
   final int? initialPeriod;
   final String? initialClassId;
+  final bool embedded;
   @visibleForTesting
   final bool allowPreviewForTest;
 
@@ -269,13 +271,19 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     }
     if (EquipmentStagingSafety.enabled || EquipmentLiveSafety.enabled) {
       return AuthenticatedEquipmentStaging(
-          date: widget.initialDate == null ? null : _dateKey,
-          period: _selectedPeriod,
-          initialClassId: _selectedClassId);
+        date: widget.initialDate == null ? null : _dateKey,
+        period: _selectedPeriod,
+        initialClassId: _selectedClassId,
+        embedded: widget.embedded,
+      );
     }
     if (localEquipmentPilot) {
-      return SharedEquipmentPilot(date: _dateKey, period: _selectedPeriod,
-          initialClassId: _selectedClassId);
+      return SharedEquipmentPilot(
+        date: _dateKey,
+        period: _selectedPeriod,
+        initialClassId: _selectedClassId,
+        embedded: widget.embedded,
+      );
     }
     final phone = MediaQuery.sizeOf(context).width < 680;
     final auth = context.watch<AuthService>();

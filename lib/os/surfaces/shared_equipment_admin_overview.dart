@@ -9,10 +9,14 @@ class SharedEquipmentAdminOverview extends StatefulWidget {
     super.key,
     required this.gateway,
     required this.initialDate,
+    this.embedded = false,
+    this.onBack,
   });
 
   final IsolatedEquipmentBookingAdapter gateway;
   final String initialDate;
+  final bool embedded;
+  final VoidCallback? onBack;
 
   @override
   State<SharedEquipmentAdminOverview> createState() =>
@@ -67,27 +71,35 @@ class _SharedEquipmentAdminOverviewState
         ? 0
         : current.outstanding.where((h) => h.overdue).length;
 
-    return Scaffold(
-      backgroundColor: equipmentScaffoldColor(context, dark),
-      appBar: AppBar(
-        toolbarHeight: 52,
-        backgroundColor: equipmentChromeColor(context, dark),
-        surfaceTintColor: Colors.transparent,
-        foregroundColor: OSColors.text(dark),
-        elevation: 0,
-        title: const Text(
-          'Equipment overview',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+    final contentColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.embedded) ...[
+          Row(
+            children: [
+              TextButton.icon(
+                key: const ValueKey('equipment-overview-back-btn'),
+                onPressed: widget.onBack,
+                icon: const Icon(Icons.arrow_back, size: 18),
+                label: const Text('Back to inventory'),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Equipment overview',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                    color: OSColors.text(dark),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
               equipmentCard(
                 dark: dark,
                 frosted: ambient,
@@ -325,7 +337,27 @@ class _SharedEquipmentAdminOverviewState
                 ),
               ],
               ],
-            ),
+    );
+    if (widget.embedded) return contentColumn;
+    return Scaffold(
+      backgroundColor: equipmentScaffoldColor(context, dark),
+      appBar: AppBar(
+        toolbarHeight: 52,
+        backgroundColor: equipmentChromeColor(context, dark),
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: OSColors.text(dark),
+        elevation: 0,
+        title: const Text(
+          'Equipment overview',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: contentColumn,
           ),
         ),
       ),
