@@ -194,7 +194,10 @@ class _CollapsibleShelfState extends State<_CollapsibleShelf> {
   Widget build(BuildContext context) => SizedBox(
         height: _expanded ? 145 : 50,
         child: TextButton(
-          onPressed: () => setState(() => _expanded = !_expanded),
+          onPressed: () => setState(() {
+            _expanded = !_expanded;
+            HomeShelfCollapseNotification(!_expanded).dispatch(context);
+          }),
           child: const Text('Toggle shortcuts'),
         ),
       );

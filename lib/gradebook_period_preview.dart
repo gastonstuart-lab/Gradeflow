@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'components/period_participation_dialog.dart';
 import 'models/class.dart';
 import 'models/student.dart';
@@ -25,7 +24,6 @@ import 'theme.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   RendererBinding.instance.ensureSemantics();
-  GoogleFonts.config.allowRuntimeFetching = false;
   runApp(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: lightTheme,

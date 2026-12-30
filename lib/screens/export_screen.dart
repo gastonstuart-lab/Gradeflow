@@ -2066,7 +2066,7 @@ class _ExportScreenState extends State<ExportScreen> {
             'This class is not available anymore. Open Classes and choose another class to export.',
         actions: [
           FilledButton.icon(
-            onPressed: () => context.go(AppRoutes.classes),
+            onPressed: () => context.go(AppRoutes.osClasses),
             icon: const Icon(Icons.class_outlined),
             label: const Text('Open classes'),
             style: WorkspaceButtonStyles.filled(context),

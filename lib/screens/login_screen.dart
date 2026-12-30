@@ -6,6 +6,7 @@ import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/config/instructos_branding.dart';
 import 'package:gradeflow/config/instructos_design.dart';
 import 'package:gradeflow/providers/app_providers.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/demo_data_service.dart';
@@ -59,10 +60,24 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String _postAuthDestination() {
     final state = GoRouterState.of(context);
-    return AppRouter.postAuthDestination(state.uri.queryParameters['from']);
+    final isOffice = Provider.of<AttendanceFollowUpService?>(
+          context,
+          listen: false,
+        )?.canAccessOfficeView ==
+        true;
+    return AppRouter.postAuthDestination(
+      state.uri.queryParameters['from'],
+      isOfficeUser: isOffice,
+    );
   }
 
   void _completeAuthNavigation() {
+    final auth = Provider.of<AuthService?>(context, listen: false);
+    final attSvc =
+        Provider.of<AttendanceFollowUpService?>(context, listen: false);
+    if (attSvc != null && !attSvc.isGrantResolvedFor(auth?.currentUser?.userId)) {
+      return;
+    }
     context.go(_postAuthDestination());
   }
 
@@ -75,8 +90,23 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     final authService = context.read<AuthService>();
+    final attendanceService = Provider.of<AttendanceFollowUpService?>(
+      context,
+      listen: false,
+    );
     final success = await authService.login(
         _emailController.text, _passwordController.text);
+
+    if (success && attendanceService != null) {
+      final uid = authService.currentUser?.userId;
+      if (uid != null && uid.isNotEmpty) {
+        try {
+          await attendanceService
+              .bindForUid(uid)
+              .timeout(const Duration(seconds: 4));
+        } catch (_) {}
+      }
+    }
 
     if (mounted) {
       setState(() => _isLoading = false);
@@ -443,8 +473,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
+    final attSvc = Provider.of<AttendanceFollowUpService?>(context);
     final router = GoRouter.of(context);
-    if (auth.isAuthenticated)
+    final grantResolved =
+        attSvc == null || attSvc.isGrantResolvedFor(auth.currentUser?.userId);
+    if (auth.isAuthenticated && grantResolved)
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) router.go(_postAuthDestination());
       });

@@ -1039,7 +1039,7 @@ class _SchoolNoticesWorkspaceState extends State<SchoolNoticesWorkspace> {
 
           // Footer action bar
           Container(
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: p.line)),
             ),

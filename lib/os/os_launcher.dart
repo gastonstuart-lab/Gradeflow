@@ -86,6 +86,30 @@ class _OSLauncherState extends State<OSLauncher> {
             canPin: true),
       _LauncherEntry(
         const QuickNavigatorDestination(
+          id: 'activities',
+          label: 'Activities',
+          subtitle: 'Name wheel, teams & races',
+          icon: Icons.celebration_rounded,
+          route: '${AppRoutes.osTeach}?tool=activities',
+        ),
+        'Teach',
+        () {
+          final router = GoRouter.maybeOf(context);
+          if (router == null) return;
+          final activeId = controller.activeClassId ??
+              Provider.of<ClassService?>(context, listen: false)
+                  ?.activeClasses
+                  .firstOrNull
+                  ?.classId;
+          widget.onClose();
+          if (activeId != null && activeId.trim().isNotEmpty) {
+            controller.setSurface(OSSurface.teach, classId: activeId);
+          }
+          router.go('${AppRoutes.osTeach}?tool=activities');
+        },
+      ),
+      _LauncherEntry(
+        const QuickNavigatorDestination(
           id: 'assistant',
           label: 'Assistant',
           subtitle: 'Ask InstructOS',

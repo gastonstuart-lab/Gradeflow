@@ -15,10 +15,12 @@ class AuthenticatedEquipmentStaging extends StatelessWidget {
     required this.date,
     required this.period,
     this.initialClassId,
+    this.embedded = false,
   });
 
   final String? date, initialClassId;
   final int period;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +64,7 @@ class AuthenticatedEquipmentStaging extends StatelessWidget {
           date: date,
           period: period,
           initialClassId: initialClassId,
+          embedded: embedded,
         );
       },
     );
@@ -75,11 +78,13 @@ class _EquipmentSessionView extends StatefulWidget {
     required this.date,
     required this.period,
     this.initialClassId,
+    this.embedded = false,
   });
 
   final String uid;
   final String? date, initialClassId;
   final int period;
+  final bool embedded;
 
   @override
   State<_EquipmentSessionView> createState() => _EquipmentSessionViewState();
@@ -190,6 +195,7 @@ class _EquipmentSessionViewState extends State<_EquipmentSessionView> {
                 initialClassId: widget.initialClassId,
                 authenticatedGateway: value.gateway,
                 authenticatedAdministrator: selected,
+                embedded: widget.embedded,
               ),
             ),
           ],

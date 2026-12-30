@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/components/pdf_web_viewer.dart';
+import 'package:gradeflow/models/cover_request_models.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
 import 'package:gradeflow/models/class.dart';
@@ -35,6 +37,8 @@ Future<CoverHandoverDialogResult?> showCoverHandoverDialog(
   required SeatingLayout? layout,
   CoverHandover? existing,
   ExportService? exportService,
+  String? teacherName,
+  Future<CoverRequestRecord?> Function(CoverHandover draft)? onSyncBeforePdf,
 }) {
   return showDialog<CoverHandoverDialogResult>(
     context: context,
@@ -46,6 +50,8 @@ Future<CoverHandoverDialogResult?> showCoverHandoverDialog(
       layout: layout,
       existing: existing,
       exportService: exportService ?? ExportService(),
+      teacherName: teacherName,
+      onSyncBeforePdf: onSyncBeforePdf,
     ),
   );
 }
@@ -59,6 +65,8 @@ class _CoverHandoverDialog extends StatefulWidget {
     required this.layout,
     required this.existing,
     required this.exportService,
+    this.teacherName,
+    this.onSyncBeforePdf,
   });
 
   final Class classItem;
@@ -68,6 +76,9 @@ class _CoverHandoverDialog extends StatefulWidget {
   final SeatingLayout? layout;
   final CoverHandover? existing;
   final ExportService exportService;
+  final String? teacherName;
+  final Future<CoverRequestRecord?> Function(CoverHandover draft)?
+      onSyncBeforePdf;
 
   @override
   State<_CoverHandoverDialog> createState() => _CoverHandoverDialogState();
@@ -171,20 +182,57 @@ class _CoverHandoverDialogState extends State<_CoverHandoverDialog> {
     });
     try {
       final draft = _buildDraft();
-      final bytes =
-          await widget.exportService.generateEditableSubstituteHandoverPdf(
-        classItem: widget.classItem,
-        students: widget.students,
+      CoverRequestRecord? syncedRecord;
+      if (widget.onSyncBeforePdf != null) {
+        syncedRecord = await widget.onSyncBeforePdf!(draft);
+      }
+      final seatingSnap = buildCoverSeatingSnapshot(
         layout: widget.layout,
-        coverTeacher: draft.coverTeacher,
-        lessonDate: _formattedDate,
-        periods: draft.formattedPeriodSummary,
-        topic: draft.topic,
-        lessonPlan: draft.lessonPlan,
-        materials: draft.materials,
-        feedback: draft.feedback,
-        statusLabel: draft.status.label,
+        students: widget.students,
       );
+      final reqKey = canonicalCoverRequestKey(
+        classId: widget.classItem.classId,
+        dateIso: _dateIso,
+        period: draft.formattedPeriodSummary,
+      );
+      final unifiedRecord = syncedRecord ??
+          CoverRequestRecord(
+            requestKey: reqKey,
+            schoolKey: 'planner',
+            classId: widget.classItem.classId,
+            className: widget.classItem.className,
+            dateIso: _dateIso,
+            period: draft.formattedPeriodSummary,
+            requestedByUid: 'teacher',
+            requestedByName: (widget.teacherName ?? '').trim().isNotEmpty
+                ? widget.teacherName!.trim()
+                : 'Class Teacher',
+            reason: draft.status == CoverStatus.agreed
+                ? 'Teacher-arranged cover'
+                : 'Cover requested',
+            handoverSummary: draft.topic.trim().isNotEmpty
+                ? draft.topic.trim()
+                : draft.lessonPlan.trim(),
+            lessonGoal: [
+              if (draft.topic.trim().isNotEmpty) draft.topic.trim(),
+              if (draft.lessonPlan.trim().isNotEmpty) draft.lessonPlan.trim(),
+            ].join('\n'),
+            booksAndMaterials: draft.materials.trim(),
+            essentialNotes: draft.feedback.trim(),
+            seatingSnapshot: seatingSnap,
+            assignedCoverUid:
+                draft.coverTeacher.trim().isNotEmpty ? 'colleague' : null,
+            assignedCoverName: draft.coverTeacher.trim().isNotEmpty
+                ? draft.coverTeacher.trim()
+                : null,
+            status: draft.coverTeacher.trim().isNotEmpty
+                ? CoverRequestStatus.assigned
+                : CoverRequestStatus.unassigned,
+            revision: 1,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          );
+      final bytes = await generateCoverHandoverA4Pdf(unifiedRecord);
       if (!mounted) return;
       final filename =
           '${_safeFileSlug(widget.classItem.className)}_${_dateIso}_cover_handover.pdf';

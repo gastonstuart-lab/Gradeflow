@@ -41,6 +41,52 @@ class StaffSpaceService extends ChangeNotifier {
   String? get error => _error;
   NoticeAccessGrant? get grant => _grant;
   bool get hasAccess => _grant != null;
+  bool get canPublishDocuments {
+    final g = _grant;
+    return g != null &&
+        (g.role == NoticeStaffRole.admin ||
+            g.role == NoticeStaffRole.deptLead);
+  }
+
+  Future<CanonicalStaffDocument?> publishDocumentPdf({
+    required String docId,
+    required String title,
+    required String summary,
+    required String fileName,
+    required Uint8List pdfBytes,
+    required List<String> audienceIds,
+    List<String> spaceIds = const [],
+    List<String> classIds = const [],
+  }) async {
+    final g = _grant;
+    if (g == null || !canPublishDocuments) {
+      _error = 'Only active school admins or department leads may publish PDFs.';
+      notifyListeners();
+      return null;
+    }
+    try {
+      final doc = await _repository.publishDocumentPdf(
+        grant: g,
+        docId: docId,
+        title: title,
+        summary: summary,
+        fileName: fileName,
+        pdfBytes: pdfBytes,
+        audienceIds: audienceIds,
+        spaceIds: spaceIds,
+        classIds: classIds,
+      );
+      if (!_documents.any((d) => d.docId == doc.docId)) {
+        _documents = [doc, ..._documents];
+        notifyListeners();
+      }
+      return doc;
+    } catch (err) {
+      _error = err.toString();
+      notifyListeners();
+      return null;
+    }
+  }
   List<StaffSpace> get spaces => _spaces;
   String? get selectedSpaceId => _selectedSpaceId;
   List<StaffSpaceMessage> get selectedMessages => _selectedMessages;
@@ -173,11 +219,18 @@ class StaffSpaceService extends ChangeNotifier {
           notifyListeners();
         },
       );
-      _docsSub = _repository.watchDocuments(grant: grant).listen((docs) {
-        if (gen != _generation) return;
-        _documents = docs;
-        notifyListeners();
-      });
+      _docsSub = _repository.watchDocuments(grant: grant).listen(
+        (docs) {
+          if (gen != _generation) return;
+          _documents = docs;
+          notifyListeners();
+        },
+        onError: (Object err) {
+          if (gen != _generation) return;
+          _error = err.toString();
+          notifyListeners();
+        },
+      );
     } catch (err) {
       if (gen != _generation) return;
       _error = err.toString();
@@ -196,11 +249,18 @@ class StaffSpaceService extends ChangeNotifier {
     final gen = _generation;
     _messagesSub = _repository
         .watchMessages(schoolKey: g.schoolKey, spaceId: spaceId)
-        .listen((messages) {
-      if (gen != _generation) return;
-      _selectedMessages = messages;
-      notifyListeners();
-    });
+        .listen(
+      (messages) {
+        if (gen != _generation) return;
+        _selectedMessages = messages;
+        notifyListeners();
+      },
+      onError: (Object err) {
+        if (gen != _generation) return;
+        _error = err.toString();
+        notifyListeners();
+      },
+    );
     notifyListeners();
   }
 

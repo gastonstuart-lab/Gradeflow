@@ -94,7 +94,7 @@ class _GradebookParticipationDialogState
       children: [
         Text(period.label, style: Theme.of(context).textTheme.titleMedium),
         const Text('Record or undo changes from the classroom seat. '
-            'These beta marks are separate from existing grade totals.'),
+            'Saved classroom participation lessons feed directly into the active period Participation category.'),
         for (final (index, lesson) in lessons.indexed) ...[
           const Divider(),
           Text('Lesson ${index + 1} · '

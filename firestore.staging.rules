@@ -56,6 +56,16 @@ service cloud.firestore {
       );
     }
 
+    function hasOfficeScope(schoolKey, scope) {
+      return hasOfficeAccess(schoolKey) && (
+        !('officeScopes' in commAccessData()) ||
+        (commAccessData().officeScopes is list && (
+          scope in commAccessData().officeScopes ||
+          'leadership' in commAccessData().officeScopes
+        ))
+      );
+    }
+
     // Display identity comes from provisioning; message ordering uses commit
     // time, never a client-supplied name, role assertion or clock.
     function hasTrustedMessageMetadata() {
@@ -89,12 +99,36 @@ service cloud.firestore {
       return /databases/$(database)/documents/schools/$(schoolKey)/attendanceRecords/$(recordKey);
     }
 
-    function isReportingTeacherOrOffice(schoolKey, recordKey) {
+    function coverRequestPath(schoolKey, requestKey) {
+      return /databases/$(database)/documents/schools/$(schoolKey)/coverRequests/$(requestKey);
+    }
+
+    function isRecordStakeholder(schoolKey, recordKey) {
       return hasOfficeAccess(schoolKey) || (
         hasActiveSchoolAccess(schoolKey) &&
-        exists(attendanceRecordPath(schoolKey, recordKey)) &&
-        get(attendanceRecordPath(schoolKey, recordKey)).data.reportedByUid == request.auth.uid
+        exists(attendanceRecordPath(schoolKey, recordKey)) && (
+          get(attendanceRecordPath(schoolKey, recordKey)).data.reportedByUid == request.auth.uid ||
+          get(attendanceRecordPath(schoolKey, recordKey)).data.classTeacherUid == request.auth.uid
+        )
       );
+    }
+
+    function isValidCoverAssignmentIfSet(schoolKey, data) {
+      return !('assignedCoverUid' in data) || (
+        data.assignedCoverUid is string &&
+        isActiveMemberInSchool(schoolKey, data.assignedCoverUid) &&
+        data.assignedByUid == request.auth.uid
+      );
+    }
+
+    function hasValidCoverTextBounds(data) {
+      return (!('className' in data) || (data.className is string && data.className.size() <= 160)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 500)) &&
+        (!('handoverSummary' in data) || (data.handoverSummary is string && data.handoverSummary.size() <= 2000)) &&
+        (!('lessonGoal' in data) || (data.lessonGoal is string && data.lessonGoal.size() <= 4000)) &&
+        (!('booksAndMaterials' in data) || (data.booksAndMaterials is string && data.booksAndMaterials.size() <= 2000)) &&
+        (!('essentialNotes' in data) || (data.essentialNotes is string && data.essentialNotes.size() <= 2000)) &&
+        (!('seatingSnapshot' in data) || (data.seatingSnapshot is list && data.seatingSnapshot.size() <= 80));
     }
 
     // Teacher's private academic workspace (classes, students, seating, grades,
@@ -286,18 +320,33 @@ service cloud.firestore {
       allow get: if hasActiveSchoolAccess(schoolKey) &&
         !exists(attendanceRecordPath(schoolKey, recordKey));
       allow read: if hasOfficeAccess(schoolKey) ||
-        (hasActiveSchoolAccess(schoolKey) && resource.data.reportedByUid == request.auth.uid);
+        (hasActiveSchoolAccess(schoolKey) && (
+          resource.data.reportedByUid == request.auth.uid ||
+          resource.data.classTeacherUid == request.auth.uid
+        ));
 
       allow create: if hasActiveSchoolAccess(schoolKey) &&
         request.resource.data.keys().hasOnly([
           'schoolKey', 'classId', 'className', 'dateIso', 'period',
           'studentCode', 'studentDisplayName', 'status', 'reportedByUid',
-          'reportedByName', 'revision', 'followUpStatus', 'updatedAt'
+          'reportedByName', 'revision', 'followUpStatus', 'updatedAt',
+          'classTeacherUid', 'coverRequestKey'
         ]) &&
         request.resource.data.schoolKey == schoolKey &&
         request.resource.data.reportedByUid == request.auth.uid &&
         request.resource.data.status in ['present', 'late', 'absent'] &&
-        request.resource.data.followUpStatus == 'open';
+        request.resource.data.followUpStatus == 'open' &&
+        (
+          !('classTeacherUid' in request.resource.data) ||
+          request.resource.data.classTeacherUid == request.auth.uid ||
+          (
+            'coverRequestKey' in request.resource.data &&
+            request.resource.data.coverRequestKey is string &&
+            exists(coverRequestPath(schoolKey, request.resource.data.coverRequestKey)) &&
+            get(coverRequestPath(schoolKey, request.resource.data.coverRequestKey)).data.assignedCoverUid == request.auth.uid &&
+            get(coverRequestPath(schoolKey, request.resource.data.coverRequestKey)).data.requestedByUid == request.resource.data.classTeacherUid
+          )
+        );
 
       allow update: if (
         hasActiveSchoolAccess(schoolKey) &&
@@ -322,6 +371,8 @@ service cloud.firestore {
           'handledByUid',
           'handledByName',
           'handledAt',
+          'officeOwnerUid',
+          'officeOwnerName',
           'updatedAt'
         ]) &&
         request.resource.data.followUpStatus in ['open', 'handled'] &&
@@ -332,9 +383,9 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
-        allow read: if isReportingTeacherOrOffice(schoolKey, recordKey);
+        allow read: if isRecordStakeholder(schoolKey, recordKey);
 
-        allow create: if isReportingTeacherOrOffice(schoolKey, recordKey) &&
+        allow create: if isRecordStakeholder(schoolKey, recordKey) &&
           !exists(/databases/$(database)/documents/schools/$(schoolKey)/attendanceRecords/$(recordKey)/messages/$(messageId)) &&
           request.resource.data.senderUid == request.auth.uid &&
           hasTrustedMessageMetadata() &&
@@ -347,6 +398,142 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+    }
+
+    // Shared one-lesson Cover Requests: teachers arrange cover by default;
+    // authorised Academic Affairs / Office staff can assign or reassign on the
+    // exact same record when needed. Recurring timetables are never modified.
+    match /schools/{schoolKey}/coverRequests/{requestKey} {
+      allow get: if hasActiveSchoolAccess(schoolKey) &&
+        !exists(coverRequestPath(schoolKey, requestKey));
+
+      allow read: if hasOfficeAccess(schoolKey) || (
+        hasActiveSchoolAccess(schoolKey) && (
+          resource.data.requestedByUid == request.auth.uid ||
+          resource.data.assignedCoverUid == request.auth.uid
+        )
+      );
+
+      allow create: if hasActiveSchoolAccess(schoolKey) &&
+        request.resource.data.keys().hasOnly([
+          'schoolKey', 'classId', 'className', 'dateIso', 'period',
+          'lessonTimeLabel', 'roomLabel', 'requestedByUid', 'requestedByName',
+          'reason', 'handoverSummary', 'lessonGoal', 'booksAndMaterials',
+          'essentialNotes', 'seatingSnapshot', 'status', 'revision',
+          'createdAt', 'updatedAt', 'assignedCoverUid', 'assignedCoverName',
+          'assignedByUid', 'assignedByName', 'assignedByRoleLabel'
+        ]) &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.requestedByUid == request.auth.uid &&
+        request.resource.data.requestedByName == commAccessData().displayName &&
+        request.resource.data.status in ['unassigned', 'assigned'] &&
+        hasValidCoverTextBounds(request.resource.data) &&
+        isValidCoverAssignmentIfSet(schoolKey, request.resource.data);
+
+      allow update: if request.resource.data.schoolKey == resource.data.schoolKey &&
+        request.resource.data.requestedByUid == resource.data.requestedByUid &&
+        request.resource.data.classId == resource.data.classId &&
+        request.resource.data.dateIso == resource.data.dateIso &&
+        request.resource.data.period == resource.data.period &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        hasValidCoverTextBounds(request.resource.data) && (
+          // 1. Authorised Office / Academic Affairs
+          (
+            hasOfficeAccess(schoolKey) &&
+            request.resource.data.status in ['unassigned', 'assigned', 'confirmed', 'cancelled'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'reason', 'handoverSummary', 'lessonTimeLabel', 'roomLabel',
+              'lessonGoal', 'booksAndMaterials', 'essentialNotes', 'seatingSnapshot',
+              'status', 'assignedCoverUid', 'assignedCoverName', 'assignedByUid',
+              'assignedByName', 'assignedByRoleLabel', 'confirmedAt',
+              'lastDeclinedByName', 'officeOwnerUid', 'officeOwnerName',
+              'handbackNote', 'handbackByUid', 'handbackByName', 'handbackAt',
+              'officialAttendanceSubmitted', 'officialSubmittedByName',
+              'officialSubmittedAt', 'revision', 'updatedAt'
+            ]) &&
+            (
+              !('assignedCoverUid' in request.resource.data) ||
+              request.resource.data.assignedCoverUid == resource.data.assignedCoverUid ||
+              isValidCoverAssignmentIfSet(schoolKey, request.resource.data)
+            )
+          ) ||
+          // 2. Requesting class teacher (cannot forge confirmation, handback, or office owner)
+          (
+            hasActiveSchoolAccess(schoolKey) &&
+            resource.data.requestedByUid == request.auth.uid &&
+            request.resource.data.status in ['unassigned', 'assigned', 'cancelled'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'reason', 'handoverSummary', 'lessonTimeLabel', 'roomLabel',
+              'lessonGoal', 'booksAndMaterials', 'essentialNotes', 'seatingSnapshot',
+              'status', 'assignedCoverUid', 'assignedCoverName', 'assignedByUid',
+              'assignedByName', 'assignedByRoleLabel', 'confirmedAt',
+              'officialAttendanceSubmitted', 'officialSubmittedByName',
+              'officialSubmittedAt', 'revision', 'updatedAt'
+            ]) &&
+            (
+              !('assignedCoverUid' in request.resource.data) ||
+              request.resource.data.assignedCoverUid == resource.data.assignedCoverUid ||
+              isValidCoverAssignmentIfSet(schoolKey, request.resource.data)
+            )
+          ) ||
+          // 3. Assigned cover teacher: accept, decline, or handback ONLY
+          (
+            hasActiveSchoolAccess(schoolKey) &&
+            resource.data.assignedCoverUid == request.auth.uid && (
+              (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'confirmedAt', 'updatedAt', 'revision'
+                ]) &&
+                request.resource.data.status == 'confirmed'
+              ) ||
+              (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'assignedCoverUid', 'assignedCoverName',
+                  'assignedByUid', 'assignedByName', 'assignedByRoleLabel',
+                  'confirmedAt', 'lastDeclinedByName', 'updatedAt', 'revision'
+                ]) &&
+                request.resource.data.status == 'unassigned' &&
+                !('assignedCoverUid' in request.resource.data) &&
+                request.resource.data.lastDeclinedByName == commAccessData().displayName
+              ) ||
+              (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'handbackNote', 'handbackByUid', 'handbackByName',
+                  'handbackAt', 'updatedAt', 'revision'
+                ]) &&
+                request.resource.data.handbackByUid == request.auth.uid &&
+                request.resource.data.handbackByName == commAccessData().displayName &&
+                request.resource.data.handbackNote is string &&
+                request.resource.data.handbackNote.size() <= 4000
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Published school-wide master timetable (synced by Admin/Head Teachers
+    // from shared Google Drive or .xlsx; read-only for all active school staff
+    // to power real free-period cover matching and Academic Affairs grid).
+    match /schools/{schoolKey}/publishedTimetable/{docId} {
+      allow read: if hasActiveSchoolAccess(schoolKey);
+      allow create, update: if docId == 'current' &&
+        hasOfficeScope(schoolKey, 'academic_affairs') &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.publishedByName == commAccessData().displayName;
+      allow delete: if false;
+    }
+
+    // Published school-wide semester calendar (synced by Admin/Head Teachers
+    // from shared Google Drive or .xlsx; read-only for all active school staff).
+    match /schools/{schoolKey}/publishedCalendar/{docId} {
+      allow read: if hasActiveSchoolAccess(schoolKey);
+      allow create, update: if docId == 'current' &&
+        hasOfficeScope(schoolKey, 'academic_affairs') &&
+        request.resource.data.schoolKey == schoolKey &&
+        request.resource.data.publishedByName == commAccessData().displayName;
+      allow delete: if false;
     }
   }
 }

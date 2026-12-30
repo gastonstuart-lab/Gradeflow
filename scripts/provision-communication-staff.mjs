@@ -20,6 +20,14 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const ALLOWED_ROLES = new Set(['admin', 'deptLead', 'teacher']);
+const ALLOWED_OFFICE_SCOPES = new Set([
+  'academic_affairs',
+  'attendance_office',
+  'general_affairs',
+  'student_affairs',
+  'equipment_admin',
+  'leadership',
+]);
 
 export function parseArgs(argv) {
   const args = { apply: false, manifest: '', project: '', confirm: '' };
@@ -79,6 +87,21 @@ export function normalizeStaffRecord(raw) {
   }
   const email = typeof raw.email === 'string' ? raw.email.trim() : '';
   const department = typeof raw.department === 'string' ? raw.department.trim() : '';
+  if (raw.officeScopes !== undefined && !Array.isArray(raw.officeScopes)) {
+    throw new Error(`officeScopes must be an array for ${uid}.`);
+  }
+  const officeScopes = [...new Set((raw.officeScopes ?? []).map((v) => {
+    const scope = assertSafeSegment(v, 'officeScope');
+    if (!ALLOWED_OFFICE_SCOPES.has(scope)) {
+      throw new Error(`Invalid officeScope "${scope}" for ${uid}.`);
+    }
+    return scope;
+  }))];
+  if (raw.departments !== undefined && !Array.isArray(raw.departments)) {
+    throw new Error(`departments must be an array for ${uid}.`);
+  }
+  const departments = [...new Set((raw.departments ?? [])
+    .map((v) => assertSafeSegment(v, 'department')))];
 
   const accessDoc = {
     active,
@@ -87,6 +110,8 @@ export function normalizeStaffRecord(raw) {
     displayName,
     audienceIds: Array.from(audienceSet),
     canPublishAudiences,
+    ...(officeScopes.length > 0 ? { officeScopes } : {}),
+    ...(departments.length > 0 ? { departments } : {}),
   };
   const directoryDoc = displayName
     ? {
@@ -97,6 +122,8 @@ export function normalizeStaffRecord(raw) {
         displayName,
         ...(email ? { email } : {}),
         ...(department ? { department } : {}),
+        ...(officeScopes.length > 0 ? { officeScopes } : {}),
+        ...(departments.length > 0 ? { departments } : {}),
       }
     : null;
 

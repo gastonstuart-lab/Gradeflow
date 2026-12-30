@@ -33,6 +33,7 @@ class SharedEquipmentPilot extends StatefulWidget {
     this.initialClassId,
     this.authenticatedGateway,
     this.authenticatedAdministrator = false,
+    this.embedded = false,
   });
 
   final String date;
@@ -40,6 +41,7 @@ class SharedEquipmentPilot extends StatefulWidget {
   final String? initialClassId;
   final IsolatedEquipmentBookingAdapter? authenticatedGateway;
   final bool authenticatedAdministrator;
+  final bool embedded;
 
   @override
   State<SharedEquipmentPilot> createState() => _SharedEquipmentPilotState();
@@ -374,29 +376,31 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
 
     return Scaffold(
       backgroundColor: equipmentScaffoldColor(context, dark),
-      appBar: AppBar(
-        toolbarHeight: 46,
-        backgroundColor: equipmentChromeColor(context, dark),
-        surfaceTintColor: Colors.transparent,
-        foregroundColor: OSColors.text(dark),
-        elevation: 0,
-        title: const Text(
-          'Equipment Centre',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-        ),
-        leading: IconButton(
-          tooltip: 'Planner',
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            final router = GoRouter.maybeOf(context);
-            if (router != null) {
-              router.go(AppRoutes.osPlanner);
-            } else {
-              Navigator.of(context).maybePop();
-            }
-          },
-        ),
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              toolbarHeight: 46,
+              backgroundColor: equipmentChromeColor(context, dark),
+              surfaceTintColor: Colors.transparent,
+              foregroundColor: OSColors.text(dark),
+              elevation: 0,
+              title: const Text(
+                'Equipment Centre',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+              ),
+              leading: IconButton(
+                tooltip: 'Planner',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () {
+                  final router = GoRouter.maybeOf(context);
+                  if (router != null) {
+                    router.go(AppRoutes.osPlanner);
+                  } else {
+                    Navigator.of(context).maybePop();
+                  }
+                },
+              ),
+            ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 920;
@@ -404,9 +408,9 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
               compact ? 12 : 16,
+              widget.embedded ? 12 : (compact ? 12 : 16),
               compact ? 12 : 16,
-              compact ? 12 : 16,
-              104,
+              widget.embedded ? 32 : 104,
             ),
             child: Center(
               child: ConstrainedBox(
@@ -422,6 +426,7 @@ class _SharedEquipmentPilotState extends State<SharedEquipmentPilot> {
                     SharedEquipmentAdminPanel(
                       gateway: gateway!,
                       initialDate: date,
+                      embedded: widget.embedded,
                     ),
                   if (teacher != null && teacher != 'equipment-admin') ...[
                     _buildTeacherTopBar(dark, editable, ambient),

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/models/school_notice_models.dart';
+import 'package:gradeflow/services/attendance_followup_service.dart';
 import 'package:gradeflow/services/auth_service.dart';
+import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/config/planner_v2_staging_safety.dart';
 import 'package:gradeflow/config/browser_entry_path_stub.dart'
     if (dart.library.js_interop) 'package:gradeflow/config/browser_entry_path_web.dart'
@@ -19,6 +22,7 @@ import 'package:gradeflow/screens/final_results_screen.dart';
 import 'package:gradeflow/screens/demo_dashboard_preview_screen.dart';
 import 'package:gradeflow/screens/communication_hub_screen.dart';
 import 'package:gradeflow/screens/admin_workspace_screen.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/screens/school_data_inbox_screen.dart';
 import 'package:gradeflow/screens/teacher_whiteboard_screen.dart';
 import 'package:gradeflow/components/teacher_whiteboard.dart';
@@ -40,7 +44,88 @@ import 'package:gradeflow/os/surfaces/teach_surface.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/widgets/teacher_appearance_studio.dart';
 
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void trigger() => notifyListeners();
+}
+
 class AppRouter {
+  static final _RouterRefreshNotifier _routerRefresh =
+      _RouterRefreshNotifier();
+
+  static void refreshRouter() => _routerRefresh.trigger();
+
+  static String? resolveRedirect(BuildContext context, GoRouterState state) {
+    try {
+      final auth = Provider.of<AuthService>(context, listen: false);
+      if (PlannerV2StagingSafety.authenticatedV2Mode) {
+        debugPrint('GRADEFLOW_STAGING_REDIRECT uri=${state.uri} '
+            'authenticated=${auth.isAuthenticated} '
+            'initialized=${auth.isInitialized}');
+      }
+      final loggingIn = state.matchedLocation == AppRoutes.home;
+      final previewing =
+          kDebugMode && state.matchedLocation == AppRoutes.previewDashboard;
+      if (kDebugMode) {
+        debugPrint(
+            'GoRouter.redirect from \'${state.matchedLocation}\' | isAuth=${auth.isAuthenticated} isInit=${auth.isInitialized} isLoading=${auth.isLoading}');
+      }
+      if (!auth.isAuthenticated && !loggingIn && !previewing) {
+        return AppRouter.loginRedirectLocationFor(state);
+      }
+      if (!EquipmentSurface.routeAvailable &&
+          state.matchedLocation == AppRoutes.osEquipment) {
+        return AppRoutes.osHome;
+      }
+      final os = Provider.of<GradeFlowOSController?>(context, listen: false);
+      final attSvc =
+          Provider.of<AttendanceFollowUpService?>(context, listen: false);
+      final classSvc = Provider.of<ClassService?>(context, listen: false);
+      final uid = auth.currentUser?.userId;
+      final grantResolved = attSvc == null || attSvc.isGrantResolvedFor(uid);
+      final isOffice = grantResolved && attSvc?.canAccessOfficeView == true;
+
+      if (auth.isAuthenticated && loggingIn) {
+        // Hold on login until the active UID's office grant resolves so
+        // Office-only staff never flash or land on Teacher Home.
+        if (!grantResolved) return null;
+        final dest = AppRouter.postAuthDestination(
+          state.uri.queryParameters['from'],
+          isOfficeUser: isOffice,
+        );
+        if (os?.presenterMode == true) {
+          return PresenterModePolicy.presenterRedirectFor(Uri.parse(dest)) ??
+              dest;
+        }
+        return dest;
+      }
+      // Office-only staff must never bypass /admin to Teacher Home via URL query.
+      // Dual-role staff (who also own classes or class audiences) return false
+      // from isOfficeOnlyUser and keep explicit workspace switching intact.
+      if (auth.isAuthenticated &&
+          grantResolved &&
+          state.matchedLocation == AppRoutes.osHome &&
+          AppRouter.isOfficeOnlyUser(
+            attendanceService: attSvc,
+            classService: classSvc,
+          )) {
+        return AppRoutes.admin;
+      }
+      if (auth.isAuthenticated && os != null && os.presenterMode) {
+        final presenterTarget = PresenterModePolicy.presenterRedirectFor(
+          state.uri,
+        );
+        if (presenterTarget != null &&
+            presenterTarget != state.uri.toString()) {
+          return presenterTarget;
+        }
+      }
+    } catch (e) {
+      debugPrint('GoRouter.redirect error: $e');
+      return null; // fail open to avoid blank screen
+    }
+    return null;
+  }
+
   static String loginRedirectLocationFor(GoRouterState state) {
     return Uri(
       path: AppRoutes.home,
@@ -48,14 +133,43 @@ class AppRouter {
     ).toString();
   }
 
-  static String postAuthDestination(String? rawLocation) {
+  static String postAuthDestination(
+    String? rawLocation, {
+    bool isOfficeUser = false,
+  }) {
     final dest = _validatedInternalAppLocation(rawLocation);
-    if (dest == null) return AppRoutes.osHome;
-    if (!EquipmentSurface.routeAvailable &&
-        Uri.tryParse(dest)?.path == AppRoutes.osEquipment) {
+    if (dest == null) return isOfficeUser ? AppRoutes.admin : AppRoutes.osHome;
+    final parsed = Uri.tryParse(dest);
+    if (!isOfficeUser && parsed?.path == AppRoutes.admin) {
       return AppRoutes.osHome;
     }
+    if (isOfficeUser &&
+        parsed?.path == AppRoutes.osHome &&
+        parsed?.queryParameters['workspace'] != 'teacher') {
+      return AppRoutes.admin;
+    }
+    if (!EquipmentSurface.routeAvailable &&
+        parsed?.path == AppRoutes.osEquipment) {
+      return isOfficeUser ? AppRoutes.admin : AppRoutes.osHome;
+    }
     return dest;
+  }
+
+  static bool isOfficeOnlyUser({
+    required AttendanceFollowUpService? attendanceService,
+    required ClassService? classService,
+  }) {
+    if (attendanceService == null || !attendanceService.canAccessOfficeView) {
+      return false;
+    }
+    final grant = attendanceService.grant;
+    if (grant == null) return false;
+    final hasClasses = classService != null && classService.classes.isNotEmpty;
+    final hasClassAudience =
+        grant.audienceIds.any((a) => a.startsWith('class-'));
+    if (hasClasses || hasClassAudience) return false;
+    return grant.role == NoticeStaffRole.admin ||
+        grant.audienceIds.contains('attendance-office');
   }
 
   // The synthetic-only staging build must respect deep links on full page
@@ -76,55 +190,10 @@ class AppRouter {
 
   static final GoRouter router = GoRouter(
     initialLocation: _stagingInitialLocation,
+    refreshListenable: _routerRefresh,
     overridePlatformDefaultLocation:
         kIsWeb && PlannerV2StagingSafety.authenticatedV2Mode,
-    redirect: (context, state) {
-      try {
-        final auth = Provider.of<AuthService>(context, listen: false);
-        if (PlannerV2StagingSafety.authenticatedV2Mode) {
-          debugPrint('GRADEFLOW_STAGING_REDIRECT uri=${state.uri} '
-              'authenticated=${auth.isAuthenticated} '
-              'initialized=${auth.isInitialized}');
-        }
-        final loggingIn = state.matchedLocation == AppRoutes.home;
-        final previewing =
-            kDebugMode && state.matchedLocation == AppRoutes.previewDashboard;
-        if (kDebugMode) {
-          debugPrint(
-              'GoRouter.redirect from \'${state.matchedLocation}\' | isAuth=${auth.isAuthenticated} isInit=${auth.isInitialized} isLoading=${auth.isLoading}');
-        }
-        if (!auth.isAuthenticated && !loggingIn && !previewing)
-          return AppRouter.loginRedirectLocationFor(state);
-        if (!EquipmentSurface.routeAvailable &&
-            state.matchedLocation == AppRoutes.osEquipment) {
-          return AppRoutes.osHome;
-        }
-        final os = Provider.of<GradeFlowOSController?>(context, listen: false);
-        if (auth.isAuthenticated && loggingIn) {
-          final dest = AppRouter.postAuthDestination(
-            state.uri.queryParameters['from'],
-          );
-          if (os?.presenterMode == true) {
-            return PresenterModePolicy.presenterRedirectFor(Uri.parse(dest)) ??
-                dest;
-          }
-          return dest;
-        }
-        if (auth.isAuthenticated && os != null && os.presenterMode) {
-          final presenterTarget = PresenterModePolicy.presenterRedirectFor(
-            state.uri,
-          );
-          if (presenterTarget != null &&
-              presenterTarget != state.uri.toString()) {
-            return presenterTarget;
-          }
-        }
-      } catch (e) {
-        debugPrint('GoRouter.redirect error: $e');
-        return null; // fail open to avoid blank screen
-      }
-      return null;
-    },
+    redirect: resolveRedirect,
     routes: [
       GoRoute(
           path: AppRoutes.osClasses,
@@ -372,7 +441,20 @@ class AppRouter {
           state,
           surface: OSSurface.other,
           child: Scaffold(
-            appBar: AppBar(title: const Text('Settings · Appearance')),
+            appBar: AppBar(
+              leading: IconButton(
+                tooltip: 'Back to Home',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: () {
+                  if (Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  } else {
+                    context.go(AppRoutes.osHome);
+                  }
+                },
+              ),
+              title: const Text('Settings · Appearance'),
+            ),
             body: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
@@ -447,8 +529,11 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.admin,
         name: 'admin',
-        pageBuilder: (context, state) =>
-            _shellPage(state, const AdminWorkspaceScreen()),
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: AdminWorkspaceScreen(
+            initialTab: state.uri.queryParameters['tab'],
+          ),
+        ),
       ),
       GoRoute(
         path: AppRoutes.classes,
@@ -551,6 +636,16 @@ class AppRouter {
         },
       ),
       GoRoute(
+        path: '${AppRoutes.cover}/:requestKey',
+        name: 'coverHandover',
+        pageBuilder: (context, state) {
+          final key = Uri.decodeComponent(
+            state.pathParameters['requestKey'] ?? '',
+          );
+          return _fadePage(CoverHandoverWorkspace(requestKey: key));
+        },
+      ),
+      GoRoute(
         path: '${AppRoutes.classDetail}/:classId/results',
         name: 'results',
         redirect: (context, state) {
@@ -569,6 +664,7 @@ class AppRoutes {
   static const String previewDashboard = '/preview/dashboard';
   static const String communication = '/communication';
   static const String admin = '/admin';
+  static const String cover = '/cover';
   static const String classes = '/classes';
   static const String classTrash = '/classes/trash';
   static const String classDetail = '/class';

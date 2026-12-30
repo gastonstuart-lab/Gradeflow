@@ -387,11 +387,7 @@ extension TeacherDashboardShell on _TeacherDashboardScreenState {
       shadow: Colors.black,
     );
 
-    final dashboardBaseTextTheme =
-        kIsWeb || !GoogleFonts.config.allowRuntimeFetching
-            ? base.textTheme
-            : GoogleFonts.plusJakartaSansTextTheme(base.textTheme);
-    final textTheme = dashboardBaseTextTheme.apply(
+    final textTheme = base.textTheme.apply(
       bodyColor: _DashboardPalette.textPrimary,
       displayColor: _DashboardPalette.textPrimary,
     );

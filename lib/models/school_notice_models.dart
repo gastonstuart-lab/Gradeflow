@@ -6,6 +6,38 @@ enum NoticeStaffRole {
   teacher,
 }
 
+/// Canonical school-office permission scopes stored optionally on
+/// `communicationAccess/{uid}.officeScopes`.
+class OfficeScopes {
+  OfficeScopes._();
+
+  static const String academicAffairs = 'academic_affairs';
+  static const String attendanceOffice = 'attendance_office';
+  static const String generalAffairs = 'general_affairs';
+  static const String studentAffairs = 'student_affairs';
+  static const String equipmentAdmin = 'equipment_admin';
+  static const String leadership = 'leadership';
+
+  static const List<String> all = [
+    academicAffairs,
+    attendanceOffice,
+    generalAffairs,
+    studentAffairs,
+    equipmentAdmin,
+    leadership,
+  ];
+
+  static String label(String scope, {required bool zh}) => switch (scope) {
+        academicAffairs => zh ? '教務處' : 'Academic Affairs',
+        attendanceOffice => zh ? '生教組／點名' : 'Attendance Office',
+        generalAffairs => zh ? '總務處' : 'General Affairs',
+        studentAffairs => zh ? '學務處' : 'Student Affairs',
+        equipmentAdmin => zh ? '設備管理' : 'Equipment Admin',
+        leadership => zh ? '校長室／領導層' : 'Leadership',
+        _ => scope,
+      };
+}
+
 enum SchoolNoticeStatus {
   active,
   withdrawn,
@@ -24,6 +56,8 @@ class NoticeAccessGrant {
     required this.role,
     required this.audienceIds,
     required this.canPublishAudiences,
+    this.officeScopes = const [],
+    this.departments = const [],
   });
 
   final String uid;
@@ -32,6 +66,32 @@ class NoticeAccessGrant {
   final NoticeStaffRole role;
   final List<String> audienceIds;
   final List<String> canPublishAudiences;
+  final List<String> officeScopes;
+  final List<String> departments;
+
+  /// Backwards-compatible effective office scopes: legacy admin/deptLead grants
+  /// without an explicit `officeScopes` array retain Academic/Attendance access.
+  List<String> get effectiveOfficeScopes {
+    if (officeScopes.isNotEmpty) return officeScopes;
+    if (role == NoticeStaffRole.admin) {
+      return const [
+        OfficeScopes.academicAffairs,
+        OfficeScopes.attendanceOffice,
+      ];
+    }
+    if (audienceIds.contains('attendance-office')) {
+      return const [OfficeScopes.attendanceOffice];
+    }
+    if (role == NoticeStaffRole.deptLead) {
+      return const [OfficeScopes.academicAffairs];
+    }
+    return const [];
+  }
+
+  bool hasOfficeScope(String scope) {
+    final scopes = effectiveOfficeScopes;
+    return scopes.contains(scope) || scopes.contains(OfficeScopes.leadership);
+  }
 
   bool get isPublisher => canPublishAudiences.isNotEmpty;
 
@@ -82,6 +142,30 @@ class NoticeAccessGrant {
       }
     }
 
+    final parsedOfficeScopes = <String>[];
+    final rawScopes = data['officeScopes'];
+    if (rawScopes is List) {
+      for (final item in rawScopes.take(20)) {
+        if (item is String &&
+            OfficeScopes.all.contains(item) &&
+            !parsedOfficeScopes.contains(item)) {
+          parsedOfficeScopes.add(item);
+        }
+      }
+    }
+
+    final parsedDepartments = <String>[];
+    final rawDepts = data['departments'];
+    if (rawDepts is List) {
+      for (final item in rawDepts.take(20)) {
+        if (item is String &&
+            _safeKey.hasMatch(item) &&
+            !parsedDepartments.contains(item)) {
+          parsedDepartments.add(item);
+        }
+      }
+    }
+
     return NoticeAccessGrant(
       uid: uid,
       schoolKey: schoolKey,
@@ -89,6 +173,8 @@ class NoticeAccessGrant {
       role: role,
       audienceIds: List.unmodifiable(audiences),
       canPublishAudiences: List.unmodifiable(publishAudiences),
+      officeScopes: List.unmodifiable(parsedOfficeScopes),
+      departments: List.unmodifiable(parsedDepartments),
     );
   }
 }

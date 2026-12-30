@@ -1015,6 +1015,17 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                   () => _openClassroomGroupsDialog(students)),
               action(Icons.poll_outlined, 'Quick poll',
                   _openClassroomPollDialog),
+              action(
+                Icons.celebration_rounded,
+                'Activities Centre',
+                () {
+                  setState(() => _toolsOpen = false);
+                  context
+                      .read<GradeFlowOSController>()
+                      .setSurface(OSSurface.teach, classId: widget.classId);
+                  context.go('${AppRoutes.osTeach}?tool=activities');
+                },
+              ),
               action(Icons.grid_on_outlined, 'Full gradebook',
                   () => context.go(AppRoutes.osClassGradebook(widget.classId))),
               action(Icons.date_range_outlined, 'Academic calendar & cycle',
@@ -1616,57 +1627,69 @@ class _ClassroomSurfaceState extends State<ClassroomSurface> {
                     // never moves offscreen when new students are unseated.
                     SizedBox(
                       height: 38,
-                      child: Row(children: [
-                        TextButton.icon(
-                          onPressed: () => context.go(
-                              AppRoutes.osClassStudents(widget.classId)),
-                          icon: const Icon(Icons.groups_outlined, size: 17),
-                          label: const Text('Class roster'),
-                        ),
-                        if (unseatedCount > 0) ...[
-                          const SizedBox(width: 6),
-                          TextButton.icon(
-                            onPressed: () => setState(() =>
-                                _showUnseatedRoster = !_showUnseatedRoster),
-                            icon: Icon(_showUnseatedRoster
-                                ? Icons.visibility_off_outlined
-                                : Icons.person_add_alt_1_outlined,
-                                size: 17),
-                            label: Text(
-                                'Unseated ($unseatedCount)'),
-                          ),
-                        ],
-                        const Spacer(),
-                        TextButton.icon(
-                          key: const ValueKey('classroom-arrange-mode'),
-                          onPressed: () => setState(() {
-                            _selectedSeat = null;
-                            _selectedTableId = null;
-                            _setupMode = !_setupMode;
-                            _toolsOpen = _setupMode;
-                          }),
-                          icon: Icon(
-                            _setupMode
-                                ? Icons.check_circle_outline
-                                : Icons.dashboard_customize_outlined,
-                            size: 17,
-                          ),
-                          label: Text(
-                            _setupMode ? 'Finish arranging' : 'Arrange room',
-                          ),
-                        ),
-                        if (MediaQuery.sizeOf(context).width >= 1000) ...[
-                          const SizedBox(width: 10),
-                          const Spacer(),
-                          Text(
-                            _setupMode
-                                ? 'Arrange: drag chairs and tables'
-                                : 'Teach: drag students to swap seats',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                      ]),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final wide = constraints.maxWidth >= 700;
+                          final items = <Widget>[
+                            TextButton.icon(
+                              onPressed: () => context.go(
+                                  AppRoutes.osClassStudents(widget.classId)),
+                              icon: const Icon(Icons.groups_outlined, size: 17),
+                              label: const Text('Class roster'),
+                            ),
+                            if (unseatedCount > 0) ...[
+                              const SizedBox(width: 6),
+                              TextButton.icon(
+                                onPressed: () => setState(() =>
+                                    _showUnseatedRoster = !_showUnseatedRoster),
+                                icon: Icon(
+                                    _showUnseatedRoster
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.person_add_alt_1_outlined,
+                                    size: 17),
+                                label: Text('Unseated ($unseatedCount)'),
+                              ),
+                            ],
+                            if (wide) const Spacer() else const SizedBox(width: 6),
+                            TextButton.icon(
+                              key: const ValueKey('classroom-arrange-mode'),
+                              onPressed: () => setState(() {
+                                _selectedSeat = null;
+                                _selectedTableId = null;
+                                _setupMode = !_setupMode;
+                                _toolsOpen = _setupMode;
+                              }),
+                              icon: Icon(
+                                _setupMode
+                                    ? Icons.check_circle_outline
+                                    : Icons.dashboard_customize_outlined,
+                                size: 17,
+                              ),
+                              label: Text(
+                                _setupMode ? 'Finish arranging' : 'Arrange room',
+                              ),
+                            ),
+                            if (MediaQuery.sizeOf(context).width >= 1000) ...[
+                              const SizedBox(width: 10),
+                              const Spacer(),
+                              Text(
+                                _setupMode
+                                    ? 'Arrange: drag chairs and tables'
+                                    : 'Teach: drag students to swap seats',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                          ];
+                          if (wide) {
+                            return Row(children: items);
+                          }
+                          return SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(children: items),
+                          );
+                        },
+                      ),
                     ),
                     const SizedBox(height: 6),
                     if (_lessonContext != null && !_setupMode)
@@ -2040,29 +2063,56 @@ class _ClassroomHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          OutlinedButton.icon(
-            onPressed: onToggleTools,
-            style: OutlinedButton.styleFrom(
+          if (MediaQuery.sizeOf(context).width < 600) ...[
+            IconButton(
+              tooltip: !toolsOpen
+                  ? 'Show tools'
+                  : selectedToolOpen
+                      ? 'Class tools'
+                      : 'Hide tools',
+              onPressed: onToggleTools,
+              style: IconButton.styleFrom(
                 foregroundColor: Colors.white,
-                side: const BorderSide(color: Colors.white54)),
-            icon: Icon(
-              toolsOpen && !selectedToolOpen
-                  ? Icons.chevron_right_rounded
-                  : Icons.tune_rounded,
-              size: 18,
+                side: const BorderSide(color: Colors.white54),
+              ),
+              icon: Icon(
+                toolsOpen && !selectedToolOpen
+                    ? Icons.chevron_right_rounded
+                    : Icons.tune_rounded,
+                size: 19,
+              ),
             ),
-            label: Text(!toolsOpen
-                ? 'Show tools'
-                : selectedToolOpen
-                    ? 'Class tools'
-                    : 'Hide tools'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: onPresent,
-            icon: const Icon(Icons.present_to_all_rounded, size: 18),
-            label: const Text('Present'),
-          ),
+            const SizedBox(width: 6),
+            IconButton.filled(
+              tooltip: 'Present',
+              onPressed: onPresent,
+              icon: const Icon(Icons.present_to_all_rounded, size: 19),
+            ),
+          ] else ...[
+            OutlinedButton.icon(
+              onPressed: onToggleTools,
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54)),
+              icon: Icon(
+                toolsOpen && !selectedToolOpen
+                    ? Icons.chevron_right_rounded
+                    : Icons.tune_rounded,
+                size: 18,
+              ),
+              label: Text(!toolsOpen
+                  ? 'Show tools'
+                  : selectedToolOpen
+                      ? 'Class tools'
+                      : 'Hide tools'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: onPresent,
+              icon: const Icon(Icons.present_to_all_rounded, size: 18),
+              label: const Text('Present'),
+            ),
+          ],
         ],
       ),
     );

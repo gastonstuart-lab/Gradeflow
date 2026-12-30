@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_service.dart';
 import 'package:gradeflow/services/student_service.dart';
@@ -15,6 +16,9 @@ import 'package:gradeflow/services/google_drive_service.dart';
 import 'package:gradeflow/services/pilot_feedback_service.dart';
 import 'package:gradeflow/services/seating_service.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/school_calendar_service.dart';
+import 'package:gradeflow/services/school_timetable_service.dart';
 import 'package:gradeflow/services/communication_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/repositories/staff_space_repository.dart';
@@ -22,6 +26,7 @@ import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/services/staff_document_cloud_loader.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
+import 'package:gradeflow/services/locale_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/equipment_service.dart';
@@ -36,11 +41,14 @@ class AppProviders extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider<LocaleController>(
+          create: (_) => LocaleController()..load(),
+        ),
         Provider(create: (_) => GoogleAuthService()),
         ChangeNotifierProxyProvider<GoogleAuthService, AuthService>(
-          create: (_) => AuthService(),
+          create: (_) => AuthService()..addListener(AppRouter.refreshRouter),
           update: (_, googleAuth, auth) {
-            auth ??= AuthService();
+            auth ??= AuthService()..addListener(AppRouter.refreshRouter);
             auth.setGoogleAuthService(googleAuth);
             return auth;
           },
@@ -86,9 +94,35 @@ class AppProviders extends StatelessWidget {
           },
         ),
         ChangeNotifierProxyProvider<AuthService, AttendanceFollowUpService>(
-          create: (_) => AttendanceFollowUpService(),
+          create: (_) =>
+              AttendanceFollowUpService()..addListener(AppRouter.refreshRouter),
           update: (_, auth, service) {
-            service ??= AttendanceFollowUpService();
+            service ??= AttendanceFollowUpService()
+              ..addListener(AppRouter.refreshRouter);
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, CoverRequestService>(
+          create: (_) => CoverRequestService(),
+          update: (_, auth, service) {
+            service ??= CoverRequestService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, SchoolTimetableService>(
+          create: (_) => SchoolTimetableService(),
+          update: (_, auth, service) {
+            service ??= SchoolTimetableService();
+            service.syncAuth(auth);
+            return service;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthService, SchoolCalendarService>(
+          create: (_) => SchoolCalendarService(),
+          update: (_, auth, service) {
+            service ??= SchoolCalendarService();
             service.syncAuth(auth);
             return service;
           },

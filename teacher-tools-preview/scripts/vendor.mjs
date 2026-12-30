@@ -23,13 +23,9 @@ if (!installed) {
   await writeFile(zip, bytes);
   try {
     if (process.platform === 'win32') {
+      await rm(pdfjsDir, { recursive: true, force: true });
       await mkdir(pdfjsDir, { recursive: true });
-      execFileSync('powershell.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `Expand-Archive -LiteralPath '${zip.replace(/'/g, "''")}' -DestinationPath '${pdfjsDir.replace(/'/g, "''")}' -Force`,
-      ]);
+      execFileSync('tar', ['-xf', zip, '-C', pdfjsDir]);
     } else {
       execFileSync('unzip', ['-q', '-o', zip, '-d', pdfjsDir]);
     }

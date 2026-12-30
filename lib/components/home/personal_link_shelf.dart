@@ -219,10 +219,12 @@ class _ShelfState extends State<_Shelf> {
                               child: PersonalLinkSymbol(x)),
                           SizedBox(height: widget.compact ? 5 : 8),
                           Text(x.name,
-                              maxLines: 1,
+                              maxLines: 2,
+                              textAlign: TextAlign.center,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                   fontSize: 12,
+                                  height: 1.15,
                                   color: enabled
                                       ? colors.onSurface
                                       : colors.onSurfaceVariant))
@@ -379,7 +381,7 @@ class _ShelfState extends State<_Shelf> {
                   icon: const Icon(Icons.chevron_left, size: 18)),
               Expanded(
                   child: SizedBox(
-                      height: widget.compact ? 78 : 95,
+                      height: widget.compact ? 92 : 108,
                       child: ScrollConfiguration(
                           behavior: ScrollConfiguration.of(context)
                               .copyWith(scrollbars: false),
@@ -393,7 +395,7 @@ class _ShelfState extends State<_Shelf> {
                               itemBuilder: (context, i) {
                                 final x = pinned[i];
                                 Widget item = SizedBox(
-                                    width: 80,
+                                    width: 92,
                                     child: tile(x,
                                         selecting: editing,
                                         selected: selected == x.id && editing,
@@ -428,7 +430,7 @@ class _ShelfState extends State<_Shelf> {
                                                   borderRadius:
                                                       BorderRadius.circular(14),
                                                   child: SizedBox(
-                                                      width: 80,
+                                                      width: 92,
                                                       child: tile(x))),
                                               childWhenDragging: Opacity(
                                                   opacity: .25,
@@ -444,14 +446,19 @@ class _ShelfState extends State<_Shelf> {
                   icon: const Icon(Icons.chevron_right, size: 18))
             ]),
             LayoutBuilder(builder: (context, size) {
-              final needed = pinned.length * 88.0 > size.maxWidth - 64;
+              final needed = pinned.length * 100.0 > size.maxWidth - 64;
               if (!needed) return const SizedBox.shrink();
               return AnimatedBuilder(
                   animation: scroll,
                   builder: (context, _) {
-                    final max = scroll.hasClients
-                        ? scroll.position.maxScrollExtent
-                        : 0.0;
+                    final hasDims = scroll.positions.length == 1 &&
+                        scroll.position.hasContentDimensions;
+                    final rawMax =
+                        hasDims ? scroll.position.maxScrollExtent : 0.0;
+                    if (!rawMax.isFinite || rawMax <= 0.5) {
+                      return const SizedBox.shrink();
+                    }
+                    final value = scroll.offset.clamp(0.0, rawMax).toDouble();
                     return SizedBox(
                         height: 14,
                         child: SliderTheme(
@@ -463,14 +470,9 @@ class _ShelfState extends State<_Shelf> {
                             child: Slider(
                                 label: 'Scroll shortcuts',
                                 min: 0,
-                                max: max > 0 ? max : 1,
-                                value: scroll.hasClients
-                                    ? scroll.offset
-                                        .clamp(0, max > 0 ? max : 1)
-                                        .toDouble()
-                                    : 0,
-                                onChanged:
-                                    max > 0 ? (v) => scroll.jumpTo(v) : null)));
+                                max: rawMax,
+                                value: value,
+                                onChanged: (v) => scroll.jumpTo(v))));
                   });
             }),
             if (editing && selectedLink != null)

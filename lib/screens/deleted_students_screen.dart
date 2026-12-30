@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gradeflow/components/workspace_shell.dart';
+import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/student_trash_service.dart';
 import 'package:gradeflow/services/student_service.dart';
 import 'package:gradeflow/services/student_score_service.dart';
@@ -94,7 +96,13 @@ class _DeletedStudentsScreenState extends State<DeletedStudentsScreen> {
       eyebrow: 'Student Trash',
       leadingActions: [
         IconButton(
-          onPressed: () => Navigator.of(context).maybePop(),
+          onPressed: () {
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            } else {
+              context.go(AppRoutes.osClassStudents(widget.classId));
+            }
+          },
           tooltip: 'Back',
           style: WorkspaceButtonStyles.icon(context),
           icon: const Icon(Icons.arrow_back_rounded),

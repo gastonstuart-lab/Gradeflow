@@ -1586,7 +1586,7 @@ class _BlankCanvasHint extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Open Setup Room, add a table or desk, drag it into place, then drop students onto seats.',
+                  'Open Arrange room, add a table or desk, drag it into place, then drop students onto seats.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: text,

@@ -1,6 +1,12 @@
 import 'package:gradeflow/services/equipment_service.dart';
 import 'package:gradeflow/components/academic_calendar_dialog.dart';
+import 'package:gradeflow/components/admin/cover_handover_workspace.dart';
 import 'package:gradeflow/components/cover_handover_dialog.dart';
+import 'package:gradeflow/models/cover_request_models.dart';
+import 'package:gradeflow/models/school_timetable_models.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
+import 'package:gradeflow/services/school_calendar_service.dart';
+import 'package:gradeflow/services/school_timetable_service.dart';
 import 'package:gradeflow/components/planner/planner_teaching_workspace.dart';
 import 'package:gradeflow/components/time_slot_timetable.dart';
 import 'package:gradeflow/models/academic_calendar.dart';
@@ -309,6 +315,63 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
           dateIso: coverDateIso(lessonDate),
           lessonSlotKey: slotKey,
         );
+    final coverReqSvc = Provider.of<CoverRequestService?>(
+      context,
+      listen: false,
+    );
+    final authSvc = Provider.of<AuthService?>(context, listen: false);
+    final teacherName = coverReqSvc?.grant?.displayName ??
+        authSvc?.currentUser?.fullName ??
+        'Class Teacher';
+
+    Future<CoverRequestRecord?> syncDraft(CoverHandover handover) async {
+      if (coverReqSvc == null || !coverReqSvc.hasAccess) return null;
+      final periodLabel = handover.formattedPeriodSummary.isNotEmpty
+          ? handover.formattedPeriodSummary
+          : (handover.lessonSlotKey.isNotEmpty
+              ? handover.lessonSlotKey
+              : 'Lesson');
+      final seatingSnap = buildCoverSeatingSnapshot(
+        layout: layout,
+        students: students,
+      );
+      String? matchedUid;
+      String? matchedName;
+      final typedCover = handover.coverTeacher.trim().toLowerCase();
+      if (typedCover.isNotEmpty) {
+        for (final staff in coverReqSvc.staffCandidates) {
+          if (staff.displayName.toLowerCase() == typedCover ||
+              staff.displayName.toLowerCase().contains(typedCover)) {
+            matchedUid = staff.uid;
+            matchedName = staff.displayName;
+            break;
+          }
+        }
+      }
+      final goalText = [
+        if (handover.topic.trim().isNotEmpty) handover.topic.trim(),
+        if (handover.lessonPlan.trim().isNotEmpty) handover.lessonPlan.trim(),
+      ].join('\n');
+      return coverReqSvc.submitCoverRequest(
+        classId: linked.classId,
+        className: linked.className,
+        dateIso: handover.dateIso,
+        period: periodLabel,
+        reason: handover.status == CoverStatus.agreed
+            ? 'Teacher-arranged cover'
+            : 'Cover requested from Planner',
+        handoverSummary: goalText.isNotEmpty
+            ? goalText
+            : 'See structured handover & seating map.',
+        lessonGoal: goalText,
+        booksAndMaterials: handover.materials.trim(),
+        essentialNotes: handover.feedback.trim(),
+        seatingSnapshot: seatingSnap,
+        initialCoverUid: matchedUid,
+        initialCoverName: matchedName,
+      );
+    }
+
     final result = await showCoverHandoverDialog(
       context,
       classItem: linked,
@@ -317,6 +380,10 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
       students: students,
       layout: layout,
       existing: existing,
+      teacherName: teacherName,
+      onSyncBeforePdf: (coverReqSvc != null && coverReqSvc.hasAccess)
+          ? syncDraft
+          : null,
     );
     if (!mounted || result == null) return;
 
@@ -334,6 +401,21 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
         );
         if (!mounted) return;
         setState(() => _coverHandovers = next);
+        if (existing != null && coverReqSvc != null && coverReqSvc.hasAccess) {
+          final existingPeriod = existing.formattedPeriodSummary.isNotEmpty
+              ? existing.formattedPeriodSummary
+              : (existing.lessonSlotKey.isNotEmpty
+                  ? existing.lessonSlotKey
+                  : 'Lesson');
+          final reqKey = canonicalCoverRequestKey(
+            classId: linked.classId,
+            dateIso: existing.dateIso,
+            period: existingPeriod,
+          );
+          if (coverReqSvc.findByKey(reqKey) != null) {
+            unawaited(coverReqSvc.cancelCover(reqKey));
+          }
+        }
       } else {
         setState(() {
           final next = Map<String, CoverHandover>.from(_coverHandovers);
@@ -357,6 +439,11 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
       );
       if (!mounted) return;
       setState(() => _coverHandovers = next);
+
+      // Write once, use both: sync this Planner cover handover straight into
+      // the shared school CoverRequestService so Office Inbox, Academic Affairs,
+      // and the covering teacher see the exact same record + seating map.
+      unawaited(syncDraft(savedHandover));
     } else {
       setState(() {
         _coverHandovers = Map<String, CoverHandover>.from(_coverHandovers)
@@ -520,11 +607,25 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     _PlannerReminder reminder,
     bool done,
   ) async {
+    if (reminder.readOnly) {
+      _showPlannerFeedback(
+        'Published school calendar events are read-only.',
+        tone: WorkspaceFeedbackTone.info,
+      );
+      return;
+    }
     setState(() => reminder.done = done);
     await _saveReminders();
   }
 
   Future<void> _deleteReminder(_PlannerReminder reminder) async {
+    if (reminder.readOnly) {
+      _showPlannerFeedback(
+        'Published school calendar events are managed by school administration.',
+        tone: WorkspaceFeedbackTone.info,
+      );
+      return;
+    }
     setState(() {
       _reminders = _reminders.where((item) => item != reminder).toList();
     });
@@ -912,11 +1013,103 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
     await _changeTimetableVersion(timetable.id, delete: true);
   }
 
+  Future<void> _syncFromPublishedSchoolTimetable() async {
+    final userId = _plannerStorageUserId(context.read<AuthService>());
+    final ttSvc = Provider.of<SchoolTimetableService?>(context, listen: false);
+    final published = ttSvc?.published;
+    if (userId == null || published == null || published.lessons.isEmpty) {
+      return;
+    }
+    final displayName = ttSvc?.grant?.displayName ??
+        context.read<AuthService>().currentUser?.fullName ??
+        '';
+    final matchedTeacher = published.resolveTeacherName(displayName);
+    if (matchedTeacher == null) {
+      _showPlannerFeedback(
+        'No matching teacher tab found for "$displayName" in ${published.sourceFileName}.',
+        tone: WorkspaceFeedbackTone.warning,
+      );
+      return;
+    }
+    final myLessons = published.lessons
+        .where((l) => l.teacherName == matchedTeacher)
+        .toList();
+    if (myLessons.isEmpty) {
+      _showPlannerFeedback(
+        'No lessons found for "$matchedTeacher" in the published timetable.',
+        tone: WorkspaceFeedbackTone.warning,
+      );
+      return;
+    }
+    final classes = context.read<ClassService>().activeClasses;
+    int parseMin(String hhmm, int fallback) {
+      final parts = hhmm.split(':');
+      if (parts.length != 2) return fallback;
+      final h = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (h == null || m == null) return fallback;
+      return h * 60 + m;
+    }
+
+    final slots = <TimeSlotClass>[];
+    for (final l in myLessons) {
+      final span =
+          l.timeLabel.isNotEmpty ? l.timeLabel : (kStandardPeriodTimes[l.period] ?? '');
+      final parts = span.split(RegExp(r'[–\-]'));
+      final start = parts.isNotEmpty ? parseMin(parts.first.trim(), 480) : 480;
+      final end = parts.length > 1 ? parseMin(parts[1].trim(), start + 50) : start + 50;
+      final label = l.shortLabel;
+      final linkedClass = classes
+          .where((c) =>
+              c.className.toLowerCase().contains(l.classLabel.toLowerCase()) ||
+              l.classLabel.toLowerCase().contains(c.className.toLowerCase()))
+          .firstOrNull;
+      slots.add(
+        TimeSlotClass(
+          title: label.isEmpty ? l.period : label,
+          dayOfWeek: l.dayOfWeek,
+          startMinutes: start,
+          endMinutes: end,
+          classId: linkedClass?.classId,
+          room: l.room.isEmpty ? null : l.room,
+        ),
+      );
+    }
+
+    final svc = const HomeWeeklyTimetableService();
+    final existing = await svc.loadVersions(userId);
+    final versionId = 'school-sync-${DateTime.now().millisecondsSinceEpoch}';
+    final version = <String, dynamic>{
+      'id': versionId,
+      'name': '${published.semesterLabel.isNotEmpty ? published.semesterLabel : 'School'} · $matchedTeacher',
+      'base64': '',
+      'uploadedAt': DateTime.now().toIso8601String(),
+      'mimeType': 'application/vnd.instructos.school-timetable',
+      'lessons': [for (final s in slots) HomeWeeklyTimetableService.lessonToJson(s)],
+      'selected': true,
+    };
+    await svc.saveVersions(
+      userId,
+      [...existing, version],
+      versionId,
+    );
+    if (!mounted) return;
+    await _loadPlannerState(userId);
+    _showPlannerFeedback(
+      'Synced ${slots.length} weekly lessons for $matchedTeacher from the school master timetable.',
+      tone: WorkspaceFeedbackTone.success,
+      title: 'Timetable synced',
+    );
+  }
+
   Future<void> _showTimetableManagementDialog() async {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
+          final schoolTtSvc =
+              Provider.of<SchoolTimetableService?>(dialogContext, listen: false);
+          final canSyncSchool = schoolTtSvc?.hasPublishedTimetable == true;
           return AlertDialog(
             title: const Text('Manage timetables'),
             content: SizedBox(
@@ -925,17 +1118,30 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FilledButton.icon(
-                      onPressed: () async {
-                        await _pickAndUploadTimetable();
-                        if (dialogContext.mounted) setDialogState(() {});
-                      },
-                      icon: const Icon(Icons.upload_file_outlined),
-                      label: const Text('Upload timetable'),
-                      style: WorkspaceButtonStyles.filled(context),
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          await _pickAndUploadTimetable();
+                          if (dialogContext.mounted) setDialogState(() {});
+                        },
+                        icon: const Icon(Icons.upload_file_outlined),
+                        label: const Text('Upload timetable'),
+                        style: WorkspaceButtonStyles.filled(context),
+                      ),
+                      if (canSyncSchool)
+                        OutlinedButton.icon(
+                          key: const ValueKey('planner-sync-school-timetable-btn'),
+                          onPressed: () async {
+                            await _syncFromPublishedSchoolTimetable();
+                            if (dialogContext.mounted) setDialogState(() {});
+                          },
+                          icon: const Icon(Icons.cloud_sync_outlined),
+                          label: const Text('Sync from school timetable'),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: WorkspaceSpacing.md),
                   if (_timetables.isEmpty)
@@ -1032,9 +1238,30 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
 
   @override
   Widget build(BuildContext context) {
-    // All entries belong to the signed-in teacher's user-scoped Planner.
-    // Keep class-linked items available in the filtered calendar as well.
-    final calendarEntries = [..._reminders]
+    // All entries belong to the signed-in teacher's user-scoped Planner,
+    // overlaid with the read-only admin-published School Calendar layer.
+    final synthetic = widget.syntheticPreview;
+    final schoolCalSvc = synthetic == null
+        ? Provider.of<SchoolCalendarService?>(context)
+        : null;
+    final publishedCal = schoolCalSvc?.published;
+    final schoolLayerEntries = <_PlannerReminder?>[
+      if (publishedCal != null)
+        for (final ev in publishedCal.events)
+          () {
+            final start = DateTime.tryParse(ev.startIso);
+            final end = DateTime.tryParse(ev.endIso);
+            if (start == null) return null;
+            return _PlannerReminder(
+              text: '[School] ${ev.title}',
+              timestamp: PlannerDateMath.day(start),
+              endDate: end != null ? PlannerDateMath.day(end) : null,
+              kind: 'school_event',
+              readOnly: true,
+            );
+          }(),
+    ].whereType<_PlannerReminder>();
+    final calendarEntries = [..._reminders, ...schoolLayerEntries]
       ..sort((left, right) => left.timestamp.compareTo(right.timestamp));
     // Synthetic reviews have a fixed fictional calendar anchor. Using the
     // wall clock makes this 2026 fixture fail once its dates become history.
@@ -1054,7 +1281,6 @@ class _PlannerSurfaceState extends State<PlannerSurface> {
             .where((item) => item.id == _selectedTimetableId)
             .firstOrNull;
     final classes = context.watch<ClassService>().activeClasses;
-    final synthetic = widget.syntheticPreview;
     final shellSnapshot = synthetic == null
         ? context.watch<GlobalSystemShellController>().workspaceSnapshot
         : null;
@@ -1228,7 +1454,7 @@ class _PlannerDashboardView extends StatelessWidget {
           periods.add((start: start, end: end));
         }
       }
-    } on FormatException { /* Keep older incomplete timetables available for reimport. */ }
+    } catch (_) { /* Keep older or malformed timetables available for reimport. */ }
     final matchedLesson = lessons.firstOrNull;
     final equipmentButton = syntheticPreview == null && EquipmentSurface.routeAvailable
         ? TextButton.icon(
@@ -2228,6 +2454,7 @@ class _PlannerReminder {
     this.classIds = const <String>[],
     this.endDate,
     this.kind = 'legacy',
+    this.readOnly = false,
   });
 
   final String text;
@@ -2237,6 +2464,7 @@ class _PlannerReminder {
   /// New imported events and personal tasks remain distinct. Existing records
   /// without a kind retain the neutral 'legacy' category (no data migration).
   final String kind;
+  final bool readOnly;
   bool done;
   final List<String> classIds;
 

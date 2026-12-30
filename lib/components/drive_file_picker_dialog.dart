@@ -22,11 +22,15 @@ class DriveFilePickerDialog extends StatefulWidget {
   State<DriveFilePickerDialog> createState() => _DriveFilePickerDialogState();
 }
 
+enum _DriveBrowseMode { recent, myDrive, sharedDrives }
+
 class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
   bool _loading = true;
   String? _error;
   List<DriveFile> _files = const [];
-  bool _showRecent = true;
+  List<SharedDrive> _sharedDrives = const [];
+  _DriveBrowseMode _mode = _DriveBrowseMode.recent;
+  String? _activeDriveId;
   final TextEditingController _searchCtrl = TextEditingController();
 
   final List<_DriveFolder> _stack = [
@@ -57,6 +61,12 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
   bool _isGoogleSheet(DriveFile f) =>
       f.mimeType == GoogleDriveService.googleSheetMimeType;
 
+  bool _isGoogleDoc(DriveFile f) =>
+      f.mimeType == GoogleDriveService.googleDocMimeType;
+
+  bool _allowsDocx() =>
+      widget.allowedExtensions.any((e) => e.toLowerCase() == 'docx');
+
   bool _isFolder(DriveFile f) =>
       f.mimeType == GoogleDriveService.folderMimeType;
 
@@ -72,13 +82,35 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
 
     try {
       final q = _searchCtrl.text.trim();
+      if (q.isEmpty &&
+          _mode == _DriveBrowseMode.sharedDrives &&
+          _activeDriveId == null) {
+        final drives = await widget.driveService
+            .listSharedDrives(interactiveAuth: false)
+            .timeout(
+              const Duration(seconds: 20),
+              onTimeout: () => throw TimeoutException(
+                'Shared Drives request timed out. Please refresh or sign in again.',
+              ),
+            );
+        if (!mounted) return;
+        setState(() {
+          _sharedDrives = drives;
+          _files = const [];
+        });
+        return;
+      }
+
       final pending = q.isNotEmpty
           ? widget.driveService.searchFiles(q, interactiveAuth: false)
-          : _showRecent
+          : _mode == _DriveBrowseMode.recent
               ? widget.driveService
                   .listRecentFiles(pageSize: 80, interactiveAuth: false)
               : widget.driveService.listFolder(
-                  folderId: _currentFolder.id, interactiveAuth: false);
+                  folderId: _currentFolder.id,
+                  driveId: _activeDriveId,
+                  interactiveAuth: false,
+                );
       final files = await pending.timeout(
         const Duration(seconds: 20),
         onTimeout: () => throw TimeoutException(
@@ -87,7 +119,9 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
       );
       final filtered = files.where((f) {
         if (_isFolder(f)) return true;
-        return _matchesExtension(f.name) || _isGoogleSheet(f);
+        return _matchesExtension(f.name) ||
+            _isGoogleSheet(f) ||
+            (_allowsDocx() && _isGoogleDoc(f));
       }).toList();
       if (!mounted) return;
       setState(() {
@@ -127,12 +161,28 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
 
   void _openFolder(DriveFile folder) {
     _stack.add(_DriveFolder(id: folder.id, name: folder.name));
-    _showRecent = false;
+    if (_mode == _DriveBrowseMode.recent) _mode = _DriveBrowseMode.myDrive;
+    _searchCtrl.clear();
+    _load();
+  }
+
+  void _openSharedDrive(SharedDrive drive) {
+    _activeDriveId = drive.id;
+    _stack
+      ..clear()
+      ..add(_DriveFolder(id: drive.id, name: drive.name));
     _searchCtrl.clear();
     _load();
   }
 
   void _goUp() {
+    if (_mode == _DriveBrowseMode.sharedDrives &&
+        _activeDriveId != null &&
+        _stack.length == 1) {
+      setState(() => _activeDriveId = null);
+      _load();
+      return;
+    }
     if (!_canGoUp) return;
     _stack.removeLast();
     _load();
@@ -141,6 +191,9 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
   @override
   Widget build(BuildContext context) {
     final df = DateFormat('yyyy-MM-dd HH:mm');
+    final showingSharedRoots = _searchCtrl.text.trim().isEmpty &&
+        _mode == _DriveBrowseMode.sharedDrives &&
+        _activeDriveId == null;
 
     return AlertDialog(
       title: Text(widget.title),
@@ -153,9 +206,10 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
               IconButton(
                 tooltip: 'Up',
                 onPressed: _loading ||
-                        !_canGoUp ||
-                        _showRecent ||
-                        _searchCtrl.text.trim().isNotEmpty
+                        _searchCtrl.text.trim().isNotEmpty ||
+                        _mode == _DriveBrowseMode.recent ||
+                        (showingSharedRoots) ||
+                        (!_canGoUp && _activeDriveId == null)
                     ? null
                     : _goUp,
                 icon: const Icon(Icons.arrow_upward),
@@ -165,9 +219,11 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
                 child: Text(
                   _searchCtrl.text.trim().isNotEmpty
                       ? 'Search results'
-                      : _showRecent
+                      : _mode == _DriveBrowseMode.recent
                           ? 'Recent files (including shared drives)'
-                          : _currentFolder.name,
+                          : showingSharedRoots
+                              ? 'Shared Drives'
+                              : _currentFolder.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: context.textStyles.titleSmall?.semiBold,
@@ -175,16 +231,35 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
               ),
             ]),
             const SizedBox(height: AppSpacing.sm),
-            SegmentedButton<bool>(
+            SegmentedButton<_DriveBrowseMode>(
               segments: const [
-                ButtonSegment<bool>(value: true, label: Text('Recent')),
-                ButtonSegment<bool>(value: false, label: Text('Folders')),
+                ButtonSegment<_DriveBrowseMode>(
+                  value: _DriveBrowseMode.recent,
+                  label: Text('Recent'),
+                ),
+                ButtonSegment<_DriveBrowseMode>(
+                  value: _DriveBrowseMode.myDrive,
+                  label: Text('My Drive'),
+                ),
+                ButtonSegment<_DriveBrowseMode>(
+                  value: _DriveBrowseMode.sharedDrives,
+                  label: Text('Shared Drives'),
+                ),
               ],
-              selected: {_showRecent},
+              selected: {_mode},
               onSelectionChanged: _loading
                   ? null
                   : (s) {
-                      setState(() => _showRecent = s.first);
+                      setState(() {
+                        _mode = s.first;
+                        _activeDriveId = null;
+                        _stack
+                          ..clear()
+                          ..add(const _DriveFolder(
+                            id: 'root',
+                            name: 'My Drive',
+                          ));
+                      });
                       _searchCtrl.clear();
                       _load();
                     },
@@ -238,7 +313,30 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
                             ]),
                           ],
                         )
-                      : _files.isEmpty
+                      : showingSharedRoots
+                          ? (_sharedDrives.isEmpty
+                              ? const Center(
+                                  child: Text('No Shared Drives available for this account.'),
+                                )
+                              : ListView.separated(
+                                  itemCount: _sharedDrives.length,
+                                  separatorBuilder: (_, __) =>
+                                      const Divider(height: 1),
+                                  itemBuilder: (ctx, i) {
+                                    final d = _sharedDrives[i];
+                                    return ListTile(
+                                      leading: const Icon(Icons.folder_shared_outlined),
+                                      title: Text(
+                                        d.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      trailing: const Icon(Icons.chevron_right),
+                                      onTap: () => _openSharedDrive(d),
+                                    );
+                                  },
+                                ))
+                          : _files.isEmpty
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -269,6 +367,8 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
                                   subtitleParts.add('Folder');
                                 } else if (_isGoogleSheet(f)) {
                                   subtitleParts.add('Google Sheet');
+                                } else if (_isGoogleDoc(f)) {
+                                  subtitleParts.add('Google Doc (.docx export)');
                                 }
                                 if (f.modifiedTime != null) {
                                   subtitleParts.add(
@@ -283,7 +383,9 @@ class _DriveFilePickerDialogState extends State<DriveFilePickerDialog> {
                                       ? Icons.folder_outlined
                                       : _isGoogleSheet(f)
                                           ? Icons.grid_on_outlined
-                                          : Icons.insert_drive_file_outlined),
+                                          : _isGoogleDoc(f)
+                                              ? Icons.description_outlined
+                                              : Icons.insert_drive_file_outlined),
                                   title: Text(f.name,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis),

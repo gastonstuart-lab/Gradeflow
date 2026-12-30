@@ -199,7 +199,7 @@ class _ClassroomSeatAttendanceCardState
                   value: _period,
                   isDense: true,
                   underline: const SizedBox.shrink(),
-                  items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']
+                  items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8']
                       .map((p) => DropdownMenuItem(value: p, child: Text(p)))
                       .toList(),
                   onChanged: _saving
@@ -633,11 +633,15 @@ class _LessonAttendanceSheetDialogState
       );
       if (!mounted) return;
       final label = lessonAttendanceStatusLabel(status);
+      final noteSavedSuffix =
+          existingNote != null && existingNote.trim().isNotEmpty
+              ? ' Private note saved.'
+              : '';
       setState(() {
         _saving = false;
         _feedback = status == LessonAttendanceStatus.present
-            ? '${studentAttendanceDisplayName(student)} marked Present ($_period).'
-            : '${studentAttendanceDisplayName(student)} ($label) synced to Office View.';
+            ? '${studentAttendanceDisplayName(student)} marked Present ($_period).$noteSavedSuffix'
+            : '${studentAttendanceDisplayName(student)} ($label) synced to Office View.$noteSavedSuffix';
       });
     } catch (err) {
       if (!mounted) return;
@@ -709,7 +713,7 @@ class _LessonAttendanceSheetDialogState
                     DropdownButton<String>(
                       key: const ValueKey('lesson-att-period'),
                       value: _period,
-                      items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']
+                      items: const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8']
                           .map((per) =>
                               DropdownMenuItem(value: per, child: Text(per)))
                           .toList(),
@@ -902,12 +906,12 @@ class _LessonAttendanceSheetDialogState
                                                 controller: _noteCtrl,
                                                 enabled:
                                                     _readyNoteRecordKey == key,
-                                                decoration:
-                                                    const InputDecoration(
+                                                decoration: InputDecoration(
                                                   labelText:
-                                                      'Private teacher note (/users only)',
+                                                      'Private note for $_period · saved on your account only',
                                                   isDense: true,
-                                                  border: OutlineInputBorder(),
+                                                  border:
+                                                      const OutlineInputBorder(),
                                                 ),
                                               ),
                                             ),

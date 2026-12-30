@@ -7,7 +7,10 @@ export {
   rolloverGradingPeriod,
   updateActiveGradingPeriod,
 } from "./grading_periods";
-export {getAuthorizedStaffDocumentPdf} from "./staff_documents";
+export {
+  getAuthorizedStaffDocumentPdf,
+  publishStaffDocumentPdf,
+} from "./staff_documents";
 export {equipmentCommand} from "./equipment_live_entry";
 
 const MAX_MESSAGE_LENGTH = 2000;

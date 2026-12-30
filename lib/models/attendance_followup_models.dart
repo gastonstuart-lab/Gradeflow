@@ -56,6 +56,10 @@ class AttendanceFollowUpRecord {
     this.handledByUid,
     this.handledByName,
     this.handledAt,
+    this.classTeacherUid,
+    this.coverRequestKey,
+    this.officeOwnerUid,
+    this.officeOwnerName,
   });
 
   final String recordKey;
@@ -75,6 +79,10 @@ class AttendanceFollowUpRecord {
   final String? handledByUid;
   final String? handledByName;
   final DateTime? handledAt;
+  final String? classTeacherUid;
+  final String? coverRequestKey;
+  final String? officeOwnerUid;
+  final String? officeOwnerName;
 
   /// Neutral factual status text — never asserts parent contact or external
   /// system updates that did not actually occur.
@@ -94,6 +102,11 @@ class AttendanceFollowUpRecord {
     String? handledByUid,
     String? handledByName,
     DateTime? handledAt,
+    String? classTeacherUid,
+    String? coverRequestKey,
+    String? officeOwnerUid,
+    String? officeOwnerName,
+    bool clearOfficeOwner = false,
   }) {
     return AttendanceFollowUpRecord(
       recordKey: recordKey,
@@ -113,6 +126,12 @@ class AttendanceFollowUpRecord {
       handledByUid: handledByUid ?? this.handledByUid,
       handledByName: handledByName ?? this.handledByName,
       handledAt: handledAt ?? this.handledAt,
+      classTeacherUid: classTeacherUid ?? this.classTeacherUid,
+      coverRequestKey: coverRequestKey ?? this.coverRequestKey,
+      officeOwnerUid:
+          clearOfficeOwner ? null : (officeOwnerUid ?? this.officeOwnerUid),
+      officeOwnerName:
+          clearOfficeOwner ? null : (officeOwnerName ?? this.officeOwnerName),
     );
   }
 
@@ -165,6 +184,10 @@ class AttendanceFollowUpRecord {
       handledAt: data['handledAt'] != null
           ? _parseAttTimestamp(data['handledAt'], now)
           : null,
+      classTeacherUid: (data['classTeacherUid'] as String?)?.trim(),
+      coverRequestKey: (data['coverRequestKey'] as String?)?.trim(),
+      officeOwnerUid: (data['officeOwnerUid'] as String?)?.trim(),
+      officeOwnerName: (data['officeOwnerName'] as String?)?.trim(),
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:gradeflow/models/deleted_class_entry.dart';
+import 'package:gradeflow/nav.dart';
 import 'package:gradeflow/services/auth_service.dart';
 import 'package:gradeflow/services/class_schedule_service.dart';
 import 'package:gradeflow/services/class_service.dart';
@@ -154,7 +156,13 @@ class _DeletedClassesScreenState extends State<DeletedClassesScreen> {
       eyebrow: 'Class Trash',
       leadingActions: [
         IconButton(
-          onPressed: () => Navigator.of(context).maybePop(),
+          onPressed: () {
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            } else {
+              context.go(AppRoutes.osClasses);
+            }
+          },
           tooltip: 'Back',
           style: WorkspaceButtonStyles.icon(context),
           icon: const Icon(Icons.arrow_back_rounded),

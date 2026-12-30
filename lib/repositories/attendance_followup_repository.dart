@@ -24,11 +24,20 @@ abstract class AttendanceFollowUpRepository {
     required String studentCode,
     required String studentDisplayName,
     required LessonAttendanceStatus status,
+    String? classTeacherUid,
+    String? coverRequestKey,
   });
 
   Future<void> markRecordHandled({
     required NoticeAccessGrant officeGrant,
     required String recordKey,
+  });
+
+  Future<void> assignOfficeOwner({
+    required NoticeAccessGrant officeGrant,
+    required String recordKey,
+    required String? ownerUid,
+    required String? ownerName,
   });
 
   Stream<List<AttendanceFollowUpMessage>> watchMessages({
@@ -92,23 +101,72 @@ class FirestoreAttendanceFollowUpRepository
   Stream<List<AttendanceFollowUpRecord>> watchRecords({
     required NoticeAccessGrant grant,
   }) {
-    Query<Map<String, dynamic>> query = _recordsRef(grant.schoolKey);
-    if (!grantHasOfficeAccess(grant)) {
-      query = query.where('reportedByUid', isEqualTo: grant.uid);
+    if (grantHasOfficeAccess(grant)) {
+      return _recordsRef(grant.schoolKey).snapshots().map((snap) {
+        return _parseAndSortRecords(snap.docs, grant.schoolKey);
+      });
     }
-    return query.snapshots().map((snap) {
-      final list = <AttendanceFollowUpRecord>[];
-      for (final doc in snap.docs) {
-        final parsed = AttendanceFollowUpRecord.tryFromData(
-          doc.id,
-          grant.schoolKey,
-          doc.data(),
-        );
-        if (parsed != null) list.add(parsed);
+    // Non-office teachers receive BOTH records they logged AND attendance
+    // logged by a covering teacher for their own covered lessons.
+    final controller = StreamController<List<AttendanceFollowUpRecord>>();
+    List<AttendanceFollowUpRecord> reported = const [];
+    List<AttendanceFollowUpRecord> owned = const [];
+    void emitMerged() {
+      if (controller.isClosed) return;
+      final byKey = <String, AttendanceFollowUpRecord>{};
+      for (final r in reported) {
+        byKey[r.recordKey] = r;
       }
-      list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      return list;
-    });
+      for (final r in owned) {
+        byKey[r.recordKey] = r;
+      }
+      final merged = byKey.values.toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      controller.add(merged);
+    }
+
+    final sub1 = _recordsRef(grant.schoolKey)
+        .where('reportedByUid', isEqualTo: grant.uid)
+        .snapshots()
+        .listen(
+      (snap) {
+        reported = _parseAndSortRecords(snap.docs, grant.schoolKey);
+        emitMerged();
+      },
+      onError: controller.addError,
+    );
+    final sub2 = _recordsRef(grant.schoolKey)
+        .where('classTeacherUid', isEqualTo: grant.uid)
+        .snapshots()
+        .listen(
+      (snap) {
+        owned = _parseAndSortRecords(snap.docs, grant.schoolKey);
+        emitMerged();
+      },
+      onError: controller.addError,
+    );
+    controller.onCancel = () async {
+      await sub1.cancel();
+      await sub2.cancel();
+    };
+    return controller.stream;
+  }
+
+  List<AttendanceFollowUpRecord> _parseAndSortRecords(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    String schoolKey,
+  ) {
+    final list = <AttendanceFollowUpRecord>[];
+    for (final doc in docs) {
+      final parsed = AttendanceFollowUpRecord.tryFromData(
+        doc.id,
+        schoolKey,
+        doc.data(),
+      );
+      if (parsed != null) list.add(parsed);
+    }
+    list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
   }
 
   @override
@@ -121,6 +179,8 @@ class FirestoreAttendanceFollowUpRepository
     required String studentCode,
     required String studentDisplayName,
     required LessonAttendanceStatus status,
+    String? classTeacherUid,
+    String? coverRequestKey,
   }) async {
     final key = canonicalAttendanceRecordKey(
       classId: classId,
@@ -128,6 +188,8 @@ class FirestoreAttendanceFollowUpRepository
       period: period,
       studentCode: studentCode,
     );
+    final cleanClassTeacherUid = (classTeacherUid ?? '').trim();
+    final cleanCoverRequestKey = (coverRequestKey ?? '').trim();
     final ref = _recordsRef(teacherGrant.schoolKey).doc(key);
     final now = DateTime.now();
     final nextRev = await _db.runTransaction<int>((transaction) async {
@@ -158,6 +220,10 @@ class FirestoreAttendanceFollowUpRepository
         'status': status.name,
         'reportedByUid': teacherGrant.uid,
         'reportedByName': teacherGrant.displayName,
+        if (cleanClassTeacherUid.isNotEmpty)
+          'classTeacherUid': cleanClassTeacherUid,
+        if (cleanCoverRequestKey.isNotEmpty)
+          'coverRequestKey': cleanCoverRequestKey,
         'revision': nextRev,
         'followUpStatus': OfficeFollowUpStatus.open.name,
         'updatedAt': Timestamp.fromDate(now),
@@ -182,6 +248,10 @@ class FirestoreAttendanceFollowUpRepository
       reportedByName: teacherGrant.displayName,
       revision: nextRev,
       updatedAt: now,
+      classTeacherUid:
+          cleanClassTeacherUid.isNotEmpty ? cleanClassTeacherUid : null,
+      coverRequestKey:
+          cleanCoverRequestKey.isNotEmpty ? cleanCoverRequestKey : null,
     );
   }
 
@@ -200,6 +270,26 @@ class FirestoreAttendanceFollowUpRepository
       'handledByName': officeGrant.displayName,
       'handledAt': Timestamp.fromDate(now),
       'updatedAt': Timestamp.fromDate(now),
+    });
+  }
+
+  @override
+  Future<void> assignOfficeOwner({
+    required NoticeAccessGrant officeGrant,
+    required String recordKey,
+    required String? ownerUid,
+    required String? ownerName,
+  }) async {
+    if (!grantHasOfficeAccess(officeGrant)) {
+      throw StateError('PERMISSION_DENIED: Office role required.');
+    }
+    final cleanUid = (ownerUid ?? '').trim();
+    final cleanName = (ownerName ?? '').trim();
+    final hasOwner = cleanUid.isNotEmpty && cleanName.isNotEmpty;
+    await _recordsRef(officeGrant.schoolKey).doc(recordKey).update({
+      'officeOwnerUid': hasOwner ? cleanUid : FieldValue.delete(),
+      'officeOwnerName': hasOwner ? cleanName : FieldValue.delete(),
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
     });
   }
 
@@ -340,7 +430,13 @@ class InMemoryAttendanceFollowUpRepository
         const <AttendanceFollowUpRecord>[];
     final filtered = grantHasOfficeAccess(grant)
         ? all.toList()
-        : all.where((r) => r.reportedByUid == grant.uid).toList();
+        : all
+            .where(
+              (r) =>
+                  r.reportedByUid == grant.uid ||
+                  r.classTeacherUid == grant.uid,
+            )
+            .toList();
     filtered.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return filtered;
   }
@@ -365,6 +461,8 @@ class InMemoryAttendanceFollowUpRepository
     required String studentCode,
     required String studentDisplayName,
     required LessonAttendanceStatus status,
+    String? classTeacherUid,
+    String? coverRequestKey,
   }) async {
     final key = canonicalAttendanceRecordKey(
       classId: classId,
@@ -374,7 +472,10 @@ class InMemoryAttendanceFollowUpRepository
     );
     final schoolMap =
         _recordsBySchool.putIfAbsent(teacherGrant.schoolKey, () => {});
-    final prevRev = schoolMap[key]?.revision ?? 0;
+    final prev = schoolMap[key];
+    final prevRev = prev?.revision ?? 0;
+    final cleanClassTeacherUid = (classTeacherUid ?? '').trim();
+    final cleanCoverRequestKey = (coverRequestKey ?? '').trim();
     final record = AttendanceFollowUpRecord(
       recordKey: key,
       schoolKey: teacherGrant.schoolKey,
@@ -385,10 +486,16 @@ class InMemoryAttendanceFollowUpRepository
       studentCode: studentCode,
       studentDisplayName: studentDisplayName,
       status: status,
-      reportedByUid: teacherGrant.uid,
-      reportedByName: teacherGrant.displayName,
+      reportedByUid: prev?.reportedByUid ?? teacherGrant.uid,
+      reportedByName: prev?.reportedByName ?? teacherGrant.displayName,
       revision: prevRev + 1,
       updatedAt: DateTime.now(),
+      classTeacherUid: prev?.classTeacherUid ??
+          (cleanClassTeacherUid.isNotEmpty ? cleanClassTeacherUid : null),
+      coverRequestKey: prev?.coverRequestKey ??
+          (cleanCoverRequestKey.isNotEmpty ? cleanCoverRequestKey : null),
+      officeOwnerUid: prev?.officeOwnerUid,
+      officeOwnerName: prev?.officeOwnerName,
     );
     schoolMap[key] = record;
     _emit();
@@ -419,9 +526,38 @@ class InMemoryAttendanceFollowUpRepository
     _emit();
   }
 
+  @override
+  Future<void> assignOfficeOwner({
+    required NoticeAccessGrant officeGrant,
+    required String recordKey,
+    required String? ownerUid,
+    required String? ownerName,
+  }) async {
+    if (!grantHasOfficeAccess(officeGrant)) {
+      throw StateError('PERMISSION_DENIED: Office role required.');
+    }
+    final schoolMap = _recordsBySchool[officeGrant.schoolKey];
+    final existing = schoolMap?[recordKey];
+    if (existing == null) {
+      throw StateError('Record not found.');
+    }
+    final cleanUid = (ownerUid ?? '').trim();
+    final cleanName = (ownerName ?? '').trim();
+    final hasOwner = cleanUid.isNotEmpty && cleanName.isNotEmpty;
+    schoolMap![recordKey] = existing.copyWith(
+      officeOwnerUid: hasOwner ? cleanUid : null,
+      officeOwnerName: hasOwner ? cleanName : null,
+      clearOfficeOwner: !hasOwner,
+      updatedAt: DateTime.now(),
+    );
+    _emit();
+  }
+
   bool _canAccessRecord(NoticeAccessGrant grant, AttendanceFollowUpRecord rec) {
     if (rec.schoolKey != grant.schoolKey) return false;
-    return grantHasOfficeAccess(grant) || rec.reportedByUid == grant.uid;
+    return grantHasOfficeAccess(grant) ||
+        rec.reportedByUid == grant.uid ||
+        rec.classTeacherUid == grant.uid;
   }
 
   List<AttendanceFollowUpMessage> _currentMessages(

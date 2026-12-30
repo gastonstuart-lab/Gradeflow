@@ -38,12 +38,14 @@ class EquipmentSurface extends StatefulWidget {
     this.initialDate,
     this.initialPeriod,
     this.initialClassId,
+    this.embedded = false,
     this.allowPreviewForTest = false,
   });
 
   final DateTime? initialDate;
   final int? initialPeriod;
   final String? initialClassId;
+  final bool embedded;
   @visibleForTesting
   final bool allowPreviewForTest;
 
@@ -269,13 +271,19 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
     }
     if (EquipmentStagingSafety.enabled || EquipmentLiveSafety.enabled) {
       return AuthenticatedEquipmentStaging(
-          date: widget.initialDate == null ? null : _dateKey,
-          period: _selectedPeriod,
-          initialClassId: _selectedClassId);
+        date: widget.initialDate == null ? null : _dateKey,
+        period: _selectedPeriod,
+        initialClassId: _selectedClassId,
+        embedded: widget.embedded,
+      );
     }
     if (localEquipmentPilot) {
-      return SharedEquipmentPilot(date: _dateKey, period: _selectedPeriod,
-          initialClassId: _selectedClassId);
+      return SharedEquipmentPilot(
+        date: _dateKey,
+        period: _selectedPeriod,
+        initialClassId: _selectedClassId,
+        embedded: widget.embedded,
+      );
     }
     final phone = MediaQuery.sizeOf(context).width < 680;
     final auth = context.watch<AuthService>();
@@ -564,7 +572,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Reserve → Collect → Assign in class → Return',
+              'Reserve · Collect · Assign in class · Return',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: OSColors.textSecondary(dark),
                   ),
@@ -1444,7 +1452,7 @@ class _EquipmentSurfaceState extends State<EquipmentSurface> {
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   title: Text(
-                    '${item.label} → Required slot: ${item.cartName} · ${item.slotLabel}',
+                    '${item.label} - Required slot: ${item.cartName} · ${item.slotLabel}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text('Lead pupil: ${item.leadStudentName ?? 'Not assigned'}'),

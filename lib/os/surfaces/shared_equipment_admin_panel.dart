@@ -17,10 +17,12 @@ class SharedEquipmentAdminPanel extends StatefulWidget {
     super.key,
     required this.gateway,
     required this.initialDate,
+    this.embedded = false,
   });
 
   final IsolatedEquipmentBookingAdapter gateway;
   final String initialDate;
+  final bool embedded;
 
   @override
   State<SharedEquipmentAdminPanel> createState() =>
@@ -39,6 +41,7 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
   String? categoryFilter;
   String? statusFilter;
   Timer? inventorySearchDebounce;
+  bool _showingOverview = false;
 
   void scheduleInventorySearch(String value) {
     inventorySearchDebounce?.cancel();
@@ -153,6 +156,10 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   Future<void> openOverview() async {
     if (busy || pending != null) return;
+    if (widget.embedded) {
+      setState(() => _showingOverview = true);
+      return;
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => SharedEquipmentAdminOverview(
@@ -373,6 +380,17 @@ class _SharedEquipmentAdminPanelState extends State<SharedEquipmentAdminPanel> {
 
   @override
   Widget build(BuildContext context) {
+    if (_showingOverview) {
+      return SharedEquipmentAdminOverview(
+        gateway: widget.gateway,
+        initialDate: widget.initialDate,
+        embedded: true,
+        onBack: () {
+          setState(() => _showingOverview = false);
+          unawaited(refresh());
+        },
+      );
+    }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final ambient = equipmentShowsWorkspaceWallpaper(context);
     final current = inventory;
@@ -1191,7 +1209,7 @@ class _ItemHistoryDialog extends StatelessWidget {
   final SharedEquipmentItemHistory history;
 
   String _time(DateTime date) =>
-      '${date.toUtc().toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC';
+      formatEquipmentSchoolTime(date, timeZone: 'Asia/Taipei');
 
   String _action(String action) =>
       const {
@@ -1241,9 +1259,9 @@ class _ItemHistoryDialog extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Teacher: ${hold.teacherId}'),
+                      Text('Teacher: ${hold.displayTeacher}'),
                       Text(
-                        'Class: ${hold.classId} · ${hold.date} · P${hold.periods.join(', ')}',
+                        'Class: ${hold.displayClass} · ${hold.date} · P${hold.periods.join(', ')}',
                       ),
                       Text('Collected: ${_time(hold.collectedAt)}'),
                       Text('Due: ${_time(hold.dueAt)}'),
@@ -1283,12 +1301,12 @@ class _ItemHistoryDialog extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       Text(
-                        '${event.actorRole == 'teacher' ? 'Teacher' : 'Administrator'}: ${event.actorId}',
+                        '${event.actorRole == 'teacher' ? 'Teacher' : 'Administrator'}: ${event.displayActor}',
                       ),
                       Text(_time(event.at)),
                       if (event.classId != null)
                         Text(
-                          'Class: ${event.classId} · ${event.date} · P${event.periods.join(', ')}',
+                          'Class: ${event.displayClass} · ${event.date} · P${event.periods.join(', ')}',
                         ),
                       if (event.condition != null)
                         Text('Condition: ${event.condition}'),

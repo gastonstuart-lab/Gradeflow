@@ -13,6 +13,20 @@ class GoogleAuthResult {
       this.stackTrace,
       this.wasCanceled = false});
 
+  @visibleForTesting
+  factory GoogleAuthResult.test({
+    String? accessToken,
+    String? idToken,
+    Object? error,
+    bool wasCanceled = false,
+  }) =>
+      GoogleAuthResult._(
+        accessToken: accessToken,
+        idToken: idToken,
+        error: error,
+        wasCanceled: wasCanceled,
+      );
+
   final String? accessToken;
   final String? idToken;
   final Object? error;

@@ -21,13 +21,19 @@ class ActivityCoverArt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fullBleed = activity == ActivityKind.race;
+    final fallback = CustomPaint(
+      painter: ActivityArtwork(activity),
+    );
     final image = Image.asset(
       assetPathFor(activity),
       fit: fullBleed ? BoxFit.cover : BoxFit.contain,
       filterQuality: FilterQuality.medium,
-      errorBuilder: (_, __, ___) => CustomPaint(
-        painter: ActivityArtwork(activity),
-      ),
+      gaplessPlayback: true,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) return child;
+        return fallback;
+      },
+      errorBuilder: (_, __, ___) => fallback,
     );
     if (fullBleed) return image;
     return ColoredBox(

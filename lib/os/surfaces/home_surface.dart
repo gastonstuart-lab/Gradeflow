@@ -37,6 +37,7 @@ import 'package:gradeflow/services/home_weekly_timetable_service.dart';
 import 'package:gradeflow/services/dashboard_weather_service.dart';
 import 'package:gradeflow/services/global_system_shell_service.dart';
 import 'package:gradeflow/services/instructos_assistant_service.dart';
+import 'package:gradeflow/services/school_calendar_service.dart';
 import 'package:gradeflow/services/teacher_workspace_snapshot_service.dart';
 import 'package:gradeflow/components/home/personal_link_editor.dart';
 import 'package:gradeflow/components/home/presenter_link_selection.dart';
@@ -664,9 +665,24 @@ class _HomeSurfaceState extends State<HomeSurface> {
             classes: classes,
             primaryReminder: primaryReminder,
             // The month needs all dated entries, including completed school
-            // events; the weekly summary filters them without editing data.
-            reminders: snapshot?.reminders ??
-                const <TeacherWorkspaceReminderSnapshot>[],
+            // events and the read-only admin-published School Calendar layer.
+            reminders: [
+              ...(snapshot?.reminders ??
+                  const <TeacherWorkspaceReminderSnapshot>[]),
+              for (final ev in (Provider.of<SchoolCalendarService?>(context)
+                      ?.published
+                      ?.events ??
+                  const []))
+                if (DateTime.tryParse(ev.startIso) != null)
+                  TeacherWorkspaceReminderSnapshot(
+                    text: ev.title,
+                    timestamp: DateTime.parse(ev.startIso),
+                    endDate: DateTime.tryParse(ev.endIso),
+                    done: false,
+                    kind: 'school_event',
+                    classIds: const <String>[],
+                  ),
+            ],
             remindersAvailable: snapshot != null,
             studentCounts: _classStudentCounts,
             loading: !auth.isInitialized ||
@@ -5835,7 +5851,7 @@ class _HomeStagePanel extends StatelessWidget {
                       _StageStatusChip(
                         text: classCount == 0
                             ? 'No active classes'
-                            : '$classCount active classes',
+                            : '$classCount ${classCount == 1 ? 'active class' : 'active classes'}',
                       ),
                     ],
                   ),

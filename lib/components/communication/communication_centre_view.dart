@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:gradeflow/components/admin/cover_request_sheet.dart';
 import 'package:gradeflow/components/attendance_office_workspace.dart';
 import 'package:gradeflow/components/communication/communication_design.dart';
 import 'package:gradeflow/components/communication/unified_messages_workspace.dart';
@@ -7,6 +8,7 @@ import 'package:gradeflow/components/school_notices_workspace.dart';
 import 'package:gradeflow/components/staff_spaces_documents_workspace.dart';
 import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/services/attendance_followup_service.dart';
+import 'package:gradeflow/services/cover_request_service.dart';
 import 'package:gradeflow/services/direct_message_service.dart';
 import 'package:gradeflow/services/school_notice_service.dart';
 import 'package:gradeflow/services/staff_space_service.dart';
@@ -99,6 +101,7 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
     final dmSvc = Provider.of<DirectMessageService?>(context);
     final spaceSvc = Provider.of<StaffSpaceService?>(context);
     final attSvc = Provider.of<AttendanceFollowUpService?>(context);
+    final coverSvc = Provider.of<CoverRequestService?>(context);
     final inTeachMode =
         Provider.of<GradeFlowOSController?>(context)?.activeSurface ==
             OSSurface.teach;
@@ -111,6 +114,8 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
     final isOffice = attSvc?.canAccessOfficeView == true;
     final showAttendancePill =
         !inTeachMode && attSvc != null && attSvc.hasAccess;
+    final showCoverPill = !inTeachMode && coverSvc != null && coverSvc.hasAccess;
+    final activeCoverCount = coverSvc?.activeRequests.length ?? 0;
 
     final inAttendanceView = _activeTab == 'attendance';
 
@@ -154,11 +159,18 @@ class _CommunicationCentreViewState extends State<CommunicationCentreView> {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        if (showCoverPill)
+                          _AttendanceEntryPill(
+                            key: const ValueKey('comm-cover-entry-btn'),
+                            label: 'Cover',
+                            count: activeCoverCount,
+                            onTap: () => showCoverRequestSheet(context),
+                          ),
                         if (showAttendancePill)
                           _AttendanceEntryPill(
                             key: const ValueKey('comm-attendance-entry-btn'),
                             label: isOffice
-                                ? 'Office View'
+                                ? 'Office Inbox'
                                 : 'Attendance follow-ups',
                             count: openFollowUps > 0
                                 ? openFollowUps

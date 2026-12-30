@@ -58,6 +58,13 @@ class DriveFile {
   bool get isFolder => mimeType == GoogleDriveService.folderMimeType;
 }
 
+class SharedDrive {
+  const SharedDrive({required this.id, required this.name});
+
+  final String id;
+  final String name;
+}
+
 class GoogleDriveService {
   GoogleDriveService({http.Client? httpClient, GoogleAuthService? authService})
       : _http = httpClient ?? http.Client(),
@@ -68,10 +75,50 @@ class GoogleDriveService {
 
   static const String googleSheetMimeType =
       'application/vnd.google-apps.spreadsheet';
+  static const String googleDocMimeType =
+      'application/vnd.google-apps.document';
   static const String folderMimeType = 'application/vnd.google-apps.folder';
   static const String exportXlsxMimeType =
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  static const String exportDocxMimeType =
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   static const String exportCsvMimeType = 'text/csv';
+
+  Future<List<SharedDrive>> listSharedDrives({
+    int pageSize = 50,
+    bool interactiveAuth = false,
+  }) async {
+    final auth =
+        await _auth.ensureAccessTokenDetailed(interactive: interactiveAuth);
+    if (!auth.ok) {
+      throw StateError(auth.userMessage());
+    }
+    final uri = Uri.https('www.googleapis.com', '/drive/v3/drives', {
+      'pageSize': '$pageSize',
+      'fields': 'drives(id,name)',
+    });
+    final resp = await _http.get(
+      uri,
+      headers: {'Authorization': 'Bearer ${auth.accessToken}'},
+    );
+    if (resp.statusCode >= 400) {
+      throw StateError(_describeDriveFailure('Shared Drives list', resp));
+    }
+    final jsonBody = jsonDecode(resp.body);
+    final rawDrives = (jsonBody is Map<String, dynamic>)
+        ? (jsonBody['drives'] as List<dynamic>? ?? const [])
+        : const <dynamic>[];
+    final out = <SharedDrive>[];
+    for (final item in rawDrives.whereType<Map<String, dynamic>>()) {
+      final id = (item['id'] ?? '').toString().trim();
+      final name = (item['name'] ?? '').toString().trim();
+      if (id.isNotEmpty && name.isNotEmpty) {
+        out.add(SharedDrive(id: id, name: name));
+      }
+    }
+    out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return out;
+  }
 
   Future<List<DriveFile>> _listFiles({
     required Map<String, String> queryParams,
@@ -199,14 +246,17 @@ class GoogleDriveService {
     );
   }
 
-  /// Lists the contents of a Drive folder.
+  /// Lists the contents of a Drive folder (My Drive or a Shared Drive root/folder).
   ///
   /// Use [interactiveAuth]=true only from a user gesture.
-  Future<List<DriveFile>> listFolder(
-      {String folderId = 'root',
-      int pageSize = 200,
-      bool interactiveAuth = false}) async {
+  Future<List<DriveFile>> listFolder({
+    String folderId = 'root',
+    String? driveId,
+    int pageSize = 200,
+    bool interactiveAuth = false,
+  }) async {
     final q = "'$folderId' in parents and trashed=false";
+    final hasDriveId = driveId != null && driveId.isNotEmpty;
     final out = await _listFiles(
       interactiveAuth: interactiveAuth,
       maxResults: pageSize,
@@ -215,7 +265,8 @@ class GoogleDriveService {
         'q': q,
         'fields': 'files(id,name,mimeType,modifiedTime,size,parents)',
         'spaces': 'drive',
-        'corpora': 'user',
+        'corpora': hasDriveId ? 'drive' : 'user',
+        if (hasDriveId) 'driveId': driveId,
         'supportsAllDrives': 'true',
         'includeItemsFromAllDrives': 'true',
       },
@@ -264,6 +315,9 @@ class GoogleDriveService {
       {String preferredExportMimeType = exportXlsxMimeType}) async {
     if (file.mimeType == googleSheetMimeType) {
       return exportFileBytes(file.id, preferredExportMimeType);
+    }
+    if (file.mimeType == googleDocMimeType) {
+      return exportFileBytes(file.id, exportDocxMimeType);
     }
 
     return downloadFileBytes(file.id);
