@@ -14,7 +14,6 @@ import 'package:gradeflow/os/os_controller.dart';
 import 'package:gradeflow/os/os_quick_navigator.dart';
 import 'package:gradeflow/repositories/grading_period_repository.dart';
 import 'package:gradeflow/repositories/period_gradebook_adapter.dart';
-import 'package:gradeflow/screens/gradebook_screen.dart';
 import 'package:gradeflow/screens/native_gradebook_screen.dart';
 import 'package:gradeflow/screens/period_gradebook_workspace.dart';
 import 'package:gradeflow/services/emulator_classroom_participation.dart';
@@ -173,7 +172,13 @@ void main() {
 
         expect(find.byType(PeriodGradebookWorkspace), findsOneWidget);
         expect(find.byType(NativeGradebookView), findsOneWidget);
-        expect(find.byType(GradebookScreen), findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget.runtimeType.toString() == 'GradebookScreen',
+            description: 'retired legacy GradebookScreen',
+          ),
+          findsNothing,
+        );
         expect(find.byType(Slider), findsNothing);
         expect(find.byType(DataTable), findsOneWidget);
         expect(find.text('20 students'), findsOneWidget);
@@ -206,7 +211,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(PeriodGradebookWorkspace), findsOneWidget);
         expect(find.byType(NativeGradebookView), findsOneWidget);
-        expect(find.byType(GradebookScreen), findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget.runtimeType.toString() == 'GradebookScreen',
+            description: 'retired legacy GradebookScreen',
+          ),
+          findsNothing,
+        );
         expect(find.byKey(const ValueKey('syn-01::p2:quiz:1')), findsOneWidget);
       },
     );
